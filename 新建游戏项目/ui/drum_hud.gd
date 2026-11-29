@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal start_requested
+signal online_requested
 signal restart_requested
 signal setup_requested
 signal pause_requested
@@ -50,6 +51,8 @@ var _side_padding := 0.0
 var _preferred_card_height := 0.0
 var _available_card_height := 0.0
 var _brand: Panel
+var _brand_value: Label
+var _online_seat := -1
 var _clock: Panel
 var _ranking: Panel
 var _combo_box: Panel
@@ -103,7 +106,7 @@ func _ready() -> void:
 
 func _build_play_hud() -> void:
 	_brand = _panel(_play, PAPER)
-	_stat(_brand, "弹弹大作战", "离线击鼓")
+	_brand_value = _stat(_brand, "弹弹大作战", "离线击鼓")
 	_clock = _panel(_play, PAPER)
 	_time = _stat(_clock, "常规时间", "03:00")
 	_phase = _clock.get_node("Caption")
@@ -192,7 +195,13 @@ func _build_card() -> void:
 	_button.pressed.connect(_activate_card)
 	_style_button(_change, false)
 	_actions.add_child(_change)
-	_change.pressed.connect(func() -> void: setup_requested.emit())
+	_change.pressed.connect(_secondary_action)
+
+func _secondary_action() -> void:
+	if _paused or _results:
+		setup_requested.emit()
+	else:
+		online_requested.emit()
 
 func _style_button(button: Button, primary: bool) -> void:
 	button.add_theme_font_override("font", _bold)
@@ -226,7 +235,8 @@ func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int
 	_standings.clear()
 	_live_board.set_standings(_standings)
 	_levels.visible = bot_count > 0
-	_change.hide()
+	_change.text = "在线对战"
+	_change.show()
 	_postcard.show()
 	_final_scroll.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
@@ -243,28 +253,38 @@ func update_standings(rows: Array[Dictionary]) -> void:
 	_standings.assign(rows)
 	_live_board.set_standings(rows)
 
+func set_online_seat(seat: int) -> void:
+	_online_seat = seat
+	for board in [_live_board, _final_board]:
+		board.my_seat = maxi(0, seat)
+		board.online = seat >= 0
+		board.set_standings(_standings)
+	_brand_value.text = "在线击鼓" if seat >= 0 else "离线击鼓"
+	_pause.text = "菜单" if seat >= 0 else "暂停"
+
 func show_result(score: int, best_combo: int) -> void:
 	_paused = false
 	_results = true
 	_count_box.hide()
 	_levels.hide()
-	_change.text = "更换难度"
+	_change.text = "返回大厅" if _online_seat >= 0 else "更换难度"
 	_change.show()
 	_postcard.hide()
 	_final_scroll.show()
 	_final_scroll.scroll_vertical = 0
 	if _standings.is_empty():
-		_standings.append({"seat": 0, "name": "奶蛙", "score": score, "rank": 1, "best_combo": best_combo})
+		_standings.append({"seat": maxi(0, _online_seat), "name": "我" if _online_seat >= 0 else "奶蛙", "score": score, "rank": 1, "best_combo": best_combo})
 	_final_board.set_standings(_standings)
 	var winners := 0
 	var my_rank := 0
 	for row in _standings:
 		if row.rank == 1:
 			winners += 1
-		if row.seat == 0:
+		if row.seat == maxi(0, _online_seat):
 			my_rank = int(row.rank)
 	var winner := "%d 位选手并列第一" % winners if winners > 1 else "%s夺冠" % _standings[0].name
-	_show_card("离线击鼓   /   本局结算", "你获得第 %d 名" % my_rank, "%d 分   ·   最长 %d 连击" % [score, best_combo], winner, "再来一局")
+	var title := "在线击鼓" if _online_seat >= 0 else "离线击鼓"
+	_show_card(title + "   /   本局结算", "你获得第 %d 名" % my_rank, "%d 分   ·   最长 %d 连击" % [score, best_combo], winner, "再来一局")
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
 	_eyebrow.text = eyebrow
@@ -305,9 +325,12 @@ func show_paused() -> void:
 	_levels.hide()
 	_postcard.show()
 	_final_scroll.hide()
-	_change.text = "返回设置"
+	_change.text = "离开比赛" if _online_seat >= 0 else "返回设置"
 	_change.show()
-	_show_card("离线击鼓", "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择人机难度并开局。", "继续对局")
+	if _online_seat >= 0:
+		_show_card("在线击鼓", "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
+	else:
+		_show_card("离线击鼓", "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择人机难度并开局。", "继续对局")
 
 func hide_paused() -> void:
 	_paused = false

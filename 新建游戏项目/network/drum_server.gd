@@ -1,0 +1,442 @@
+extends Node
+## Authority for practice-independent matchmaking, friend rooms and reconnectable seats.
+
+const State := preload("res://network/drum_server_state.gd")
+const Hosted := preload("res://network/hosted_drum_match.gd")
+
+var _wire: Node
+var _tuning: Resource
+var _match_size := 6
+var _room_min := 4
+var _room_max := 10
+var _reconnect_seconds := 30.0
+var _frame_stride := 3
+var _ticks_per_second := 60
+var _clock := 0.0
+var _next_id := 1
+var _crypto := Crypto.new()
+var _queue: Array[State.Player] = []
+var _peers: Dictionary[int, State.Player] = {}
+var _away: Dictionary[String, State.Player] = {}
+var _rooms: Dictionary[String, State.Room] = {}
+var _games: Dictionary[String, State.Game] = {}
+
+
+func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> void:
+	_wire = wire
+	_tuning = tuning
+	_ticks_per_second = Engine.physics_ticks_per_second
+	_match_size = clampi(int(options.get("match_size", 6)), 2, 20)
+	_room_max = clampi(int(options.get("room_max", 10)), 2, 20)
+	_room_min = clampi(int(options.get("room_min", 4)), 2, _room_max)
+	_reconnect_seconds = clampf(float(options.get("reconnect_seconds", 30.0)), 1.0, 300.0)
+	var hz := clampi(int(options.get("snapshot_hz", 20)), 1, _ticks_per_second)
+	_frame_stride = ceili(float(_ticks_per_second) / hz)
+	_wire.request_received.connect(_request)
+
+
+func _physics_process(delta: float) -> void:
+	if _wire == null:
+		return
+	_clock += delta
+	for token: String in _away.keys():
+		var member := _away[token]
+		if _clock >= member.expires:
+			_remove(member)
+	for id: String in _games.keys():
+		var game := _games[id]
+		game.sim.advance(delta)
+		game.frame_tick += 1
+		if game.sim.finished():
+			_finish(game)
+		elif game.frame_tick % _frame_stride == 0:
+			var frame := game.status_snapshot()
+			for member in game.seats:
+				if member.match_id == game.id and member.peer > 0:
+					_wire.send_frame(member.peer, frame)
+
+
+func _exit_tree() -> void:
+	for game in _games.values():
+		game.sim.dispose()
+	_games.clear()
+
+
+func _event(peer: int, verb: String, payload: Dictionary = {}) -> void:
+	if peer > 0:
+		_wire.send_event(peer, verb, payload)
+
+
+func _error(peer: int, code: String, message: String) -> void:
+	_event(peer, "error", {"code": code, "message": message})
+
+
+func _request(peer: int, verb: String, data: Dictionary) -> void:
+	if peer <= 1:
+		return
+	var member := _peers.get(peer) as State.Player
+	match verb:
+		"queue_join":
+			if data.get("mode", "drum") != "drum":
+				_error(peer, "unknown_mode", "当前开放击鼓模式。")
+			else:
+				_queue_join(peer, member)
+		"queue_cancel":
+			if member == null or _queue.has(member):
+				if member != null:
+					_remove(member)
+				_event(peer, "idle")
+			elif member.match_id != "":
+				_send_match(member)
+			else:
+				_error(peer, "not_queued", "当前没有待取消的匹配。")
+		"room_create":
+			if member != null and member.code != "":
+				if member.match_id != "":
+					_send_match(member)
+				else:
+					_send_room(_rooms[member.code], member)
+			elif _can_enter(peer, member):
+				var room := State.Room.new()
+				room.code = _new_code()
+				_rooms[room.code] = room
+				_join_room(peer, room)
+		"room_join":
+			var code: Variant = data.get("code", "")
+			if typeof(code) != TYPE_STRING or not _rooms.has(code):
+				_error(peer, "unknown_room", "没有找到这个房间，请核对房间码。")
+			elif member != null and member.code == code:
+				if member.match_id != "":
+					_send_match(member)
+				else:
+					_send_room(_rooms[code], member)
+			elif _can_enter(peer, member):
+				_join_room(peer, _rooms[code])
+		"room_ready", "room_start", "room_return":
+			_room_action(peer, member, verb, data)
+		"reconnect":
+			_reconnect(peer, member, data.get("token", ""))
+		"leave":
+			if member != null:
+				_remove(member)
+			_event(peer, "idle")
+		"shot", "pull_full", "pull_cancel":
+			_input_for(member, verb, data)
+		_:
+			_error(peer, "unknown_request", "无法识别此操作。")
+
+
+func _can_enter(peer: int, member: State.Player) -> bool:
+	if member == null:
+		return true
+	if not member.result.is_empty() and member.code.is_empty():
+		_remove(member)
+		return true
+	_error(peer, "already_busy", "请先离开当前房间或对局。")
+	return false
+
+
+func _new_player(peer: int) -> State.Player:
+	var member := State.Player.new()
+	member.peer = peer
+	_peers[peer] = member
+	return member
+
+
+func _issue_token(member: State.Player) -> void:
+	if not member.token.is_empty():
+		_away.erase(member.token)
+	member.token = _crypto.generate_random_bytes(24).hex_encode()
+	_event(member.peer, "session", {"token": member.token})
+
+
+func _queue_join(peer: int, member: State.Player) -> void:
+	if member != null and _queue.has(member):
+		_event(peer, "queued", {"count": _queue.size(), "target": _match_size})
+		return
+	if not _can_enter(peer, member):
+		return
+	_queue.append(_new_player(peer))
+	if _queue.size() >= _match_size:
+		var batch: Array[State.Player] = _queue.slice(0, _match_size)
+		_queue = _queue.slice(_match_size)
+		_start(batch, "")
+	_notify_queue()
+
+
+func _notify_queue() -> void:
+	for member in _queue:
+		_event(member.peer, "queued", {"count": _queue.size(), "target": _match_size})
+
+
+func _new_code() -> String:
+	var code := "%06d" % randi_range(100000, 999999)
+	while _rooms.has(code):
+		code = "%06d" % randi_range(100000, 999999)
+	return code
+
+
+func _join_room(peer: int, room: State.Room) -> void:
+	if room.match_id != "":
+		_error(peer, "room_started", "房间已经开赛。")
+		return
+	if room.members.size() >= _room_max:
+		_error(peer, "room_full", "房间已满。")
+		return
+	var member := _new_player(peer)
+	member.code = room.code
+	member.lobby_seat = room.free_seat()
+	room.members.append(member)
+	if room.host == null:
+		room.host = member
+	room.roster_changed()
+	_issue_token(member)
+	_broadcast_room(room)
+
+
+func _room_action(peer: int, member: State.Player, verb: String, data: Dictionary) -> void:
+	if member == null or member.code.is_empty():
+		_error(peer, "not_in_room", "请先加入好友房。")
+		return
+	var room := _rooms[member.code]
+	if not room.match_id.is_empty():
+		_error(peer, "room_started", "房间已经开赛。")
+		return
+	if verb == "room_return":
+		member.result = {}
+		_send_room(room, member)
+	elif verb == "room_ready":
+		if typeof(data.get("ready")) != TYPE_BOOL:
+			_error(peer, "invalid_ready", "准备状态无效。")
+			return
+		if data.has("version") and (typeof(data.version) != TYPE_INT or data.version < room.roster_version):
+			_error(peer, "room_changed", "房间成员已更新，请重新确认准备。")
+			_send_room(room, member)
+			return
+		member.result = {}
+		if member.ready == data.ready:
+			_send_room(room, member)
+			return
+		member.ready = data.ready
+		room.version += 1
+		_broadcast_room(room)
+	else:
+		if room.host != member:
+			_error(peer, "not_host", "只有房主可以开局。")
+			return
+		if room.members.size() < _room_min:
+			_error(peer, "not_enough", "至少 %d 人才能开局。" % _room_min)
+			return
+		for other in room.members:
+			if not other.ready or other.peer == 0:
+				_error(peer, "not_ready", "请等待所有成员在线并准备。")
+				return
+		_start(room.members, room.code)
+
+
+func _room_rows(room: State.Room) -> Array:
+	var rows := []
+	for member in room.members:
+		rows.append({"seat": member.lobby_seat, "ready": member.ready, "connected": member.peer != 0})
+	return rows
+
+
+func _send_room(room: State.Room, member: State.Player, rows: Array = []) -> void:
+	_event(member.peer, "room", {"code": room.code, "self": member.lobby_seat,
+			"host": room.host.lobby_seat, "members": _room_rows(room) if rows.is_empty() else rows,
+			"min": _room_min, "max": _room_max, "version": room.version})
+
+
+func _broadcast_room(room: State.Room) -> void:
+	if room.members.is_empty() or room.match_id != "":
+		return
+	var rows := _room_rows(room)
+	for member in room.members:
+		if member.peer != 0 and member.result.is_empty():
+			_send_room(room, member, rows)
+
+
+func _start(members: Array[State.Player], code: String) -> void:
+	var game := State.Game.new()
+	game.id = "drum-%d" % _next_id
+	_next_id += 1
+	game.code = code
+	game.seats.assign(members)
+	game.sim = Hosted.new(_tuning, members.size(), randi(), _ticks_per_second)
+	_games[game.id] = game
+	if not code.is_empty():
+		_rooms[code].match_id = game.id
+	for seat in game.seats.size():
+		var member := game.seats[seat]
+		member.match_id = game.id
+		member.match_seat = seat
+		member.full_seq = 0
+		member.last_seq = 0
+		member.ready = false
+		member.result = {}
+		if member.token.is_empty():
+			_issue_token(member)
+	for member in game.seats:
+		_send_match(member)
+
+
+func _send_match(member: State.Player) -> void:
+	var game := _games[member.match_id]
+	_event(member.peer, "match", {"id": game.id, "seat": member.match_seat,
+			"count": game.seats.size(), "code": game.code, "token": member.token,
+			"last_seq": member.last_seq, "snapshot": game.status_snapshot()})
+
+
+func _input_for(member: State.Player, verb: String, data: Dictionary) -> void:
+	if member == null or member.match_id == "" or member.match_id != data.get("id"):
+		return
+	var seq: Variant = data.get("seq")
+	if typeof(seq) != TYPE_INT or seq <= member.last_seq or seq > 2147483647:
+		return
+	if verb == "pull_full":
+		if member.full_seq != seq:
+			member.full_seq = seq
+			member.full_since = _clock
+		return
+	if verb == "pull_cancel":
+		if seq == member.full_seq:
+			member.full_seq = 0
+		return
+	var dir: Variant = data.get("direction")
+	var power: Variant = data.get("power")
+	var charge: Variant = data.get("charge")
+	if typeof(dir) != TYPE_VECTOR2 or not dir.is_finite() or dir.is_zero_approx():
+		return
+	if typeof(power) not in [TYPE_FLOAT, TYPE_INT] or typeof(charge) not in [TYPE_FLOAT, TYPE_INT]:
+		return
+	if not is_finite(power) or not is_finite(charge) or power <= 0.0 or power > 1.0 or charge < 0.0 or charge > 1.0:
+		return
+	var elapsed := maxf(0.0, _clock - member.full_since)
+	var allowed := minf(1.0, elapsed / maxf(0.001, _tuning.charge_seconds))
+	if member.full_seq != seq or power < 0.9999:
+		allowed = 0.0
+	member.last_seq = seq
+	member.full_seq = 0
+	var game := _games[member.match_id]
+	game.sim.submit_shot(member.match_seat, dir.normalized(), power, minf(charge, allowed))
+
+
+func peer_lost(peer: int) -> void:
+	var member := _peers.get(peer) as State.Player
+	if member == null:
+		return
+	if _queue.has(member) or _is_unstarted_queue_match(member):
+		_remove(member)
+		return
+	_peers.erase(peer)
+	member.peer = 0
+	member.full_seq = 0
+	member.ready = false
+	member.expires = _clock + _reconnect_seconds
+	_away[member.token] = member
+	if member.code != "":
+		var room := _rooms[member.code]
+		room.roster_changed()
+		_broadcast_room(room)
+
+
+func _reconnect(peer: int, current: State.Player, token: Variant) -> void:
+	if typeof(token) != TYPE_STRING or token.length() != 48:
+		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
+		return
+	var member := _away.get(token) as State.Player
+	if current != null or member == null or _clock >= member.expires:
+		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
+		return
+	member.peer = peer
+	_peers[peer] = member
+	_issue_token(member)
+	if member.code != "":
+		var room := _rooms[member.code]
+		room.roster_changed()
+		_broadcast_room(room)
+	if not member.result.is_empty():
+		_event(peer, "result", member.result)
+	elif member.match_id != "":
+		_send_match(member)
+
+
+func _remove(member: State.Player) -> void:
+	if _is_unstarted_queue_match(member):
+		_requeue_group(member)
+	_peers.erase(member.peer)
+	_away.erase(member.token)
+	if _queue.has(member):
+		_queue.erase(member)
+		_notify_queue()
+	var old_id := member.match_id
+	member.peer = 0
+	member.match_id = ""
+	if member.code != "":
+		var room := _rooms[member.code]
+		room.members.erase(member)
+		if room.members.is_empty():
+			_rooms.erase(room.code)
+		else:
+			if room.host == member:
+				room.host = room.members[0]
+				for other in room.members:
+					if other.peer != 0:
+						room.host = other
+						break
+			room.roster_changed()
+			_broadcast_room(room)
+		member.code = ""
+	if old_id != "" and _games.has(old_id):
+		var game := _games[old_id]
+		game.sim.court.withdraw_seat(member.match_seat)
+		for other in game.seats:
+			if other.match_id == old_id:
+				return
+		game.sim.dispose()
+		_games.erase(old_id)
+
+
+func _is_unstarted_queue_match(member: State.Player) -> bool:
+	if member.match_id.is_empty() or not member.code.is_empty():
+		return false
+	var game := _games[member.match_id]
+	return game.sim.ready_ticks > 0
+
+
+func _requeue_group(leaver: State.Player) -> void:
+	var game := _games[leaver.match_id]
+	var returning: Array[State.Player] = []
+	for member in game.seats:
+		member.match_id = ""
+		member.match_seat = -1
+		member.token = ""
+		if member != leaver and member.peer != 0:
+			returning.append(member)
+	game.sim.dispose()
+	_games.erase(game.id)
+	returning.append_array(_queue)
+	_queue = returning
+	while _queue.size() >= _match_size:
+		var batch: Array[State.Player] = _queue.slice(0, _match_size)
+		_queue = _queue.slice(_match_size)
+		_start(batch, "")
+	_notify_queue()
+
+
+func _finish(game: State.Game) -> void:
+	var result := {"id": game.id, "snapshot": game.status_snapshot(), "code": game.code}
+	if _rooms.has(game.code):
+		_rooms[game.code].match_id = ""
+		_rooms[game.code].roster_changed()
+	for member in game.seats:
+		if member.match_id != game.id:
+			continue
+		member.match_id = ""
+		member.ready = false
+		member.full_seq = 0
+		member.result = result.duplicate()
+		member.result["seat"] = member.match_seat
+		_event(member.peer, "result", member.result)
+	game.sim.dispose()
+	_games.erase(game.id)

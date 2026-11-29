@@ -6,8 +6,11 @@ const DrumCourt := preload("res://arena/drum_court.gd")
 const SlingInput := preload("res://input/sling_input.gd")
 const DrumHud := preload("res://ui/drum_hud.gd")
 const DrumBot := preload("res://bots/drum_bot.gd")
+const NetWire := preload("res://network/drum_wire.gd")
+const NetLobby := preload("res://network/net_lobby.gd")
+const RemotePlay := preload("res://network/remote_drum_play.gd")
 
-enum Screen { INTRO, COUNTDOWN, PLAY, RESULT }
+enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT }
 
 @export var tuning: Tuning
 @onready var court: DrumCourt = $Court
@@ -23,6 +26,9 @@ var bots: Array[DrumBot] = []
 var countdown_ticks := 0
 var manual_pause := false
 var standings_dirty := false
+var wire: NetWire
+var lobby: NetLobby
+var remote_play: RemotePlay
 
 
 func _ready() -> void:
@@ -34,14 +40,82 @@ func _ready() -> void:
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
 	hud.start_requested.connect(start_round)
-	hud.restart_requested.connect(start_round)
-	hud.setup_requested.connect(_show_setup)
+	hud.restart_requested.connect(_restart)
+	hud.setup_requested.connect(_return_to_menu)
+	hud.online_requested.connect(_open_network)
 	hud.pause_requested.connect(_pause_match)
 	hud.resume_requested.connect(_resume_match)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_frame_court(0.0, true)
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
 
+func _open_network() -> void:
+	if wire == null:
+		wire = NetWire.new()
+		wire.name = "DrumNet"
+		get_tree().root.add_child(wire)
+		lobby = NetLobby.new()
+		add_child(lobby)
+		lobby.configure(wire)
+		remote_play = RemotePlay.new(wire, court, hud)
+		lobby.back_requested.connect(_show_setup)
+		lobby.match_started.connect(_start_network_match)
+		lobby.match_ended.connect(_end_network_match)
+		lobby.match_interrupted.connect(_display_lobby)
+		wire.frame_received.connect(_accept_network_frame)
+	_display_lobby()
+	lobby.open_lobby()
+
+func _display_lobby() -> void:
+	sling.cancel()
+	screen = Screen.NET_LOBBY
+	manual_pause = false
+	hud.hide()
+
+func _start_network_match(info: Dictionary) -> void:
+	screen = Screen.NET_MATCH
+	manual_pause = false
+	hud.show()
+	remote_play.begin(info)
+	_frame_court(0.0, true)
+
+func _accept_network_frame(frame: Dictionary) -> void:
+	if screen == Screen.NET_MATCH:
+		remote_play.accept(frame)
+
+func _end_network_match(info: Dictionary) -> void:
+	# The reliable final snapshot can also arrive on reconnect after the clock ended.
+	if remote_play.match_id != str(info.id) and info.has("seat"):
+		_start_network_match({"id": info.id, "seat": info.seat, "count": info.snapshot.seats.size()})
+	if remote_play.match_id != str(info.id) or not remote_play.accept(info.snapshot):
+		return
+	screen = Screen.NET_RESULT
+	sling.cancel()
+	manual_pause = false
+	hud.show()
+	var mine: Dictionary = info.snapshot.seats[remote_play.seat]
+	hud.show_result(mine.score, mine.best_combo)
+
+func _restart() -> void:
+	if screen == Screen.NET_RESULT:
+		_display_lobby()
+		lobby.replay_from_match()
+	else:
+		start_round()
+
+func _return_to_menu() -> void:
+	if screen == Screen.NET_RESULT:
+		_display_lobby()
+		lobby.return_from_match()
+	elif screen == Screen.NET_MATCH:
+		lobby.leave_match()
+	else:
+		_show_setup()
+
+func _exit_tree() -> void:
+	if is_instance_valid(wire):
+		wire.close_connection()
+		wire.queue_free()
 
 func start_round() -> void:
 	if screen != Screen.INTRO and screen != Screen.RESULT:
@@ -72,6 +146,12 @@ func start_round() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if screen == Screen.NET_MATCH:
+		remote_play.advance(delta)
+		if not manual_pause and not suspended:
+			sling.advance(delta)
+		_frame_court(delta, false)
+		return
 	if suspended or manual_pause:
 		return
 	if screen == Screen.COUNTDOWN:
@@ -115,7 +195,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _pause_match() -> void:
-	if screen == Screen.PLAY or screen == Screen.COUNTDOWN:
+	if screen == Screen.PLAY or screen == Screen.COUNTDOWN or screen == Screen.NET_MATCH:
 		manual_pause = true
 		sling.cancel()
 		hud.show_paused()
@@ -134,6 +214,8 @@ func _show_setup() -> void:
 	round_state = null
 	court.reset_court()
 	_frame_court(0.0, true)
+	hud.set_online_seat(-1)
+	hud.show()
 	hud.hide_paused()
 	hud.show_countdown(0)
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
@@ -151,13 +233,14 @@ func _frame_court(delta: float, snap: bool) -> void:
 		return
 	# Allow some space outside the rail so balls near the edges stay clear of the HUD.
 	var margin := Vector2(70, 110)
-	var zoom_factor := _zoom_for_speed(view_size, court.ball_velocity.length())
+	var viewer := remote_play.seat if screen == Screen.NET_MATCH or screen == Screen.NET_RESULT else 0
+	var zoom_factor := _zoom_for_speed(view_size, court.velocity_of(viewer).length())
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 if snap else 1.0 - exp(-4.0 * delta))
 	var half_view := view_size / (2.0 * camera.zoom)
 	var near_limit := half_view - margin
 	var far_limit := court.court_size - near_limit
 	var center := court.court_size * 0.5
-	var target := court.ball_position.clamp(near_limit.min(center), far_limit.max(center))
+	var target := court.position_of(viewer).clamp(near_limit.min(center), far_limit.max(center))
 	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-8.0 * delta))
 
 
@@ -169,14 +252,14 @@ func _zoom_for_speed(view_size: Vector2, speed: float) -> float:
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"ui_cancel") and (screen == Screen.PLAY or screen == Screen.COUNTDOWN):
+	if event.is_action_pressed(&"ui_cancel") and (screen == Screen.PLAY or screen == Screen.COUNTDOWN or screen == Screen.NET_MATCH):
 		if manual_pause:
 			_resume_match()
 		else:
 			_pause_match()
 		get_viewport().set_input_as_handled()
 		return
-	if screen != Screen.PLAY or suspended or manual_pause:
+	if (screen != Screen.PLAY and screen != Screen.NET_MATCH) or suspended or manual_pause:
 		return
 	var point: Vector2
 	if event is InputEventMouse:
@@ -185,7 +268,8 @@ func _input(event: InputEvent) -> void:
 		point = event.position
 	else:
 		return
-	var can_begin := round_state.can_launch() and not hud.blocks_input(point)
+	var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else round_state.can_launch()
+	var can_begin := ready and not hud.blocks_input(point)
 	sling.handle_event(event, get_viewport_rect().size, can_begin)
 
 
@@ -199,7 +283,10 @@ func _notification(what: int) -> void:
 
 
 func _on_release(direction: Vector2, power: float, charge: float) -> void:
-	_submit_launch(direction, power, charge, 0)
+	if screen == Screen.NET_MATCH and not manual_pause and not suspended:
+		remote_play.shoot(direction, power, charge, tuning.cooldown_seconds)
+	else:
+		_submit_launch(direction, power, charge, 0)
 
 
 func _bot_aim(direction: Vector2, power: float, charge: float, seat: int) -> void:
@@ -220,7 +307,10 @@ func _submit_launch(direction: Vector2, power: float, charge: float, seat: int) 
 
 
 func _on_aim_changed(direction: Vector2, power: float, charge: float) -> void:
-	court.set_aim(direction, power, charge)
+	if screen == Screen.NET_MATCH:
+		remote_play.aim(direction, power, charge)
+	else:
+		court.set_aim(direction, power, charge)
 	var full := is_equal_approx(charge, 1.0)
 	if full and not charge_complete:
 		hud.play_full_charge()

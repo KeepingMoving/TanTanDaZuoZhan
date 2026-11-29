@@ -7,6 +7,7 @@ const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
 static var _badge_font := SystemFont.new()
 var seat := 0
+var online_seat := -1
 var _radius := 22.0
 var _aim_direction := Vector2.ZERO
 var _power := 0.0
@@ -21,7 +22,7 @@ func reset(spawn: Vector2, radius: float) -> void:
 	if _badge_font.font_names.is_empty():
 		_badge_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
 		_badge_font.font_weight = 700
-	z_index = 2 if seat == 0 else 1
+	z_index = 2 if _mine() else 1
 	position = spawn
 	_radius = radius
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -99,7 +100,8 @@ func _draw() -> void:
 	var badge := Vector2(_radius * 0.65, -_radius * 0.68)
 	draw_circle(badge, 10.5, CREAM, true, -1.0, true)
 	draw_circle(badge, 8.9, tint, true, -1.0, true)
-	draw_string(_badge_font, badge + Vector2(-9, 4.5), "我" if seat == 0 else str(seat),
+	var marker := "我" if _mine() else str(seat + 1 if online_seat >= 0 else seat)
+	draw_string(_badge_font, badge + Vector2(-9, 4.5), marker,
 			HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
 	if _cooldown > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
@@ -110,7 +112,7 @@ func _draw() -> void:
 
 
 func _draw_arrow() -> void:
-	var reach := _radius + 24.0 + _power * (88.0 if seat == 0 else 38.0)
+	var reach := _radius + 24.0 + _power * (88.0 if _mine() else 38.0)
 	var head := _aim_direction * reach
 	var normal := _aim_direction.orthogonal()
 	var accent := Color("#ed9759") if _charge >= 1.0 else seat_color(seat)
@@ -124,3 +126,6 @@ func _draw_arrow() -> void:
 
 static func seat_color(id: int) -> Color:
 	return SEAT_COLORS[posmod(id, SEAT_COLORS.size())]
+
+func _mine() -> bool:
+	return seat == maxi(0, online_seat)

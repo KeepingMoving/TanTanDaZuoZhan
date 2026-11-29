@@ -49,7 +49,11 @@ var _config: Tuning
 var _surface := Surface.new()
 var _drums: Array[Drum] = []
 var _balls: Array[Ball] = []
+var _active_balls: Array[Ball] = []
 var _contact := Contact.new()
+var _shared_spawns := false
+var _spawn_clock := 0.0
+var _spawn_origin := 0
 
 
 func configure(tuning: Tuning) -> void:
@@ -67,6 +71,10 @@ func configure(tuning: Tuning) -> void:
 
 
 func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
+	_active_balls.clear()
+	_shared_spawns = false
+	_spawn_origin = 0
+	_spawn_clock = 0.0
 	var count := maxi(1, 1 + bot_count)
 	while _balls.size() > count:
 		var removed: Ball = _balls.pop_back()
@@ -81,7 +89,9 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 			var added := Ball.new()
 			_balls.append(added)
 			add_child(added.view)
+		_balls[seat].view.online_seat = -1
 		_balls[seat].reset(seat, spawn, _config.ball_radius, drum_positions.size())
+		_active_balls.append(_balls[seat])
 	set_ice(false)
 	for drum in _drums:
 		drum.reset()
@@ -116,6 +126,30 @@ func seat_count() -> int:
 	return _balls.size()
 
 
+func is_seat_active(seat: int) -> bool:
+	return seat >= 0 and seat < _balls.size() and _balls[seat].active
+
+
+func withdraw_seat(seat: int) -> void:
+	if not is_seat_active(seat):
+		return
+	var ball := _balls[seat]
+	ball.active = false
+	ball.velocity = Vector2.ZERO
+	ball.view.hide()
+	_active_balls.erase(ball)
+	if _spawn_origin == seat:
+		_advance_spawn_origin()
+
+
+func _advance_spawn_origin() -> void:
+	for offset in range(1, _balls.size() + 1):
+		var candidate := (_spawn_origin + offset) % _balls.size()
+		if _balls[candidate].active:
+			_spawn_origin = candidate
+			return
+
+
 func position_of(seat: int) -> Vector2:
 	return _balls[seat].center
 
@@ -130,6 +164,47 @@ func radius_of(seat: int) -> float:
 func effects_of(seat: int) -> Vector2:
 	return Vector2(_balls[seat].grow_left, _balls[seat].speed_left)
 
+func set_viewer(seat: int) -> void:
+	for ball in _balls:
+		ball.view.online_seat = seat
+		ball.view.z_index = 2 if ball.seat == seat else 1
+		ball.view.queue_redraw()
+
+# Online clients display the authority's samples. Only the host calls step().
+func present_ball(seat: int, center: Vector2, velocity: Vector2, radius: float, delta: float) -> void:
+	if not is_seat_active(seat):
+		return
+	var ball := _balls[seat]
+	ball.center = center
+	ball.velocity = velocity
+	ball.radius = radius
+	ball.view.set_radius(radius)
+	ball.view.advance(center, velocity, delta)
+
+func present_drops(data: Array) -> void:
+	pickups.drops.clear()
+	for entry: Array in data:
+		var drop := Pickups.Drop.new()
+		drop.position = entry[0]
+		drop.kind = StringName(entry[1])
+		pickups.drops.append(drop)
+	pickups.queue_redraw()
+
+func animate_drums(delta: float) -> void:
+	for drum in _drums:
+		drum.advance(delta)
+
+func distribute_online_pickups(seed_value: int) -> void:
+	# Use different player neighborhoods instead of always favoring the first seat.
+	_shared_spawns = true
+	_spawn_origin = posmod(seed_value, seat_count())
+	pickups.reset(_config, seed_value)
+	pickups.spawn_near(position_of(_spawn_origin), _can_spawn_pickup)
+
+func present_hit(index: int, combo: int, points: int) -> void:
+	_drums[index].strike()
+	show_hit(index, combo, points)
+
 
 func mass_of(seat: int) -> float:
 	return _config.grow_mass_scale if _balls[seat].grow_left > 0.0 else 1.0
@@ -142,6 +217,8 @@ func launch_multiplier_of(seat: int) -> float:
 
 
 func launch_seat(seat: int, direction: Vector2, speed: float) -> void:
+	if not is_seat_active(seat):
+		return
 	var ball := _balls[seat]
 	ball.velocity = direction.normalized() * maxf(0.0, speed) * launch_multiplier_of(seat)
 	ball.view.kick(direction)
@@ -159,8 +236,8 @@ func set_aim(direction: Vector2, power: float, charge: float) -> void:
 	aim_seat(0, direction, power, charge)
 
 
-func show_cooldown(remaining_ratio: float) -> void:
-	_balls[0].view.set_cooldown(remaining_ratio)
+func show_cooldown(remaining_ratio: float, seat: int = 0) -> void:
+	_balls[seat].view.set_cooldown(remaining_ratio)
 
 
 func show_hit(drum_index: int, combo: int, points: int) -> void:
@@ -174,7 +251,7 @@ func set_ice(enabled: bool) -> void:
 	_surface.set_ice(enabled)
 	for drum in _drums:
 		drum.set_radius(drum_radius)
-	for ball in _balls:
+	for ball in _active_balls:
 		for index in drum_positions.size():
 			var center := drum_positions[index]
 			var offset := ball.center - center
@@ -190,15 +267,20 @@ func set_ice(enabled: bool) -> void:
 
 
 func step(delta: float) -> void:
-	if delta <= 0.0:
+	if delta <= 0.0 or _active_balls.is_empty():
 		return
 	var half_drag := (_config.ice_drag if ice else _config.floor_drag) * delta * 0.5
-	for ball in _balls:
+	for ball in _active_balls:
 		_advance_effects(ball, delta)
 		ball.velocity = ball.velocity.move_toward(Vector2.ZERO, half_drag)
-	pickups.advance(delta, ball_position, _can_spawn_pickup)
+	if _shared_spawns:
+		_spawn_clock += delta
+		if _spawn_clock + 0.000001 >= _config.pickup_interval:
+			_spawn_clock -= _config.pickup_interval
+			_advance_spawn_origin()
+	pickups.advance(delta, position_of(_spawn_origin), _can_spawn_pickup)
 	_sweep(delta)
-	for ball in _balls:
+	for ball in _active_balls:
 		ball.velocity = ball.velocity.move_toward(Vector2.ZERO, half_drag)
 		ball.view.advance(ball.center, ball.velocity, delta)
 	for drum in _drums:
@@ -207,11 +289,11 @@ func step(delta: float) -> void:
 
 func _sweep(duration: float) -> void:
 	var remaining := duration
-	for iteration in MAX_CONTACTS_PER_SEAT * _balls.size():
+	for iteration in MAX_CONTACTS_PER_SEAT * _active_balls.size():
 		_contact.reset(remaining)
-		for ball in _balls:
+		for ball in _active_balls:
 			_find_contacts(ball)
-		for ball in _balls:
+		for ball in _active_balls:
 			ball.center += ball.velocity * _contact.time
 		if _contact.kind == Contact.Kind.NONE:
 			return
@@ -254,6 +336,8 @@ func _find_contacts(ball: Ball) -> void:
 		_contact.circle(offset, ball.velocity, clearance, Contact.Kind.DRUM, ball.seat, index)
 	for other_seat in range(ball.seat + 1, _balls.size()):
 		var other := _balls[other_seat]
+		if not other.active:
+			continue
 		_contact.circle(ball.center - other.center, ball.velocity - other.velocity,
 				ball.radius + other.radius, Contact.Kind.BALL, ball.seat, other_seat)
 	if pickups.drops.is_empty():
@@ -295,7 +379,7 @@ func _advance_effects(ball: Ball, delta: float) -> void:
 
 
 func _can_spawn_pickup(point: Vector2) -> bool:
-	for ball in _balls:
+	for ball in _active_balls:
 		if point.distance_squared_to(ball.center) <= (ball.radius + Pickups.RADIUS) ** 2:
 			return false
 	return _fits(point, Pickups.RADIUS + 5.0, _config.drum_radius * _config.drum_ice_scale)
@@ -310,7 +394,7 @@ func _can_take_pickup(kind: StringName, point: Vector2, ball: Ball, speed: float
 
 
 func _clear_of_balls(point: Vector2, radius: float, own: Ball, at: float) -> bool:
-	for other in _balls:
+	for other in _active_balls:
 		if other != own and point.distance_squared_to(other.center + other.velocity * at) < (radius + other.radius + SEPARATION) ** 2:
 			return false
 	return true

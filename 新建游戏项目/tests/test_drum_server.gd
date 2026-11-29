@@ -1,0 +1,257 @@
+extends SceneTree
+## Run via godot --headless --script res://tests/test_drum_server.gd.
+
+const Server := preload("res://network/drum_server.gd")
+const Tuning := preload("res://modes/drum/drum_tuning.gd")
+const Pickups := preload("res://items/pickup_field.gd")
+const STEP := 1.0 / 60.0
+
+class TestWire extends Node:
+	signal request_received(peer: int, verb: String, payload: Dictionary)
+	var events := {}
+	var frames := {}
+
+	func send_event(peer: int, verb: String, data: Dictionary) -> void:
+		if not events.has(peer):
+			events[peer] = []
+		events[peer].append([verb, data])
+
+	func send_frame(peer: int, data: Dictionary) -> void:
+		frames[peer] = data
+
+	func last(peer: int, verb: String) -> Dictionary:
+		var rows: Array = events.get(peer, [])
+		for i in range(rows.size() - 1, -1, -1):
+			if rows[i][0] == verb:
+				return rows[i][1]
+		return {}
+
+class Lobby:
+	var wire := TestWire.new()
+	var server := Server.new()
+	var failures := PackedStringArray()
+
+	func _init(ready := 0) -> void:
+		var tuning := Tuning.new()
+		tuning.ready_seconds = ready
+		tuning.round_seconds = 4
+		tuning.ice_seconds = 1
+		server.configure(wire, tuning, {"reconnect_seconds": 1.0})
+
+	func request(peer: int, verb: String, payload: Dictionary = {}) -> void:
+		wire.request_received.emit(peer, verb, payload)
+
+	func check(value: bool, message: String) -> void:
+		if not value:
+			failures.append(message)
+
+	func tick(count: int) -> void:
+		for frame in count:
+			server._physics_process(STEP)
+
+	func close() -> void:
+		server._exit_tree()
+		server.free()
+		wire.free()
+
+
+func _initialize() -> void:
+	var errors := run()
+	for message in errors:
+		printerr(message)
+	print("drum server protocol tests: ", "PASS" if errors.is_empty() else "FAIL")
+	quit(0 if errors.is_empty() else 1)
+
+
+static func run() -> PackedStringArray:
+	var errors := PackedStringArray()
+	var public := Lobby.new(1)
+	_check_queue(public)
+	errors.append_array(public.failures)
+	public.close()
+	var friends := Lobby.new()
+	_check_rooms(friends)
+	errors.append_array(friends.failures)
+	friends.close()
+	var departure := Lobby.new()
+	_check_withdrawal(departure)
+	errors.append_array(departure.failures)
+	departure.close()
+	return errors
+
+
+static func _check_withdrawal(lobby: Lobby) -> void:
+	for peer in range(10, 16):
+		lobby.request(peer, "queue_join")
+	var id: String = lobby.wire.last(10, "match").id
+	var game = lobby.server._games[id]
+	var court = game.sim.court
+	lobby.request(10, "shot", {"id": id, "seq": 1, "direction": Vector2.RIGHT, "power": 1.0, "charge": 0})
+	lobby.tick(14)
+	var score: int = game.sim.rules.seats[0].score
+	lobby.check(score > 0, "中退前应已取得首击积分")
+	var location := Vector2(550, 300)
+	court.present_ball(0, location, Vector2.RIGHT * 400.0, 22.0, 0.0)
+	lobby.request(10, "leave")
+	lobby.check(not court.is_seat_active(0) and not court._balls[0].view.visible, "手动中退的球未离场")
+	court.pickups.drops.clear()
+	var drop := Pickups.Drop.new()
+	drop.position = location
+	drop.kind = Pickups.SPEED
+	drop.expires_at = 1000.0
+	court.pickups.drops.append(drop)
+	lobby.tick(4)
+	lobby.check(court.pickups.drops.has(drop) and court.effects_of(0).y == 0, "退场的球领取了场上道具")
+	court.present_ball(1, location - Vector2(110, 0), Vector2.ZERO, 22.0, 0.0)
+	lobby.request(11, "shot", {"id": id, "seq": 1, "direction": Vector2.RIGHT, "power": 1.0, "charge": 0})
+	lobby.tick(12)
+	lobby.check(court.position_of(1).x > location.x + 25 and court.effects_of(1).y > 0, "在场球无法穿过已离席的位置或拾取道具")
+	lobby.request(12, "shot", {"id": id, "seq": 1, "direction": Vector2.UP, "power": 0.6, "charge": 0})
+	var before: Vector2 = court.position_of(2)
+	lobby.server.peer_lost(12)
+	lobby.tick(8)
+	var temporary := _row_for(lobby.wire.frames[11], 2)
+	lobby.check(temporary.get("status") == "disconnected" and court.is_seat_active(2) and court.position_of(2) != before,
+			"重连宽限内应保留滑行并标记掉线")
+	lobby.tick(60)
+	lobby.check(not court.is_seat_active(2) and not court._balls[2].view.visible, "重连超时应撤出球体")
+	lobby.check(not game.sim.submit_shot(0, Vector2.RIGHT, 1.0, 0.0), "原冷却结束后中退席位仍可发射")
+	lobby.tick(200)
+	var last: Dictionary = lobby.wire.last(11, "result").snapshot
+	lobby.check(last.last_seq == PackedInt32Array([1, 1, 1, 0, 0, 0]), "快照的各席位确认序号不对应实际输入")
+	lobby.check(last.seats.size() == 6 and last.seats[0].score == score and last.seats[0].pos == location,
+			"中退后席位变化或最终积分、位置继续增长")
+	lobby.check(_row_for(last, 0).get("status") == "withdrawn" and _row_for(last, 2).get("status") == "withdrawn",
+			"最终榜缺少主动离开或重连超时的中退标记")
+
+
+static func _row_for(frame: Dictionary, seat: int) -> Dictionary:
+	for row: Dictionary in frame.standings:
+		if row.seat == seat:
+			return row
+	return {}
+
+
+static func _check_queue(lobby: Lobby) -> void:
+	var wire := lobby.wire
+	lobby.request(2, "queue_join")
+	lobby.request(2, "queue_join")
+	lobby.check(wire.last(2, "queued").get("count") == 1, "重复排队占用多个名额")
+	lobby.request(2, "queue_cancel")
+	lobby.request(4, "queue_join")
+	lobby.server.peer_lost(4)
+	for peer in range(10, 16):
+		lobby.request(peer, "queue_join")
+	var first_id: String = wire.last(10, "match").id
+	lobby.check(wire.last(2, "match").is_empty() and wire.last(4, "match").is_empty(), "取消或掉线的等待者进入比赛")
+	lobby.check(wire.last(15, "match").count == 6, "公匹默认未凑足 6 人")
+	lobby.server.peer_lost(12)
+	lobby.check(wire.last(15, "queued").count == 5, "开赛前缺员没有重新排队")
+	lobby.request(16, "queue_join")
+	var started := wire.last(10, "match")
+	lobby.check(started.id != first_id and wire.last(16, "match").id == started.id, "替补进场后未重新分局")
+	lobby.tick(64)
+	var stolen: String = started.token
+	lobby.request(30, "reconnect", {"token": stolen})
+	lobby.check(wire.last(30, "error").get("code") == "reconnect_failed", "在线席位被重复绑定")
+	lobby.server.peer_lost(10)
+	lobby.request(30, "reconnect", {"token": stolen})
+	var restored := wire.last(30, "match")
+	lobby.check(restored.get("id") == started.id and restored.get("seat") == started.seat and restored.get("token") != stolen, "恢复场次席位或更新凭据失败")
+	lobby.request(40, "reconnect", {"token": stolen})
+	lobby.check(wire.last(40, "error").get("code") == "reconnect_failed", "旧席位凭据竟能重复使用")
+	var shot := {"id": started.id, "seq": 1, "direction": Vector2.RIGHT, "power": 1.0, "charge": 1.0}
+	lobby.request(30, "shot", shot)
+	lobby.tick(4)
+	var seat: int = started.seat
+	var pose: Dictionary = wire.frames[30].seats[seat]
+	lobby.check(pose.launches == 1 and pose.vel.length() <= 980.0, "服务端未裁定发射或未约束未蓄力的额外初速")
+	lobby.tick(50)
+	lobby.request(30, "shot", shot)
+	shot.seq = 2
+	shot.id = first_id
+	lobby.request(30, "shot", shot)
+	lobby.tick(4)
+	lobby.check(wire.frames[30].seats[seat].launches == 1, "重复或过期场次的发射重复生效")
+	lobby.request(30, "pull_full", {"id": started.id, "seq": 2})
+	lobby.tick(42)
+	shot.id = started.id
+	shot.direction = Vector2.DOWN
+	lobby.request(30, "shot", shot)
+	lobby.tick(4)
+	pose = wire.frames[30].seats[seat]
+	lobby.check(pose.launches == 2 and pose.vel.length() > 980.0, "服务端有效满拉未增加出射速度")
+	lobby.server.peer_lost(11)
+	lobby.tick(61)
+	lobby.request(40, "reconnect", {"token": wire.last(11, "match").token})
+	lobby.check(wire.last(40, "error").get("code") == "reconnect_failed", "重连超时后席位未释放")
+	lobby.tick(150)
+	var result := wire.last(30, "result")
+	lobby.check(result.get("id") == started.id and result.snapshot.seats.size() == 6, "公匹未结算或结果丢席")
+	lobby.check(result.snapshot.withdrawn.has(int(wire.last(11, "match").seat)), "超时中退在结果中未标记")
+	lobby.server.peer_lost(30)
+	lobby.request(44, "reconnect", {"token": restored.token})
+	lobby.check(wire.last(44, "result") == result, "赛后重连没有恢复同一结果")
+	lobby.request(44, "queue_join")
+	lobby.check(wire.last(44, "queued").count == 1, "公匹结算后不能直接排下一局")
+
+
+static func _check_rooms(lobby: Lobby) -> void:
+	var wire := lobby.wire
+	lobby.request(2, "room_create")
+	var code: String = wire.last(2, "room").code
+	lobby.request(3, "room_join", {"code": "no-room"})
+	lobby.check(wire.last(3, "error").code == "unknown_room", "没有拒绝无效房间码")
+	for peer in range(3, 12):
+		lobby.request(peer, "room_join", {"code": code})
+	lobby.request(3, "room_join", {"code": code})
+	lobby.request(12, "room_join", {"code": code})
+	lobby.check(wire.last(3, "room").members.size() == 10 and wire.last(12, "error").code == "room_full", "10 人容量或重复进房错误")
+	lobby.request(3, "room_start")
+	lobby.check(wire.last(3, "error").code == "not_host", "非房主启动了比赛")
+	lobby.request(2, "room_start")
+	lobby.check(wire.last(2, "error").code == "not_ready", "有人未准备时比赛启动")
+	var known_version: int = wire.last(2, "room").version
+	for peer in range(2, 12):
+		lobby.request(peer, "room_ready", {"ready": true, "version": known_version})
+	lobby.request(2, "room_start")
+	lobby.check(wire.last(11, "match").get("count") == 10, "已满十人的好友房不能开赛")
+	lobby.tick(240)
+	lobby.check(wire.last(11, "result").snapshot.seats.size() == 10, "十人好友房席位结算不完整")
+	for peer in range(2, 12):
+		lobby.request(peer, "room_return")
+	lobby.request(2, "leave")
+	lobby.check(wire.last(3, "room").host == wire.last(3, "room").self, "房主退出后管理权没有交给最早成员")
+	lobby.server.peer_lost(3)
+	lobby.tick(61)
+	lobby.check(wire.last(4, "room").host == wire.last(4, "room").self, "房主断线超时后管理权未转移")
+	for peer in range(8, 12):
+		lobby.request(peer, "leave")
+	lobby.request(7, "leave")
+	lobby.request(4, "room_start")
+	lobby.check(wire.last(4, "error").code == "not_enough", "好友房少于四人可以开局")
+	lobby.request(7, "room_join", {"code": code})
+	for peer in range(4, 8):
+		lobby.request(peer, "room_ready", {"ready": true})
+	lobby.request(4, "room_start")
+	var first: Dictionary = wire.last(4, "match")
+	lobby.check(first.count == 4 and first.code == code, "第 4 名成员准备后未能开局")
+	lobby.request(12, "room_join", {"code": code})
+	lobby.check(wire.last(12, "error").code == "room_started", "正在比赛的房间允许旁人加入")
+	for peer in range(20, 26):
+		lobby.request(peer, "queue_join")
+	var other := wire.last(20, "match")
+	lobby.tick(4)
+	lobby.check(other.id != first.id and wire.frames[20].id == other.id and wire.frames[4].id == first.id, "同时运行的公匹和房间发生串场")
+	lobby.tick(240)
+	lobby.check(wire.last(4, "result").id == first.id and wire.last(20, "result").id == other.id, "并发房间的结算发生串场")
+	lobby.request(4, "room_return")
+	lobby.check(not wire.last(4, "room").members[0].ready, "返回房间后沿用了上局准备")
+	for peer in range(4, 8):
+		lobby.request(peer, "room_ready", {"ready": true})
+	lobby.request(4, "room_start")
+	lobby.check(wire.last(4, "match").id != first.id and wire.last(4, "match").code == code, "好友再来一局未沿用房间或未新建比赛")
+	for peer in range(4, 8):
+		lobby.request(peer, "leave")
+	lobby.request(30, "room_join", {"code": code})
+	lobby.check(wire.last(30, "error").code == "unknown_room", "所有成员离房后房间未释放")

@@ -1,0 +1,163 @@
+extends SceneTree
+## Drive the client UI using a reliable-wire test double. Server rules have separate tests.
+
+const Lobby = preload("res://network/net_lobby.gd")
+const Wire = preload("res://network/drum_wire.gd")
+const Hud = preload("res://ui/drum_hud.gd")
+
+class TestWire extends Wire:
+	var requests: Array[Dictionary] = []
+	var attempts := 0
+	func _ready() -> void:
+		pass
+	func connect_host(_host: String, _port: int) -> Error:
+		attempts += 1
+		return OK
+	func close_connection() -> void:
+		pass
+	func send_request(verb: String, payload := {}) -> void:
+		requests.append({"verb": verb, "payload": payload})
+
+var failures := 0
+var lobby := Lobby.new()
+var wire := TestWire.new()
+var seen := []
+var room := {"code":"123456","self":0,"host":0,"min":4,"max":10,"version":7,"members":[]}
+var match_info := {"id":"m1","count":4,"code":"123456","seat":0,"token":"example"}
+var standings := {"id":"m1","code":"123456","snapshot":{"tick":10800}}
+var capture_dir := ""
+
+func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-dir="):
+			capture_dir = arg.trim_prefix("--capture-dir=")
+	_run.call_deferred()
+
+func _run() -> void:
+	for host in ["127.0.0.1:24680", "localhost", "drums.test:32000", "[::1]:26000", "::1"]:
+		_check(not Lobby.parse_endpoint(host).is_empty(), "valid endpoint " + host)
+	for host in ["", "host:", "host:70000", "host:-1", "host:zero", "two hosts", "[::1", "https://host"]:
+		_check(Lobby.parse_endpoint(host).is_empty(), "invalid endpoint " + host)
+	var viewport: Viewport = root
+	if capture_dir.is_empty():
+		viewport = SubViewport.new()
+		root.add_child(viewport)
+	viewport.add_child(wire)
+	viewport.add_child(lobby)
+	lobby.configure(wire)
+	lobby.back_requested.connect(func() -> void: seen.append("back"))
+	lobby.match_interrupted.connect(func() -> void: seen.append("cut"))
+	lobby.match_started.connect(func(_info: Dictionary) -> void: seen.append("play"))
+	lobby.match_ended.connect(func(_info: Dictionary) -> void: seen.append("result"))
+	lobby.open_lobby()
+	_button("connect")
+	wire.connection_failed.emit()
+	_check(lobby._page == "address" and not lobby._message.is_empty(), "connection failure and retry path")
+	_button("connect")
+	wire.connected.emit()
+	await _capture("lobby_home")
+	_button("queue")
+	_check(last_verb() == "queue_join", "public queue")
+	wire.event_received.emit("queued", {"count":1,"target":6})
+	_button("cancel")
+	_check(last_verb() == "queue_cancel", "cancel public queue")
+	wire.event_received.emit("idle", {})
+	_button("join")
+	_check(lobby._message.contains("请输入") or lobby._message.contains("请先输入"), "empty code")
+	_button("create")
+	_check(last_verb() == "room_create", "create room")
+	for i in 10:
+		room.members.append({"seat":i,"ready":false,"connected":true})
+	wire.event_received.emit("session", {"token":"example"})
+	wire.event_received.emit("room", room)
+	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "host waits for other players")
+	var hud := Hud.new()
+	viewport.add_child(hud)
+	hud.show_intro()
+	hud.online_requested.connect(func() -> void: seen.append("online"))
+	hud._change.pressed.emit()
+	_check(seen.back() == "online", "online entry is accessible from the main card")
+	for size_to_test: Vector2i in [Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(960,432),Vector2i(480,720)]:
+		viewport.set("size", size_to_test)
+		await process_frame
+		await process_frame
+		await process_frame
+		var frame := viewport.get_visible_rect().grow(1)
+		_check(frame.encloses(lobby._panel._card.get_global_rect()), "lobby panel bounds at %s" % size_to_test)
+		_check(hud.modal_card.get_global_rect().encloses(hud.start_button.get_global_rect()) and hud.modal_card.get_global_rect().encloses(hud._change.get_global_rect()), "main menu bounds at %s" % size_to_test)
+		await _capture("lobby_room_%dx%d" % [size_to_test.x, size_to_test.y])
+	hud.set_online_seat(3)
+	_check(hud._pause.text == "菜单", "online clock continues behind the menu")
+	var ordered: Array[Dictionary] = []
+	for i in 6:
+		ordered.append({"seat": i, "name": "玩家 %d" % (i+1), "rank": i+1, "score": 600-100*i, "best_combo":8})
+	hud.update_standings(ordered)
+	_check(hud._live_board.rows.back().seat == 3 and hud._live_board.rows.size() == 4, "online leaderboard keeps this player's seat")
+	hud.show_result(300,8)
+	_check(hud._headline.text.contains("第 4 名") and hud._eyebrow.text.contains("在线") and hud._change.text == "返回大厅", "online personal result")
+	hud.show_paused()
+	_check(hud._description.text.contains("仍在继续") and hud._change.text == "离开比赛", "online menu keeps clock live")
+	hud.queue_free()
+	_button("ready")
+	_check(last_verb() == "room_ready" and wire.requests.back().payload.ready, "ready request")
+	for member: Dictionary in room.members:
+		member.ready = true
+	wire.event_received.emit("room", room)
+	_button("start")
+	_check(last_verb() == "room_start", "host start")
+	wire.event_received.emit("match", match_info)
+	_check(not lobby.is_open() and seen.back() == "play", "match transition")
+	wire.connection_lost.emit()
+	_check(lobby._page == "interrupted" and seen.back() == "cut", "loss interrupts play")
+	_button("retry")
+	wire.connected.emit()
+	_check(last_verb() == "reconnect" and wire.requests.back().payload.token == "example", "recover same seat")
+	wire.event_received.emit("match", match_info)
+	wire.event_received.emit("result", standings)
+	_check(not lobby.visible and seen.back() == "result", "present final result")
+	lobby.replay_from_match()
+	_check(last_verb() == "room_return", "replay returns to friend room")
+	wire.event_received.emit("room", room)
+	_check(last_verb() == "room_ready", "replay sets ready")
+	wire.event_received.emit("room", room)
+	_button("leave")
+	_check(last_verb() == "leave", "leave friend room")
+	wire.event_received.emit("idle", {})
+	match_info.code = ""
+	wire.event_received.emit("match", match_info)
+	wire.event_received.emit("queued", {"count":5,"target":6})
+	_check(lobby.is_open() and seen.back() == "cut" and lobby._page == "queue", "prestart departure requeues peers")
+	wire.connection_lost.emit()
+	_check(lobby._page == "address" and lobby._token.is_empty(), "ticket is not recoverable")
+	_button("back")
+	_check(seen.back() == "back" and not lobby.is_open(), "return to offline menu")
+	if viewport != root:
+		viewport.queue_free()
+	else:
+		lobby.queue_free()
+		wire.queue_free()
+	await process_frame
+	await process_frame
+	print("NET_LOBBY failures=", failures)
+	quit(1 if failures else 0)
+
+func _capture(name: String) -> void:
+	if not capture_dir.is_empty():
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		_check(root.get_texture().get_image().save_png(capture_dir.path_join(name + ".png")) == OK, "capture " + name)
+
+func last_verb() -> String:
+	return "" if wire.requests.is_empty() else str(wire.requests.back().verb)
+
+func _button(action: String) -> void:
+	var target := lobby._panel.find_child(action, true, false) as Button
+	_check(target != null and not target.disabled, "button " + action)
+	if target and not target.disabled:
+		target.pressed.emit()
+
+func _check(value: bool, detail: String) -> void:
+	if not value:
+		failures += 1
+		printerr("FAIL ", detail)

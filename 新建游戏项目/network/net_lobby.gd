@@ -1,0 +1,335 @@
+extends CanvasLayer
+## Multiplayer entry and recovery. The server owns all seats, readiness and results.
+
+signal back_requested
+signal match_started(info: Dictionary)
+signal match_ended(info: Dictionary)
+signal match_interrupted
+
+const Wire = preload("res://network/drum_wire.gd")
+const LobbyPanel = preload("res://network/net_lobby_panel.gd")
+const DEFAULT_ENDPOINT := "127.0.0.1:24680"
+const RECONNECT_WINDOW_MS := 30000
+
+var endpoint := DEFAULT_ENDPOINT
+var _wire: Wire
+var _panel := LobbyPanel.new()
+var _page := "address"
+var _active := false
+var _connected := false
+var _connecting := false
+var _recover_until := 0
+var _token := ""
+var _pending := ""
+var _room := {}
+var _match := {}
+var _room_input := ""
+var _queue_count := 0
+var _queue_target := 6
+var _after_room_ready := false
+var _result_action := ""
+var _message := ""
+var _timeout := Timer.new()
+var _retry := Timer.new()
+
+func _ready() -> void:
+	layer = 15
+	hide()
+	add_child(_panel)
+	_panel.action.connect(_on_action)
+	_panel.endpoint_changed.connect(func(value: String) -> void: endpoint = value)
+	_panel.code_changed.connect(func(value: String) -> void: _room_input = value)
+	for timer in [_timeout, _retry]:
+		timer.one_shot = true
+		add_child(timer)
+	_timeout.timeout.connect(_on_timeout)
+	_retry.timeout.connect(_attempt)
+
+func configure(wire: Wire) -> void:
+	_wire = wire
+	if not _wire.event_received.is_connected(_on_event):
+		_wire.event_received.connect(_on_event)
+		_wire.connected.connect(_on_connected)
+		_wire.connection_failed.connect(_on_failed)
+		_wire.connection_lost.connect(_on_lost)
+
+func open_lobby() -> void:
+	_active = true
+	_show_page("home" if _connected else "address")
+
+func is_open() -> bool:
+	return visible
+
+func _on_action(verb: String) -> void:
+	match verb:
+		"connect", "retry":
+			_attempt()
+		"back":
+			_disconnect()
+			_active = false
+			hide()
+			back_requested.emit()
+		"disconnect":
+			_disconnect()
+			_show_page("address")
+		"queue":
+			_request("queue_join", {"mode": "drum"})
+		"cancel":
+			_request("queue_cancel")
+		"create":
+			_request("room_create")
+		"join":
+			var code := _room_input.strip_edges().to_upper()
+			if code.is_empty():
+				_show_page("home", "请先输入房间码。")
+			else:
+				_request("room_join", {"code": code})
+		"ready":
+			for member: Dictionary in _room.get("members", []):
+				if member.seat == _room.self:
+					_request("room_ready", {"ready": not member.ready, "version": _room.version})
+					break
+		"start":
+			_request("room_start", {"version": _room.version})
+		"leave":
+			_request("leave")
+		"copy":
+			DisplayServer.clipboard_set(_room.code)
+			_show_page("room", "已复制房间码。")
+
+static func parse_endpoint(value: String) -> Dictionary:
+	var raw := value.strip_edges()
+	var host := raw
+	var port := Wire.DEFAULT_PORT
+	var port_text := ""
+	if raw.begins_with("["):
+		var end := raw.find("]")
+		if end < 2:
+			return {}
+		host = raw.substr(1, end - 1)
+		var suffix := raw.substr(end + 1)
+		if not suffix.is_empty():
+			if not suffix.begins_with(":") or suffix.length() == 1:
+				return {}
+			port_text = suffix.substr(1)
+	elif raw.count(":") == 1:
+		host = raw.get_slice(":", 0)
+		port_text = raw.get_slice(":", 1)
+		if port_text.is_empty():
+			return {}
+	if host.is_empty() or host.contains("/") or host.contains("\\") or host.contains("[") or host.contains("]"):
+		return {}
+	if host.contains(":") and not host.is_valid_ip_address():
+		return {}
+	for character in host:
+		if character.unicode_at(0) <= 32:
+			return {}
+	if not port_text.is_empty():
+		if not port_text.is_valid_int():
+			return {}
+		port = port_text.to_int()
+		if port < 1 or port > 65535:
+			return {}
+	return {"host": host, "port": port}
+
+func _attempt() -> void:
+	if not _active or _connecting:
+		return
+	_retry.stop()
+	if _recover_until > 0 and Time.get_ticks_msec() >= _recover_until:
+		_disconnect()
+		_show_page("address", "原席位恢复时间已结束，可以重新连接并加入对局。")
+		return
+	var dest := parse_endpoint(endpoint)
+	if dest.is_empty():
+		_show_page("address", "请输入有效的主机地址和 1 到 65535 之间的端口。")
+		return
+	_connecting = true
+	_show_page("connecting")
+	_timeout.start(6)
+	var status := _wire.connect_host(dest.host, dest.port)
+	if status != OK:
+		_on_failed()
+
+func _on_connected() -> void:
+	if not _active or not _connecting:
+		return
+	_connecting = false
+	_connected = true
+	_timeout.stop()
+	if not _token.is_empty():
+		_request("reconnect", {"token": _token})
+	else:
+		_show_page("home")
+
+func _on_lost() -> void:
+	if not _active or not _connected:
+		return
+	_connected = false
+	_pending = ""
+	_timeout.stop()
+	_after_room_ready = false
+	if _token.is_empty():
+		_clear_seat()
+		_show_page("address", "与服务器的连接中断。请重新连接，匹配需要重新排队。")
+		return
+	if _recover_until == 0:
+		_recover_until = Time.get_ticks_msec() + RECONNECT_WINDOW_MS
+	if _page == "result":
+		return # The final score stays readable until the player chooses a destination.
+	if _page == "play":
+		match_interrupted.emit()
+	_show_page("interrupted")
+	_retry.start(0.7)
+
+func _on_failed() -> void:
+	if not _active or not _connecting:
+		return
+	_connecting = false
+	_connected = false
+	_timeout.stop()
+	_wire.close_connection()
+	if _recover_until > 0:
+		_show_page("interrupted", "暂时无法连接服务器。")
+		_retry.start(1.5)
+	else:
+		_show_page("address", "连接失败。请检查地址、端口，以及服务器是否已启动。")
+
+func _on_timeout() -> void:
+	if _connecting:
+		_on_failed()
+	elif _connected and not _pending.is_empty():
+		_wire.close_connection()
+		_on_lost()
+
+func _request(verb: String, data: Dictionary = {}) -> void:
+	if not _connected or not _pending.is_empty():
+		return
+	_pending = verb
+	_message = "正在等待服务器确认…"
+	_render()
+	_timeout.start(9)
+	_wire.send_request(verb, data)
+
+func _on_event(verb: String, info: Dictionary) -> void:
+	if not _active or not _connected:
+		return
+	if verb == "session":
+		_token = info.get("token", "")
+		return
+	if verb not in ["queued", "idle", "room", "match", "result", "error"]:
+		return
+	var previous_request := _pending
+	_pending = ""
+	_timeout.stop()
+	_retry.stop()
+	match verb:
+		"queued":
+			if _page == "play":
+				match_interrupted.emit()
+			_clear_seat()
+			_queue_count = int(info.count)
+			_queue_target = int(info.target)
+			_show_page("queue")
+		"idle":
+			_clear_seat()
+			_show_page("home")
+		"room":
+			_recover_until = 0
+			_room = info
+			_match = {}
+			_show_page("room")
+			if _after_room_ready:
+				_after_room_ready = false
+				_request("room_ready", {"ready": true, "version": _room.version})
+		"match":
+			_recover_until = 0
+			_match = info
+			_token = info.get("token", _token)
+			_result_action = ""
+			_page = "play"
+			hide()
+			match_started.emit(info)
+		"result":
+			_recover_until = 0
+			_page = "result"
+			_match = info
+			if _result_action.is_empty():
+				hide()
+				match_ended.emit(info)
+			else:
+				_navigate_result()
+		"error":
+			var message := str(info.get("message", "服务器未接受此次操作。"))
+			if previous_request == "reconnect" or info.get("code") == "reconnect_failed":
+				_clear_seat()
+				_show_page("home", message)
+			elif _page not in ["play", "result"]:
+				_after_room_ready = false
+				_show_page(_page, message)
+			elif not previous_request.is_empty():
+				_result_action = ""
+				_clear_seat()
+				_show_page("home", message)
+
+func leave_match() -> void:
+	if _page != "play":
+		return
+	match_interrupted.emit()
+	_show_page("home")
+	_request("leave")
+
+func return_from_match() -> void:
+	_result_action = "return"
+	_navigate_result()
+
+func replay_from_match() -> void:
+	_result_action = "replay"
+	_navigate_result()
+
+func _navigate_result() -> void:
+	if not _connected:
+		_attempt()
+		return
+	var replay := _result_action == "replay"
+	_result_action = ""
+	if str(_match.get("code", "")).is_empty():
+		_show_page("home")
+		if replay:
+			_request("queue_join", {"mode": "drum"})
+		else:
+			_request("leave")
+	else:
+		_after_room_ready = replay
+		_show_page("home")
+		_request("room_return")
+
+func _disconnect() -> void:
+	_connecting = false
+	_connected = false
+	_pending = ""
+	_timeout.stop()
+	_retry.stop()
+	_clear_seat()
+	if _wire:
+		_wire.close_connection()
+
+func _clear_seat() -> void:
+	_token = ""
+	_recover_until = 0
+	_match = {}
+	_room = {}
+	_after_room_ready = false
+	_result_action = ""
+
+func _show_page(page: String, message: String = "") -> void:
+	_page = page
+	_message = message
+	show()
+	_render()
+
+func _render() -> void:
+	if visible:
+		_panel.present(_page, {"endpoint": endpoint, "code_input": _room_input, "room": _room,
+				"queued": _queue_count, "target": _queue_target, "message": _message,
+				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})
