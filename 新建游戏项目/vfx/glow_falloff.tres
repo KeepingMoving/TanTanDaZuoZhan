@@ -1,0 +1,13 @@
+[gd_resource type="GradientTexture2D" format=3]
+
+[sub_resource type="Gradient" id="falloff"]
+offsets = PackedFloat32Array(0, 0.24, 0.54, 0.82, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.83, 1, 1, 1, 0.40, 1, 1, 1, 0.07, 1, 1, 1, 0)
+
+[resource]
+gradient = SubResource("falloff")
+width = 32
+height = 32
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)

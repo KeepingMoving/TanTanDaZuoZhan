@@ -55,7 +55,7 @@
 
 ## 制作自己的拖尾或碰撞特效
 
-在 Godot 打开 [特效工作台](新建游戏项目/vfx/effect_workshop.tscn)，可以在 2D 视图预览配方，也可以按 **F6** 单独运行。复制一份配方，调好颜色、形状和消散时间，在商品目录里登记即可上架。[特效制作与上架](doc/02_工程设计/04_特效制作与上架.md)
+在 Godot 顶栏「资源商店」旁点 **特效工作台**，选 **拖尾** 或 **碰撞**，拖动滑块即可看到球的轨迹或撞击。填商品名称和游戏币售价，点一次 **保存并上架**。按 **F5** 回到游戏，在商店与衣柜的「滚动特效」或「碰撞特效」里就能预览新品、离线试用。也可以双击工作台场景，按 **F6** 单独打开。[带图操作指南](doc/02_工程设计/04_特效制作与上架.md) · [工作台场景](新建游戏项目/vfx/effect_workshop.tscn)
 
 ## 在线匹配和好友房
 
@@ -79,4 +79,6 @@ $godot = 'D:\中关村\工具\Godot\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --path '.\新建游戏项目' --script res://tests/test_practice_modes.gd
 & $godot --headless --path '.\新建游戏项目' --script res://tests/test_mode_network.gd
 & $godot --headless --path '.\新建游戏项目' --script res://tests/test_shop_journey.gd
+& $godot --headless --path '.\新建游戏项目' --script res://tests/test_workshop_ui.gd
+& $godot --headless --path '.\新建游戏项目' --script res://tests/test_workshop_publish.gd
 ```

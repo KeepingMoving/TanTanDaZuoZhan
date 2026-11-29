@@ -1,3 +1,4 @@
+@tool
 extends Resource
 ## Shared by the shop, the authoritative ledger and the court's visual shell.
 const Product := preload("res://cosmetics/catalog_item.gd")
@@ -7,17 +8,41 @@ const DEFAULT_IMPACT := "tap"
 const DEFAULT_OUTFIT := {"skin": DEFAULT_SKIN, "trail": DEFAULT_TRAIL, "impact": DEFAULT_IMPACT}
 
 @export var products: Array[Product] = []
+@export_dir var published_directory := ""
 @export_range(0, 1000000) var finish_reward := 20
+var _published: Dictionary[String, Product] = {}
+var _published_loaded := false
+
+## Each workshop offer is an immutable two-resource directory, committed by a single rename.
+func refresh_published() -> void:
+	_published_loaded = true
+	_published.clear()
+	if published_directory.is_empty() or not DirAccess.dir_exists_absolute(published_directory):
+		return
+	for id: String in DirAccess.get_directories_at(published_directory):
+		var path := published_directory.path_join(id).path_join("product.tres")
+		if not ResourceLoader.exists(path):
+			continue
+		var offer := ResourceLoader.load(path) as Product
+		if offer != null and offer.id == id and offer.vfx != null and offer.slot in ["trail", "impact"]:
+			_published[id] = offer
 
 func item(id: String) -> Product:
 	for product in products:
 		if product.id == id:
 			return product
-	return null
+	if not _published_loaded:
+		refresh_published()
+	return _published.get(id)
 
 func ids(slot: String) -> PackedStringArray:
 	var result := PackedStringArray()
 	for product in products:
+		if product.slot == slot:
+			result.append(product.id)
+	if not _published_loaded:
+		refresh_published()
+	for product: Product in _published.values():
 		if product.slot == slot:
 			result.append(product.id)
 	return result

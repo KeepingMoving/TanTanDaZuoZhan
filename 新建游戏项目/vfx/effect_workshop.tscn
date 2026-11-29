@@ -2,15 +2,8 @@
 
 [ext_resource type="Script" path="res://vfx/effect_workshop.gd" id="workshop"]
 [ext_resource type="Script" path="res://vfx/effect_emitter.gd" id="emitter"]
-[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
-
-[sub_resource type="Resource" id="editable"]
-script = ExtResource("recipe")
-glyph = 4
-palette = PackedColorArray(0.51, 0.97, 0.87, 1, 1, 0.7, 0.4, 1, 0.71, 0.70, 1, 1)
-count = 17
-particle_size = 8.5
-speed = 160.0
+[ext_resource type="Script" path="res://vfx/workshop_preview.gd" id="preview"]
+[ext_resource type="Resource" path="res://vfx/presets/prism_impact.tres" id="initial"]
 
 [node name="特效工作台" type="Control"]
 layout_mode = 3
@@ -21,7 +14,17 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("workshop")
-recipe = SubResource("editable")
+recipe = ExtResource("initial")
 
-[node name="Particles" type="Node2D" parent="."]
+[node name="Preview" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("preview")
+
+[node name="Particles" type="Node2D" parent="Preview"]
 script = ExtResource("emitter")

@@ -137,4 +137,5 @@ preview_color = Color(0.73, 0.83, 0.96, 1)
 
 [resource]
 script = ExtResource("catalog")
+published_directory = "res://cosmetics/published"
 products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars"), ExtResource("Comet"), SubResource("Tap"), ExtResource("Prism")])

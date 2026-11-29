@@ -1,3 +1,4 @@
+@tool
 extends Resource
 const EffectRecipe := preload("res://vfx/effect_recipe.gd")
 

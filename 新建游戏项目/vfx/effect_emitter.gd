@@ -2,6 +2,7 @@
 extends Node2D
 ## Bounded, pooled 2D particles. The caller supplies the clock and local coordinates.
 const Recipe := preload("res://vfx/effect_recipe.gd")
+const GLOW_FALLOFF := preload("res://vfx/glow_falloff.tres")
 static var _diamond := PackedVector2Array([Vector2(0,-1), Vector2(0.67,0), Vector2(0,1), Vector2(-0.67,0)])
 static var _facet := PackedVector2Array([Vector2(0,-1), Vector2(0,0.5), Vector2(-0.67,0)])
 static var _glint := PackedVector2Array([Vector2(0,-1), Vector2(0.24,-0.23), Vector2(0.82,0),
@@ -16,6 +17,7 @@ class Grain:
 	var age: float
 	var life: float
 	var radius: float
+	var glow: float
 	var angle: float
 	var twist: float
 	var gravity: float
@@ -86,6 +88,7 @@ func _emit(recipe: Recipe, point: Vector2, ray: Vector2, tint: Color, index: int
 	g.gravity = recipe.gravity
 	g.velocity = ray * recipe.speed * _rng.randf_range(0.48, 1.12)
 	g.radius = maxf(1.0, recipe.particle_size * _rng.randf_range(0.65, 1.15))
+	g.glow = clampf(recipe.glow, 0.0, 2.0)
 	var color := Color.WHITE if recipe.palette.is_empty() else recipe.palette[_rng.randi_range(0, recipe.palette.size()-1)]
 	g.color = color.lerp(Color(tint, color.a), recipe.seat_tint_mix)
 
@@ -114,6 +117,9 @@ func _draw() -> void:
 		var size_px := g.radius * lerpf(1.0, 0.35, t * t)
 		var gleam := Color(Color.FLORAL_WHITE, color.a * 0.90)
 		draw_set_transform(g.at, g.angle, Vector2.ONE * size_px)
+		if g.glow > 0.0:
+			var halo := Vector2.ONE * Recipe.glow_radius(size_px, g.glow) / size_px
+			draw_texture_rect(GLOW_FALLOFF, Rect2(-halo, halo * 2.0), false, Color(color, color.a * g.glow * 0.45))
 		if g.glint:
 			draw_colored_polygon(_glint, color.lightened(0.32))
 			continue

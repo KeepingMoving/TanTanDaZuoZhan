@@ -32,14 +32,22 @@ func check(ok: bool, description: String) -> void:
 func _catalog() -> void:
 	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"])
 	check(Catalog.ids("skin") == skins, "skin display order")
-	check(Catalog.ids("trail") == PackedStringArray(["basic", "stars", "comet"]), "trail display order")
-	check(Catalog.ids("impact") == PackedStringArray(["tap", "prism"]), "contact effect display order")
+	check(Catalog.ids("trail").slice(0, 3) == PackedStringArray(["basic", "stars", "comet"]), "built-in trail display order")
+	check(Catalog.ids("impact").slice(0, 2) == PackedStringArray(["tap", "prism"]), "built-in contact effect display order")
 	for id: String in ["comet", "prism"]:
 		var template := load("res://cosmetics/products/%s.tres" % id) as CatalogModel.Product
 		check(template != null and template == Catalog.item(id), "shop registers the editable " + id + " product")
+	var listed_effects := {}
 	for slot: String in ["trail", "impact"]:
 		for id in Catalog.ids(slot):
-			var recipe := Catalog.item(id).vfx
+			var product := Catalog.item(id)
+			check(product != null and product.slot == slot and product.id == id, "accessible effect in matching slot " + id)
+			if product == null:
+				continue
+			check(not listed_effects.has(id) and not product.label.strip_edges().is_empty() and product.price >= 0,
+					"unique effect with a display name and price " + id)
+			listed_effects[id] = true
+			var recipe := product.vfx
 			check(recipe != null and recipe.trigger == (0 if slot == "trail" else 1), "matching VFX recipe " + id)
 	check(Catalog.item("missing") == null, "missing product")
 	check(Catalog.starter_ids() == ["milk_frog", "chubby", "bean_bun", "basic", "tap"], "starter grants")

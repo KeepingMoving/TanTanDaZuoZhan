@@ -64,6 +64,13 @@ func _emitter() -> void:
 	_check(fx.particle_count() == 8, "long-frame trail emission must have a fixed budget")
 	fx.clear()
 	_check(fx.particle_count() == 0, "clear did not reset the emitter")
+	var bright: Recipe = Impact.duplicate()
+	bright.glow = 1.5
+	fx.burst(bright, Vector2.ZERO)
+	_check(is_equal_approx(fx._pool[0].glow, 1.5), "burst lost its configured glow")
+	fx.clear()
+	fx.travel(Trail, Vector2.ZERO, Vector2(60, 0))
+	_check(fx.particle_count() > 0 and is_zero_approx(fx._pool[0].glow), "reused grain leaked glow into existing trail")
 	fx.free()
 
 func _contacts() -> void:
