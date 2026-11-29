@@ -20,6 +20,7 @@ func _run() -> void:
 	await _finish()
 
 func _play(id: String, level: int) -> bool:
+	var previous_best := game.record.score
 	var title := Modes.title(id)
 	if not await _press_action(title) or not await _press_action(["低难度","中难度","高难度"][level]):
 		return false
@@ -77,6 +78,8 @@ func _play(id: String, level: int) -> bool:
 			_touch(origin, true)
 			_touch(origin - outward * root.get_visible_rect().size.y * 0.23, false)
 	var table := game.simulation.standings()
+	var expected_best := maxi(previous_best, game._my_score(table)) if id == "paint" else previous_best
+	_check(game.record.score == expected_best, "practice record uses the player's final points and excludes survival lives")
 	_check(_check_practice_outfits(game.account.profile.equipped) == bot_outfits, "bot outfits must survive the whole " + id + " match")
 	_check(game.screen == Game.Screen.RESULT and table.size() == 7 and game.hud._final_board.rows == table, "full final leaderboard")
 	for seat in range(1, 7):

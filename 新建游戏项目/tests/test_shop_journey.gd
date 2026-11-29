@@ -22,7 +22,7 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1152, 648)
 	_new_game()
-	if await _try_unowned_skins() and await _connect_from_shop(true) and await _equip_starters():
+	if await _wear_offline("bean_bun") and await _try_unowned_skins() and await _connect_from_shop(true) and await _equip_starters():
 		for n in 5:
 			peers.append(_make_client())
 		if await _until(func(): return peers.all(func(c: Client): return c.online), "five network opponents"):
@@ -36,9 +36,16 @@ func _run() -> void:
 		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars"]
 		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
 				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
-		if await _try_once("chubby", "basic"):
+		_check(game.account.outfit() == {"skin":"milk_mouse","trail":"stars"}, "last confirmed outfit recovered offline")
+		if await _try_once("chubby", "basic") and await _wear_offline("mimi"):
+			game.queue_free()
+			await process_frame
+			await process_frame
+			_new_game()
+			_check(game.account.outfit() == {"skin":"mimi","trail":"stars"}, "owned skin equipped offline survives restart")
 			await _connect_from_shop()
-			_check(game.account.profile.coins == 20 and game.account.profile.equipped == {"skin":"milk_mouse","trail":"stars"}, "device recovered same account after restart")
+			await _until(func(): return game.account.pending.is_empty() and game.account.profile.equipped.skin == "mimi", "same authority confirmed paid outfit chosen offline")
+			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == "stars", "sync kept original balance and second slot")
 		game.queue_free()
 		await process_frame
 	print("SHOP_JOURNEY_ERRORS=", failures.size())
@@ -50,6 +57,14 @@ func _new_game() -> void:
 	root.add_child(game)
 	current_scene = game
 
+func _wear_offline(skin: String) -> bool:
+	if not await _press("商店与衣柜") or not await _shop_click("Item_" + skin) or not await _shop_click("Primary"):
+		return false
+	if not _check(not game.account.online and game.wardrobe._primary.text == "已装备" and game.account.outfit().skin == skin,
+			"owned skin equips without connecting: " + skin):
+		return false
+	return await _shop_click("Back")
+
 func _try_unowned_skins() -> bool:
 	for skin: String in ["mimi", "wawa", "milk_mouse"]:
 		if not _check(skin not in game.account.profile.owned, "locked before practice: " + skin):
@@ -59,7 +74,7 @@ func _try_unowned_skins() -> bool:
 	return true
 
 func _try_once(skin: String, trail: String) -> bool:
-	var official: Dictionary = game.account.profile.equipped.duplicate()
+	var official: Dictionary = game.account.outfit()
 	var inventory: Array = game.account.profile.owned.duplicate()
 	var coins := int(game.account.profile.coins)
 	if not await _press("商店与衣柜"):
@@ -109,6 +124,9 @@ func _shop_click(control_name: String) -> bool:
 	return true
 
 func _equip_starters() -> bool:
+	if not await _until(func(): return game.account.pending.is_empty() and game.account.profile.equipped.skin == "bean_bun",
+			"first host at a custom address accepts the fresh offline outfit"):
+		return false
 	if not await _shop_click("Page_closet") or not await _shop_click("Slot_skin"):
 		return false
 	for skin: String in ["chubby", "bean_bun"]:
@@ -142,6 +160,7 @@ func _earn_and_buy() -> void:
 
 func _one_match(number: int, final_match: bool) -> bool:
 	var prior := int(game.account.profile.coins)
+	var previous_best := game.record.score
 	var outfit: Dictionary = game.account.profile.equipped.duplicate()
 	var public_game := number % 2 == 1
 	var roster: Array[Client] = peers if public_game else peers.slice(0, 3)
@@ -176,6 +195,12 @@ func _one_match(number: int, final_match: bool) -> bool:
 	if not _check(roster[0].latest("match").snapshot.appearances[seat] == outfit and view.skin_id == outfit.skin and view.trail_id == outfit.trail, "official outfit visible locally and to an opponent"):
 		return false
 	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT and game.account.profile.coins == prior + 20, "result and exactly one reward for " + id):
+		return false
+	if not await _until(func(): return roster[0].latest("result").get("id", "") == id, "opponent received the sealed result"):
+		return false
+	var sealed_score := int(roster[0].latest("result").snapshot.seats[seat].score)
+	var expected_best := previous_best if variant == "escape" else maxi(previous_best, sealed_score)
+	if not _check(game.record.score == expected_best, "personal best from own seat in %s, match %d" % [variant, number]):
 		return false
 	_check(game.hud._detail.text.contains("+20"), "reward visible on result")
 	if final_match:

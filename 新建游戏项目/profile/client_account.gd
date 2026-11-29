@@ -1,6 +1,6 @@
 extends Node
 ## Wallet and ownership come from the host. Local files hold the device key,
-## the last confirmed wardrobe and identifiers for unanswered shop requests.
+## the last confirmed wardrobe, offline equipment choices and outstanding requests.
 signal changed
 signal authenticated
 signal authentication_failed(message: String)
@@ -20,6 +20,8 @@ var _wire: Wire
 var _key: CryptoKey
 var _binding := false
 var _last_synced := ""
+var _local_wear := {}
+var _wear_file := ""
 var _retry := Timer.new()
 var _crypto := Crypto.new()
 
@@ -57,6 +59,19 @@ func attach(wire: Wire) -> void:
 	_wire = wire
 	_wire.event_received.connect(_receive)
 
+func outfit() -> Dictionary:
+	var result: Dictionary = profile.get("equipped", DEFAULT_OUTFIT).duplicate()
+	for slot: String in _local_wear:
+		var item: String = _local_wear[slot].item
+		if item in profile.owned:
+			result[slot] = item
+	return result
+
+func wardrobe_profile() -> Dictionary:
+	var view := profile.duplicate()
+	view.equipped = outfit()
+	return view
+
 func _load_endpoint(address: String) -> void:
 	endpoint = address
 	_key = null
@@ -66,6 +81,19 @@ func _load_endpoint(address: String) -> void:
 		profile = cache
 		profile.balance = int(profile.coins)
 		profile.owned = Catalog.include_starters(cache.owned)
+	_wear_file = _file("offline_outfit.json")
+	# A new installation can dress its starters before choosing its first host.
+	if cache.is_empty() and not FileAccess.file_exists(storage.path_join("last.json")) and not FileAccess.file_exists(_wear_file):
+		_wear_file = storage.path_join("first_outfit.json")
+	_local_wear.clear()
+	var saved := _read(_wear_file)
+	for slot: String in DEFAULT_OUTFIT:
+		var entry: Variant = saved.get(slot)
+		if not entry is Dictionary or not entry.get("item") is String or not entry.get("op") is String or not _valid_id(entry.op):
+			continue
+		var product := Catalog.item(entry.item)
+		if product != null and product.slot == slot:
+			_local_wear[slot] = entry
 	pending.clear()
 	if DirAccess.dir_exists_absolute(_folder()):
 		for filename in DirAccess.get_files_at(_folder()):
@@ -120,12 +148,18 @@ func disconnect_account() -> void:
 	notice = ""
 	if _retry.is_inside_tree():
 		_retry.stop()
+	for entry: Dictionary in _local_wear.values():
+		pending.erase(entry.op)
 	if restore:
 		_load_endpoint(_last_synced)
 	changed.emit()
 
 func submit(verb: String, item: String) -> void:
-	if not online or not pending.is_empty() or verb not in ["buy", "equip"]:
+	if not online:
+		if verb == "equip" and not _binding:
+			_equip_offline(item)
+		return
+	if not pending.is_empty() or verb not in ["buy", "equip"]:
 		return
 	var op := _crypto.generate_random_bytes(16).hex_encode()
 	var record := {"verb": "shop_" + verb, "item": item}
@@ -137,6 +171,20 @@ func submit(verb: String, item: String) -> void:
 	notice = "正在等待服务器确认…"
 	_retry_pending()
 	_retry.start()
+	changed.emit()
+
+func _equip_offline(item: String) -> void:
+	var product := Catalog.item(item)
+	if product == null or item not in profile.owned:
+		notice = "请先解锁这件外观。"
+	else:
+		var next := _local_wear.duplicate()
+		next[product.slot] = {"item": item, "op": _crypto.generate_random_bytes(16).hex_encode()}
+		if DirAccess.make_dir_recursive_absolute(_wear_file.get_base_dir()) == OK and _write_text(_wear_file, JSON.stringify(next)):
+			_local_wear = next
+			notice = ""
+		else:
+			notice = "无法保存装备，请检查存储空间后再试。"
 	changed.emit()
 
 func _retry_pending() -> void:
@@ -155,13 +203,24 @@ func _receive(verb: String, data: Dictionary) -> void:
 			if not _binding and not online:
 				return
 			var first := _binding
+			# Bind a first-launch selection to the chosen host before replacing the
+			# cached profile. A failed connection can still restore the original choice.
+			if first and _valid_profile(data) and _wear_file != _file("offline_outfit.json"):
+				if not _local_wear.is_empty() and not _write_text(_file("offline_outfit.json"), JSON.stringify(_local_wear)):
+					_fail("无法保存本机装备，请检查存储空间后再试。")
+					return
+				_wear_file = _file("offline_outfit.json")
 			if not _accept(data, first):
 				return
 			online = true
 			_binding = false
 			if first:
 				_last_synced = endpoint
-				_write_text(storage.path_join("last.json"), JSON.stringify({"endpoint": endpoint}))
+				var first_wear := storage.path_join("first_outfit.json")
+				if _write_text(storage.path_join("last.json"), JSON.stringify({"endpoint": endpoint})) and FileAccess.file_exists(first_wear):
+					DirAccess.remove_absolute(first_wear)
+				for entry: Dictionary in _local_wear.values():
+					pending[entry.op] = {"verb": "shop_equip", "item": entry.item}
 				if not pending.is_empty():
 					notice = "正在核对上次交易…"
 					_retry_pending()
@@ -188,8 +247,13 @@ func _receive(verb: String, data: Dictionary) -> void:
 				var reasons := {"insufficient": "当前余额不足，完赛后可再来解锁。", "not_owned": "请先解锁这件外观。",
 						"unknown_item": "服务器没有这件商品，请核对客户端版本。", "unbound": "账户连接已失效，请重新连接。"}
 				notice = str(reasons.get(data.get("code"), "操作未完成，请核对余额和拥有状态。"))
+			var product := Catalog.item(pending[op].item)
 			pending.erase(op)
-			DirAccess.remove_absolute(_file("op_" + op + ".json"))
+			if product != null and _local_wear.get(product.slot, {}).get("op") == op:
+				_local_wear.erase(product.slot)
+				_write_text(_wear_file, JSON.stringify(_local_wear))
+			else:
+				DirAccess.remove_absolute(_file("op_" + op + ".json"))
 			if pending.is_empty():
 				_retry.stop()
 			changed.emit()

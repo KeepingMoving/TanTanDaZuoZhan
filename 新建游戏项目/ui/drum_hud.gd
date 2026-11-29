@@ -63,6 +63,8 @@ var _standings: Array[Dictionary] = []
 var _art: Panel
 var _sky := TextureRect.new()
 var _tag := NicknameTag.new()
+var _best_badge := preload("res://ui/sky/personal_best_badge.gd").new()
+var _shop_from_avatar := false
 var _nickname := ""
 var _home := false
 var _home_box := Rect2()
@@ -190,7 +192,12 @@ func _build_card() -> void:
 	_art = _panel(_menu, MINT, 16)
 	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art.add_child(_postcard)
-	_postcard.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_postcard.avatar_button.pressed.connect(_open_shop.bind(true))
+	_art.add_child(_best_badge)
+	_art.add_child(_tag)
+	_tag.build(_font, _bold)
+	_tag.submitted.connect(func(value: String) -> void: nickname_submitted.emit(value))
+	_art.resized.connect(_layout_showcase)
 	_art.add_child(_final_scroll)
 	_final_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_final_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -201,10 +208,7 @@ func _build_card() -> void:
 	_menu.add_child(_boutique)
 	_boutique.custom_minimum_size = Vector2(115, 38)
 	_boutique.text = "商店与衣柜"
-	_boutique.pressed.connect(func() -> void: wardrobe_requested.emit())
-	_menu.add_child(_tag)
-	_tag.build(_font, _bold, _postcard.portrait)
-	_tag.submitted.connect(func(value: String) -> void: nickname_submitted.emit(value))
+	_boutique.pressed.connect(_open_shop.bind(false))
 	var modes_group := ButtonGroup.new()
 	for id: String in Modes.ENTRIES:
 		var tab := ModeCard.new()
@@ -283,19 +287,28 @@ func set_nickname(value: String, save_failed := false) -> void:
 	_nickname = value
 	_tag.set_value(value, save_failed)
 
+func set_personal_best(value: int) -> void:
+	_best_badge.set_personal_best(value)
+
+func _open_shop(from_avatar: bool) -> void:
+	_shop_from_avatar = from_avatar
+	wardrobe_requested.emit()
+
 func _select_difficulty(level: int) -> void:
 	selected_difficulty = level
 
 func focus_wardrobe_button() -> void:
-	_boutique.grab_focus()
+	if _shop_from_avatar:
+		_postcard.avatar_button.grab_focus()
+	else:
+		_boutique.grab_focus()
 
 func set_outfit(skin: String, trail: String, trying := false) -> void:
 	var product := Catalog.item(skin)
 	if product == null or product.slot != "skin":
 		product = Catalog.item(Catalog.DEFAULT_SKIN)
 	_postcard.portrait = product.portrait
-	_tag.set_portrait(product.portrait)
-	_postcard.queue_redraw()
+	_postcard.avatar_button.accessibility_name = "%s，打开商店与衣柜" % product.label
 	_boutique.tooltip_text = "商店与衣柜"
 	if trying:
 		var effect := Catalog.item(trail)
@@ -429,12 +442,13 @@ func _set_home(value: bool) -> void:
 	_home = value
 	_sky.visible = value
 	_tag.visible = value
+	_best_badge.visible = value
 	for label: Label in [_eyebrow, _headline, _description, _detail]:
 		label.visible = not value
 	_practice_art.visible = value
 	_online_art.visible = value
 	_postcard.home = value
-	_postcard.queue_redraw()
+	_layout_showcase()
 	if value:
 		_menu.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		_art.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -681,12 +695,10 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_menu.size = area
 	var small := area.y < 430 or area.x < 395
 	var pad := 12.0 if small else 22.0
-	var header_h := 38.0 if small else 46.0
 	var left := maxf(pad, (area.x - 1100.0) * 0.5)
 	var room_w := area.x - 2.0 * left
 	var shop_w := 132.0 if small else 165.0
 	var shop_h := 46.0 if small else 58.0
-	_place(_tag, left, pad, minf(room_w - shop_w - 8.0, 244.0), header_h)
 	_place(_boutique, area.x - left - shop_w, pad, shop_w, shop_h)
 	var top := pad + shop_h + (5.0 if small else 10.0)
 	var usable_h := area.y - top - pad
@@ -697,7 +709,7 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	else:
 		var gap := 10.0 if small else 26.0
 		var left_w := floorf(room_w * 0.37)
-		_place(_art, left, top, left_w, usable_h)
+		_place(_art, left, pad, left_w, area.y - 2.0 * pad)
 		_home_box = Rect2(left + left_w + gap, top, room_w - left_w - gap, usable_h)
 	var separation := 7 if small else 12
 	_copy.add_theme_constant_override("separation", separation)
@@ -709,7 +721,7 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	var controls_h := action_height + separation
 	if _levels.visible:
 		controls_h += level_height + separation
-	var art_reserve := clampf(usable_h * 0.35, 80.0, 165.0) if stacked else 0.0
+	var art_reserve := clampf(usable_h * 0.48, 165.0, 265.0) if stacked else 0.0
 	var image_w := (_home_box.size.x - (_mode_buttons.get_child_count() - 1) * _mode_buttons.get_theme_constant("separation")) / _mode_buttons.get_child_count()
 	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.38, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
 	_levels.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -721,6 +733,21 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 		action.custom_minimum_size = Vector2(79, action_height)
 		action.add_theme_font_size_override("font_size", 17 if small else 22)
 	_fit_copy()
+
+func _layout_showcase() -> void:
+	var extent := _art.size
+	if not _home:
+		_place(_postcard, 0, 0, extent.x, extent.y)
+		return
+	var badge_w := minf(extent.x * 0.90, clampf(extent.y * 0.60, 156, 245))
+	var badge_h := badge_w / 4.4
+	var name_w := minf(extent.x, 232.0)
+	var name_h := clampf(extent.y * 0.11, 34, 43)
+	var gap := clampf(extent.y * 0.014, 3, 8)
+	_place(_best_badge, (extent.x - badge_w) * 0.5, 0, badge_w, badge_h)
+	_place(_tag, (extent.x - name_w) * 0.5, extent.y - name_h, name_w, name_h)
+	var top := badge_h + gap
+	_place(_postcard, 0, top, extent.x, maxf(0, extent.y - name_h - gap - top))
 
 func _fit_copy() -> void:
 	# Wrapped labels publish their new minimum height after their width changes.

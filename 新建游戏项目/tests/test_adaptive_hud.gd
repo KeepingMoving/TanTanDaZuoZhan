@@ -9,6 +9,17 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	tree.root.add_child(viewport)
 	var hud := HUD.new()
 	viewport.add_child(hud)
+	hud.set_personal_best(12840)
+	if hud._best_badge.accessibility_name != "历史最高得分 12840":
+		errors.append("record plaque did not receive the player's score")
+	var shop_entries: Array[bool] = []
+	hud.wardrobe_requested.connect(func() -> void: shop_entries.append(true))
+	hud.set_outfit("milk_mouse", "stars", true)
+	if hud._postcard.portrait != hud.Catalog.item("milk_mouse").portrait:
+		errors.append("trial skin did not reach the clickable avatar")
+	hud.set_outfit("chubby", "basic")
+	if hud._postcard.portrait != hud.Catalog.item("chubby").portrait:
+		errors.append("official skin did not replace the trial avatar")
 	var submissions: Array[String] = []
 	hud.nickname_submitted.connect(func(value: String) -> void:
 		submissions.append(value)
@@ -57,10 +68,27 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var gallery := hud._mode_buttons.get_global_rect()
 		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(gallery):
 			errors.append("controls clipped at %s, card=%s button=%s gallery=%s" % [shape, card, button, gallery])
-		var header := hud._tag.get_global_rect()
+		var badge := hud._best_badge.get_global_rect()
+		var name_plate := hud._tag.get_global_rect()
+		var portrait_button := hud._postcard.avatar_button
+		var portrait := portrait_button.get_global_rect()
+		var artwork := hud._postcard.get_global_transform()
+		var title := artwork * hud._postcard._title_rect
+		var podium := artwork * hud._postcard._podium_rect
 		var shop := hud._boutique.get_global_rect()
-		if not frame.encloses(header) or not frame.encloses(shop) or shop.intersects(header):
-			errors.append("nickname and wardrobe entrance overlap at %s" % shape)
+		if not art.grow(1).encloses(badge) or not art.grow(1).encloses(name_plate) or not frame.encloses(shop):
+			errors.append("profile control clipped at %s" % shape)
+		if badge.end.y > title.position.y or title.end.y > portrait.get_center().y or podium.end.y > name_plate.position.y or shop.intersects(badge):
+			errors.append("record, title, avatar and nickname out of order at %s" % shape)
+		portrait_button.pressed.emit()
+		hud.focus_wardrobe_button()
+		if not portrait_button.has_focus() or shop_entries.size() != 1:
+			errors.append("avatar shop action or return focus failed at %s" % shape)
+		hud._boutique.pressed.emit()
+		hud.focus_wardrobe_button()
+		if not hud._boutique.has_focus() or shop_entries.size() != 2:
+			errors.append("boutique sign shop action or return focus failed at %s" % shape)
+		shop_entries.clear()
 		var levels := hud._levels.get_global_rect()
 		if levels.intersects(button) or not card.encloses(levels) or not frame.encloses(hud._change.get_global_rect()):
 			errors.append("practice controls overlap or exceed the viewport at %s" % shape)
@@ -84,6 +112,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if hud._live_board.rows.map(func(row: Dictionary) -> int: return row.seat) != [1, 2, 3, 0]:
 			errors.append("top three and player's own row should remain visible")
 		hud.show_result(40, 12)
+		if portrait_button.is_visible_in_tree() or hud._tag.is_visible_in_tree() or hud._best_badge.is_visible_in_tree():
+			errors.append("lobby controls appeared over the result board")
 		await tree.process_frame
 		await tree.process_frame
 		var result_card := hud.modal_card.get_global_rect()

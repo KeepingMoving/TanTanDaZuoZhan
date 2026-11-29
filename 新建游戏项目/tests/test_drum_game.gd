@@ -4,6 +4,7 @@ extends SceneTree
 ## Add --resize-check after -- to exercise live resizing of the same desktop window.
 
 const Game := preload("res://app/drum_game.gd")
+const PersonalRecord := preload("res://profile/personal_record.gd")
 const RoundState := preload("res://modes/drum/drum_round.gd")
 const Settings := preload("res://modes/drum/drum_tuning.tres")
 const SlingTests := preload("res://tests/test_sling.gd")
@@ -42,7 +43,7 @@ func _run() -> void:
 	_test_round_rules()
 	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = main.instantiate()
-	game.account.storage = "user://test_runs/bot_drum_%d" % OS.get_process_id()
+	game.account.storage = "user://test_runs/bot_drum_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	# Isolate the original aiming and scoring fixtures from other competitors.
 	game.tuning = game.tuning.duplicate()
 	game.tuning.practice_bot_count = 0
@@ -98,6 +99,7 @@ func _run() -> void:
 
 	var normal_hits := game.round_state.combo
 	var normal_score := game.round_state.score
+	_check(game.record.score == 0 and normal_score > 0, "a live match has not yet set a record")
 	for i in range(game.round_state.tick, 8999):
 		game._physics_process(STEP)
 	_check(not game.court.ice and game.round_state.seconds_left() == 31, "early ice transition")
@@ -121,6 +123,13 @@ func _run() -> void:
 		game._physics_process(STEP)
 	_check(game.screen == Game.Screen.RESULT and game.round_state.seconds_left() == 0, "180-second result missing")
 	var seal := game.round_state.score
+	var second_window := PersonalRecord.new(game.account.storage)
+	_check(seal > 0 and second_window.score == seal and game.record.score == seal, "completed drum score survives reopening")
+	second_window.finish("paint", seal + 15)
+	game.record.finish("drum", seal + 5)
+	game.record.finish("escape", seal + 1000)
+	_check(game.record.score == seal + 15 and PersonalRecord.new(game.account.storage).score == seal + 15,
+			"another window's higher score survives a stale finish and escape lives")
 	_click(Vector2(5, 5))
 	game._physics_process(STEP)
 	_check(game.round_state.score == seal and game.round_state.tick == 10800, "result mutated after the deadline")

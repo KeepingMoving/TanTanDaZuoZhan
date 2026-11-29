@@ -126,6 +126,7 @@ func _ready_count(room: Dictionary) -> int:
 
 
 func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null) -> String:
+	var previous_best := game.record.score
 	if not await _until(func(): return game.screen == Game.Screen.NET_MATCH and game.remote_play.can_aim(), "authority enabled touch input"):
 		return ""
 	if not _check(game.remote_play.seat == seat and game.hud._live_board.my_seat == seat, "viewer and scoreboard use assigned seat"):
@@ -175,6 +176,10 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 		return ""
 	if not _check(game.hud._final_board.my_seat == seat and game.remote_play.latest.standings == witness.latest("result").snapshot.standings,
 			"local final board uses the authoritative ranking and own seat"):
+		return ""
+	var final_points := int(witness.latest("result").snapshot.seats[seat].score)
+	var expected_best := previous_best if mode == "escape" else maxi(previous_best, final_points)
+	if not _check(game.record.score == expected_best, "the local record uses sealed points for the assigned seat"):
 		return ""
 	if leaver:
 		var absent := int(leaver.latest("match").seat)

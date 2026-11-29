@@ -29,6 +29,7 @@ var _slot := "skin"
 var _pose := "still"
 var _preview_outfit := DEFAULTS.duplicate()
 var _confirming := false
+var _unlock_on_connect := ""
 var _face := SystemFont.new()
 var _bold := SystemFont.new()
 var _sheet := Panel.new()
@@ -117,7 +118,7 @@ func _ready() -> void:
 	actions.add_theme_constant_override("separation", 6)
 	_details.add_child(actions)
 	_setup_button(_primary, "", "Primary", 17)
-	_setup_button(_secondary, "带入练习", "Trial", 17)
+	_setup_button(_secondary, "离线试用", "Trial", 17)
 	_primary.custom_minimum_size.y = 44
 	_secondary.custom_minimum_size.y = 44
 	actions.add_child(_primary)
@@ -175,6 +176,7 @@ func open(profile: Dictionary, online: bool, page := "shop", trial: Dictionary =
 	_notice = ""
 	_pending = false
 	_confirming = false
+	_unlock_on_connect = ""
 	_page = "closet" if page in ["closet", "wardrobe"] else "shop"
 	_slot = "skin"
 	for slot: String in DEFAULTS:
@@ -212,6 +214,10 @@ func update_profile(profile: Dictionary, online: bool, notice := "", pending := 
 func resume(profile: Dictionary, online: bool) -> void:
 	# Returning from the connection screen keeps both preview slots and the selected catalog tab.
 	update_profile(profile, online)
+	if online and _unlock_on_connect == _selected() and not _owns(_selected()) and not _primary.disabled:
+		_confirming = true
+		_render()
+	_unlock_on_connect = ""
 	show()
 	_page_buttons[_page].grab_focus()
 	_layout()
@@ -332,31 +338,27 @@ func _render() -> void:
 	var missing_grant: bool = _online and product.starter and not owned
 	var shortfall := maxi(0, int(product.price) - _balance())
 	_primary.disabled = _pending or wearing or missing_grant or (_online and not owned and shortfall > 0)
-	_secondary.text = "取消" if _confirming else "带入练习"
+	_secondary.text = "取消" if _confirming else "离线试用"
 	_color_button(_primary, GOLD, Color("#704018"), Color("#fff1ca"))
 	_color_button(_secondary, Color("#276855"), Color.WHITE, Color("#f2ddad"))
 	if _pending:
 		_primary.text = "同步中…"
-	elif missing_grant:
-		_primary.text = "等待服务器更新"
 	elif wearing:
 		_primary.text = "已装备"
-	elif not _online:
-		_primary.text = "联网装备" if owned else "联网解锁"
 	elif owned:
-		_primary.text = "装备" + SLOT_NAMES[_slot]
+		_primary.text = "装备"
 	elif _confirming:
 		_primary.text = "确认支付 %d 币" % product.price
-	elif shortfall > 0:
-		_primary.text = "还差 %d 币" % shortfall
 	else:
-		_primary.text = "解锁 · %d 币" % product.price
+		_primary.text = "解锁"
 	if not _notice.is_empty():
 		_hint.text = _notice
 	elif missing_grant:
 		_hint.text = "这款是初始皮肤。自托管服务器更新后，会自动加入你的衣柜。"
 	elif _confirming:
 		_hint.text = "解锁%s后，余额为 %d 币。" % [product.label, _balance() - product.price]
+	elif _online and not owned and shortfall > 0:
+		_hint.text = "还差 %d 币" % shortfall
 	else:
 		_hint.text = ""
 	_hint.visible = not _hint.text.is_empty()
@@ -366,10 +368,11 @@ func _primary_pressed() -> void:
 	if _primary.disabled:
 		return
 	var id := _selected()
-	if not _online:
-		action_requested.emit("connect", {})
-	elif _owns(id):
+	if _owns(id):
 		_request("equip", id)
+	elif not _online:
+		_unlock_on_connect = id
+		action_requested.emit("connect", {})
 	elif _confirming:
 		_confirming = false
 		_request("buy", id)

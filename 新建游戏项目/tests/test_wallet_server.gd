@@ -150,6 +150,33 @@ func _cached_starters(directory: String) -> void:
 				and client.profile.revision == 8 and client.profile.equipped == old.equipped,
 				"old offline cache exposes free skins while retaining last confirmed currency and outfit")
 		_check(FileAccess.get_file_as_string(file) == cached_text, "offline view leaves the last server-confirmed cache intact")
+		client.submit("equip", "chubby")
+		client.submit("equip", "bean_bun")
+		client.submit("equip", "basic")
+		client.submit("equip", "whale_girl")
+		client.submit("buy", "whale_girl")
+		_check(client.outfit() == {"skin":"bean_bun","trail":"basic"} and client.profile.equipped == old.equipped
+				and client.wardrobe_profile().equipped == client.outfit() and client.profile.coins == 25
+				and not client.profile.owned.has("whale_girl"), "only owned slots change offline, latest choice wins")
+		var restart := ClientAccount.new()
+		restart.storage = directory
+		root.add_child(restart)
+		_check(restart.outfit() == client.outfit() and FileAccess.get_file_as_string(file) == cached_text, "restart restores choices separately from authority")
+		restart.submit("equip", "stars")
+		var op: String = restart._local_wear.trail.op
+		restart.pending[op] = {"verb":"shop_equip","item":"stars"}
+		restart.online = true
+		var updated := old.duplicate(true)
+		updated.revision += 1
+		updated.owned = Catalog.starter_ids()
+		updated.equipped.trail = "basic"
+		restart._receive("shop_reply", {"op":op,"ok":false,"code":"not_owned","profile":updated})
+		_check(restart.outfit().trail == "basic" and not restart._local_wear.has("trail")
+				and restart.profile.coins == 25, "authority can reject a stale cached choice without charging")
+		restart.disconnect_account()
+		restart._load_endpoint("a second host")
+		_check(restart.outfit() == Store.DEFAULT_GEAR and "stars" not in restart.profile.owned, "host gear and purchases are isolated")
+		restart.free()
 	client.free()
 
 func _login(lobby, peer: int, key: CryptoKey) -> Dictionary:

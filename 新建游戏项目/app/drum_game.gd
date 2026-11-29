@@ -11,6 +11,7 @@ const NetWire := preload("res://network/drum_wire.gd")
 const NetLobby := preload("res://network/net_lobby.gd")
 const RemotePlay := preload("res://network/remote_drum_play.gd")
 const Account := preload("res://profile/client_account.gd")
+const PersonalRecord := preload("res://profile/personal_record.gd")
 const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 
@@ -39,10 +40,12 @@ var wire: NetWire
 var lobby: NetLobby
 var remote_play: RemotePlay
 var account := Account.new()
+var record: PersonalRecord
 var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _resume_shop := false
 var _practice_trial := {}
+var _last_equipped := {}
 var _bot_name_rng := RandomNumberGenerator.new()
 var _bot_skin_rng := RandomNumberGenerator.new()
 var _bot_trail_rng := RandomNumberGenerator.new()
@@ -50,6 +53,8 @@ var _bot_trail_rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	add_child(account)
+	record = PersonalRecord.new(account.storage)
+	_last_equipped = account.outfit()
 	account.changed.connect(_refresh_wardrobe)
 	court.configure(tuning)
 	sling.configure(tuning)
@@ -74,8 +79,18 @@ func _ready() -> void:
 func _show_intro() -> void:
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
 	hud.set_nickname(account.nickname)
+	record.refresh()
+	hud.set_personal_best(record.score)
 	court.set_seat_name(0, account.nickname)
-	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
+	_show_home_outfit()
+
+func _practice_outfit() -> Dictionary:
+	var outfit: Dictionary = account.outfit()
+	outfit.merge(_practice_trial, true)
+	return outfit
+
+func _show_home_outfit() -> void:
+	var outfit := _practice_outfit()
 	court.set_seat_outfit(0, outfit.skin, outfit.trail)
 	hud.set_outfit(outfit.skin, outfit.trail, not _practice_trial.is_empty())
 
@@ -125,18 +140,25 @@ func _open_wardrobe() -> void:
 		lobby.cover_with_wardrobe(true)
 	screen = Screen.WARDROBE
 	if _resume_shop:
-		wardrobe.resume(account.profile, account.online)
+		wardrobe.resume(account.wardrobe_profile(), account.online)
 		_resume_shop = false
 	else:
-		wardrobe.open(account.profile, account.online, "shop", _practice_trial)
+		wardrobe.open(account.wardrobe_profile(), account.online, "shop", _practice_trial)
 	_refresh_wardrobe()
 
 func _refresh_wardrobe() -> void:
+	var equipped: Dictionary = account.outfit()
+	for slot in equipped:
+		if equipped[slot] != _last_equipped.get(slot):
+			_practice_trial.erase(slot)
+	_last_equipped = equipped
+	if screen == Screen.INTRO:
+		_show_home_outfit()
 	if screen == Screen.WARDROBE and wardrobe:
 		var message := account.notice
 		if not account.online and not account.pending.is_empty():
 			message = "上次交易待核对，重连后会自动确认。"
-		wardrobe.update_profile(account.profile, account.online, message, account.online and not account.pending.is_empty())
+		wardrobe.update_profile(account.wardrobe_profile(), account.online, message, account.online and not account.pending.is_empty())
 
 func _shop_action(verb: String, data: Dictionary) -> void:
 	match verb:
@@ -196,6 +218,8 @@ func _end_network_match(info: Dictionary) -> void:
 	manual_pause = false
 	hud.show()
 	var mine: Dictionary = info.snapshot.seats[remote_play.seat]
+	if info.snapshot.get("finished", false) and remote_play.seat not in info.snapshot.get("withdrawn", []):
+		record.finish(remote_play.mode, mine.score)
 	var reward_text := ""
 	if info.get("reward_pending", false):
 		reward_text = "完赛奖励待同步"
@@ -242,7 +266,7 @@ func start_round() -> void:
 	_clear_practice()
 	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
 	simulation.set_roster(Names.practice_roster(account.nickname, court.seat_count() - 1, _bot_name_rng))
-	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
+	var outfit := _practice_outfit()
 	court.set_seat_outfit(0, outfit.skin, outfit.trail)
 	hud.set_outfit(outfit.skin, outfit.trail)
 	var bot_skins := Catalog.draw_bot_skins(court.seat_count() - 1, outfit.skin, _bot_skin_rng)
@@ -326,7 +350,9 @@ func _physics_process(delta: float) -> void:
 		_update_status()
 		var table := simulation.standings()
 		hud.update_standings(table)
-		hud.show_result(_my_score(table), round_state.best_combo, state.get("reason", ""))
+		var points := _my_score(table)
+		record.finish(simulation.mode, points)
+		hud.show_result(points, round_state.best_combo, state.get("reason", ""))
 		return
 	if round_state.has_launched and round_state.tick <= round_state.next_launch_tick:
 		var duration := maxf(1.0, ceili(tuning.cooldown_seconds * Engine.physics_ticks_per_second))
