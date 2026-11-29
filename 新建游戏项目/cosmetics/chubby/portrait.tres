@@ -4,5 +4,5 @@
 
 [resource]
 atlas = ExtResource("1")
-region = Rect2(27, 53, 456, 441)
+region = Rect2(69, 25, 384, 474)
 filter_clip = true

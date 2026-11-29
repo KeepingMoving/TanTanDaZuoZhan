@@ -163,8 +163,10 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if _power > 0.0:
 		_draw_arrow()
-	draw_set_transform(Vector2(0.03, 0.67) * _radius, 0.0, Vector2(0.78, 0.24))
-	draw_circle(Vector2.ZERO, _radius, Color("#335e5859"), true, -1.0, true)
+	var native_size := _body.portrait.get_size()
+	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
+	draw_set_transform(Vector2(0, body_size.y * 0.47), 0.0, Vector2(1.0, 0.18))
+	draw_circle(Vector2.ZERO, body_size.x * 0.34, Color("#335e5842"), true, -1.0, true)
 	var axis := _aim_direction if _power > 0.0 else _kick_direction
 	var compression := (_power * 0.11 + _kick * 0.14) * _body.squash_multiplier
 	var side := axis.orthogonal()
@@ -176,8 +178,6 @@ func _draw() -> void:
 	if _body.rolling_tilt > 0.0:
 		pose = pose.rotated_local(sin(_roll) * _body.rolling_tilt)
 	draw_set_transform_matrix(pose)
-	var native_size := _body.portrait.get_size()
-	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
 	draw_texture_rect(_body.portrait, Rect2(-body_size * 0.5, body_size), false)
 	draw_set_transform(Vector2.ZERO)
 	if show_badge:

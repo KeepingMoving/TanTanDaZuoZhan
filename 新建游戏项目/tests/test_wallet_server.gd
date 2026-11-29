@@ -2,6 +2,7 @@ extends SceneTree
 ## Wallet failure/replay fixtures and the normal authority's eligibility decisions.
 const Fixture := preload("res://tests/test_drum_server.gd")
 const Store := preload("res://profile/wallet_store.gd")
+const ClientAccount := preload("res://profile/client_account.gd")
 const Records := preload("res://profile/ledger_files.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 var errors := PackedStringArray()
@@ -23,6 +24,8 @@ func _run() -> void:
 	if writer != null:
 		writer.close()
 	_disk_wallet(base)
+	_upgrade_starters(base)
+	_cached_starters(base.path_join("client"))
 	_qualifying_exit(false)
 	_qualifying_exit(true)
 	_authorized_session()
@@ -37,10 +40,13 @@ func _disk_wallet(directory: String) -> void:
 		return
 	var id := "test account".sha256_text()
 	var peer_id := "another account".sha256_text()
-	_check(store.profile(id).coins == 0 and store.profile(id).owned == ["milk_frog", "basic"], "initial grants")
+	var starter_set := ["milk_frog", "chubby", "bean_bun", "basic"]
+	var initial := store.profile(id)
+	_check(initial.coins == 0 and initial.owned.size() == starter_set.size()
+			and starter_set.all(func(item): return item in initial.owned), "initial three skins and basic trail")
 	var denied := "11".repeat(16)
 	_check(store.transaction(id, "shop_buy", "stars", denied).code == "insufficient", "insufficient funds")
-	_check(store.transaction(id, "shop_equip", "bean_bun", "12".repeat(16)).code == "not_owned", "equip locked")
+	_check(store.transaction(id, "shop_equip", "whale_girl", "12".repeat(16)).code == "not_owned", "equip locked")
 	for i in 4:
 		var match_id := "test-match-%d" % i
 		for repeat in 2:
@@ -92,6 +98,59 @@ func _disk_wallet(directory: String) -> void:
 	_check(restored.open(directory) and restored.profile(id).equipped == last_good.equipped, "select valid backup")
 	_check(restored.transaction(id, "shop_equip", "basic", "17".repeat(16)).ok and Records.read(wallet + ".bak") == last_good
 			and Records.read(wallet + ".damaged") == broken, "first post-recovery write preserves trusted backup")
+
+func _upgrade_starters(directory: String) -> void:
+	var store := Store.new()
+	if not _check(store.open(directory), "open grant migration ledger"):
+		return
+	var id := "legacy grant migration".sha256_text()
+	var path := ProjectSettings.globalize_path(directory).path_join("accounts").path_join(id + ".wallet")
+	var op := "ab".repeat(16)
+	# An older player bought chubby and a trail, but has never acquired bean_bun.
+	var old := {"version": 1, "account": id, "revision": 12, "coins": 40,
+			"owned": ["milk_frog", "basic", "chubby", "stars"], "equipped": {"skin": "chubby", "trail": "stars"},
+			"operations": {}, "rewards": {"previous-game": 20}}
+	old.operations[op] = {"item": "chubby", "action": "shop_buy", "code": "purchased"}
+	if not _check(Records.write(path, old), "seed a pre-grant wallet on disk"):
+		return
+	var staged := path + ".new"
+	_check(DirAccess.make_dir_absolute(staged) == OK, "block grant migration write")
+	_check(store.profile(id).is_empty() and Records.read(path) == old, "do not publish an unsaved migration")
+	DirAccess.remove_absolute(staged)
+	var migrated := store.profile(id)
+	var expected := old.duplicate(true)
+	expected.owned.append("bean_bun")
+	expected.revision += 1
+	_check(migrated.get("revision") == expected.revision and Records.read(path) == expected,
+			"grant only missing starter, preserve currency, paid items, gear and receipts")
+	var restarted := Store.new()
+	_check(restarted.open(directory) and restarted.profile(id) == migrated, "reopening migrated wallet does not increment revision")
+	_check(restarted.transaction(id, "shop_buy", "chubby", op).code == "purchased", "old paid receipt still replays")
+	restarted.begin_payout("previous-game", [id])
+	restarted.pay("previous-game")
+	_check(Records.read(path) == expected, "replaying an existing purchase and match award does not alter migrated wallet")
+	_check(restarted.transaction(id, "shop_equip", "bean_bun", "ac".repeat(16)).profile.equipped.skin == "bean_bun",
+			"newly granted skin can be equipped on the authority")
+
+func _cached_starters(directory: String) -> void:
+	var client := ClientAccount.new()
+	client.storage = directory
+	root.add_child(client)
+	_check(client.profile.owned == Catalog.starter_ids() and client.profile.equipped == Store.DEFAULT_GEAR,
+			"first offline launch can use all starter gear")
+	var old := {"account": "legacy client".sha256_text(), "revision": 8, "coins": 25,
+			"owned": ["milk_frog", "basic", "stars"], "equipped": {"skin": "milk_frog", "trail": "stars"}}
+	var folder := directory.path_join(client.endpoint.sha256_text())
+	var file := folder.path_join("wardrobe.json")
+	var cached_text := JSON.stringify(old)
+	if _check(DirAccess.make_dir_recursive_absolute(folder) == OK and ClientAccount._write_text(file, cached_text),
+			"seed last confirmed offline wardrobe"):
+		client._load_endpoint(client.endpoint)
+		_check(client.profile.owned == Catalog.include_starters(old.owned) and client.profile.balance == 25
+				and client.profile.revision == 8 and client.profile.equipped == old.equipped,
+				"old offline cache exposes free skins while retaining last confirmed currency and outfit")
+		_check(FileAccess.get_file_as_string(file) == cached_text, "offline view leaves the last server-confirmed cache intact")
+	client.free()
 
 func _login(lobby, peer: int, key: CryptoKey) -> Dictionary:
 	lobby.request(peer, "profile_hello", {"public_key": key.save_to_string(true)})

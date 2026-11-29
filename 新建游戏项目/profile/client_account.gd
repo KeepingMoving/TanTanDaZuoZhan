@@ -6,6 +6,7 @@ signal authenticated
 signal authentication_failed(message: String)
 
 const Wire := preload("res://network/drum_wire.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 const DEFAULT_OUTFIT := {"skin": "milk_frog", "trail": "basic"}
 var storage := "user://players/default"
 var endpoint := "127.0.0.1:24680"
@@ -40,11 +41,12 @@ func attach(wire: Wire) -> void:
 func _load_endpoint(address: String) -> void:
 	endpoint = address
 	_key = null
-	profile = {"coins": 0, "balance": 0, "owned": ["milk_frog", "basic"], "equipped": DEFAULT_OUTFIT.duplicate(), "revision": -1}
+	profile = {"coins": 0, "balance": 0, "owned": Catalog.starter_ids(), "equipped": DEFAULT_OUTFIT.duplicate(), "revision": -1}
 	var cache := _read(_file("wardrobe.json"))
 	if _valid_profile(cache):
 		profile = cache
 		profile.balance = int(profile.coins)
+		profile.owned = Catalog.include_starters(cache.owned)
 	pending.clear()
 	if DirAccess.dir_exists_absolute(_folder()):
 		for filename in DirAccess.get_files_at(_folder()):

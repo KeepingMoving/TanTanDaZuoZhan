@@ -37,7 +37,7 @@ var _stage_name := Label.new()
 var _poses := HBoxContainer.new()
 var _details := VBoxContainer.new()
 var _equipped := Label.new()
-var _items := VBoxContainer.new()
+var _items := GridContainer.new()
 var _hint := Label.new()
 var _primary := Button.new()
 var _secondary := Button.new()
@@ -94,7 +94,8 @@ func _ready() -> void:
 	_label(_equipped, 15, MUTED)
 	_details.add_child(_equipped)
 	_details.add_child(_items)
-	_items.add_theme_constant_override("separation", 5)
+	_items.add_theme_constant_override("h_separation", 5)
+	_items.add_theme_constant_override("v_separation", 5)
 	_label(_hint, 15, SUN)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -199,7 +200,10 @@ func _balance() -> int:
 	return int(_profile.get("balance", _profile.get("coins", 0)))
 
 func _owns(id: String) -> bool:
-	return id in _profile.get("owned", []) or id in DEFAULTS.values()
+	if id in _profile.get("owned", []):
+		return true
+	var item := Catalog.item(id)
+	return not _online and item != null and item.starter
 
 func _selected() -> String:
 	return _preview_outfit[_slot]
@@ -256,12 +260,12 @@ func _refresh_items() -> void:
 		var row := HBoxContainer.new()
 		tile.add_child(row)
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 8
-		row.offset_right = -12
+		row.offset_left = 5
+		row.offset_right = -5
 		row.offset_top = 4
 		row.offset_bottom = -4
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 9)
+		row.add_theme_constant_override("separation", 4)
 		var thumb: Control
 		if item.portrait != null:
 			var portrait := TextureRect.new()
@@ -275,16 +279,21 @@ func _refresh_items() -> void:
 			icon.stars = id == "stars"
 			thumb = icon
 		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		thumb.custom_minimum_size.x = 41
+		thumb.custom_minimum_size.x = 33
 		row.add_child(thumb)
+		var caption := VBoxContainer.new()
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption.alignment = BoxContainer.ALIGNMENT_CENTER
+		caption.add_theme_constant_override("separation", 0)
+		row.add_child(caption)
 		var label := Label.new()
-		_label(label, 18, INK, true)
+		_label(label, 15, INK, true)
 		label.text = item.label
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(label)
+		caption.add_child(label)
 		var status := Label.new()
-		_label(status, 15, MUTED, true)
-		row.add_child(status)
+		_label(status, 12, MUTED)
+		caption.add_child(status)
 		_tiles[id] = [tile, status]
 
 func _render() -> void:
@@ -320,13 +329,17 @@ func _render() -> void:
 		_color_button(_pose_buttons[key], MINT if key == _pose else PAPER, INK, INK if key == _pose else Color.TRANSPARENT)
 	var owned := _owns(id)
 	var wearing := _official(_slot) == id
+	# Older hosts can still charge their previous price for these now-free skins.
+	var missing_grant: bool = _online and product.starter and not owned
 	var shortfall := maxi(0, int(product.price) - _balance())
-	_primary.disabled = _pending or wearing or (_online and not owned and shortfall > 0)
+	_primary.disabled = _pending or wearing or missing_grant or (_online and not owned and shortfall > 0)
 	_secondary.text = "取消" if _confirming else "带入练习"
 	_color_button(_primary, INK, PAPER)
 	_color_button(_secondary, MINT, INK)
 	if _pending:
 		_primary.text = "同步中…"
+	elif missing_grant:
+		_primary.text = "等待服务器更新"
 	elif wearing:
 		_primary.text = "已装备"
 	elif not _online:
@@ -341,6 +354,8 @@ func _render() -> void:
 		_primary.text = "解锁 · %d 币" % product.price
 	if not _notice.is_empty():
 		_hint.text = _notice
+	elif missing_grant:
+		_hint.text = "这款是初始皮肤。自托管服务器更新后，会自动加入你的衣柜。"
 	elif _confirming:
 		_hint.text = "解锁%s后，余额为 %d 币。" % [product.label, _balance() - product.price]
 	elif not _online:
@@ -432,9 +447,10 @@ func _layout() -> void:
 	_details.add_theme_constant_override("separation", 5 if compact else 9)
 	for entry: Array in _tiles.values():
 		var tile: Button = entry[0]
-		tile.custom_minimum_size.y = 43 if compact else 51
+		tile.custom_minimum_size.y = 51 if compact else 62
 	var stage_width := width if portrait else floorf(width * 0.49)
 	var list_width := width if portrait else width - stage_width - gap
+	_items.columns = clampi(_tiles.size(), 1, 3 if list_width >= 319.0 else 2)
 	var pose_h := 38.0
 	var height := _scroll.size.y
 	var stage_height := clampf(width * 0.51, 150.0, 244.0) if portrait else maxf(195.0, height - gap - pose_h)

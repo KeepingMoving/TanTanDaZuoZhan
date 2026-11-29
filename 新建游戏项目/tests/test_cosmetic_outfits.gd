@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless regression. With a real renderer, -- --capture=<file.png> also captures the three skins.
+## Headless regression. With a real renderer, -- --capture=<file.png> captures all skins.
 const Catalog := preload("res://cosmetics/catalog.tres")
 const Match := preload("res://network/hosted_drum_match.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.tres")
@@ -28,17 +28,27 @@ func check(ok: bool, description: String) -> void:
 		failures.append(description)
 
 func _catalog() -> void:
-	check(Catalog.ids("skin") == PackedStringArray(["milk_frog", "chubby", "bean_bun"]), "skin display order")
+	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi"])
+	check(Catalog.ids("skin") == skins, "skin display order")
 	check(Catalog.ids("trail") == PackedStringArray(["basic", "stars"]), "trail display order")
 	check(Catalog.item("missing") == null, "missing product")
-	var prices := {"milk_frog": 0, "chubby": 120, "bean_bun": 180, "basic": 0, "stars": 80}
-	for id: String in prices:
+	check(Catalog.starter_ids() == ["milk_frog", "chubby", "bean_bun", "basic"], "starter grants")
+	check(Catalog.item("basic").price == 0 and Catalog.item("stars").price == 80, "trail prices")
+	var atlas_paths := {}
+	for id in skins:
 		var product := Catalog.item(id)
-		check(product.price == prices[id] and not product.label.is_empty(), "product %s" % id)
-		if id in ["chubby", "bean_bun"]:
-			var portrait := product.portrait as AtlasTexture
-			check(portrait.atlas.get_size() == Vector2(512, 512), "mobile texture import %s" % id)
-			check(Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region), "atlas bounds %s" % id)
+		check(product.price == (0 if product.starter else 120) and not product.label.is_empty(), "product %s" % id)
+		var portrait := product.portrait as AtlasTexture
+		if portrait == null or portrait.atlas == null:
+			check(false, "missing portrait %s" % id)
+			continue
+		var path := portrait.atlas.resource_path
+		check(not atlas_paths.has(path), "duplicate art %s" % id)
+		atlas_paths[path] = true
+		if id != "milk_frog":
+			var size := portrait.atlas.get_size()
+			check(minf(size.x, size.y) > 0 and maxf(size.x, size.y) == 512, "mobile texture import %s" % id)
+		check(portrait.region.has_area() and Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region), "atlas bounds %s" % id)
 	check(Catalog.finish_reward == 20, "configured completion reward")
 
 func _presentation() -> void:
@@ -63,9 +73,11 @@ func _presentation() -> void:
 func _equivalent_rounds(mode: String) -> void:
 	var bare := Match.new(Tuning, 3, 4179, 60, mode)
 	var dressed := Match.new(Tuning, 3, 4179, 60, mode)
-	dressed.court.set_seat_outfit(0, "chubby", "stars")
-	dressed.court.set_seat_outfit(1, "bean_bun", "stars")
+	var skins := Catalog.ids("skin")
 	for i in 540:
+		if i % 180 == 0:
+			for seat in 3:
+				dressed.court.set_seat_outfit(seat, skins[floori(i / 180.0) * 3 + seat], "stars")
 		for game in [bare, dressed]:
 			if i % 91 == 0:
 				for seat in 3:
@@ -83,22 +95,38 @@ func _equivalent_rounds(mode: String) -> void:
 
 func _capture(path: String) -> void:
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
-	root.size = Vector2i(840, 310)
+	root.size = Vector2i(750, 660)
 	var gallery := Node2D.new()
 	root.add_child(gallery)
 	var background := ColorRect.new()
 	background.color = Color("#b8dece")
-	background.size = Vector2(840, 310)
+	background.size = Vector2(root.size)
 	gallery.add_child(background)
-	for i in 3:
-		var origin := Vector2(107 + 275 * i, 155)
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Microsoft YaHei UI", "Noto Sans CJK SC", "Droid Sans Fallback"])
+	font.font_weight = 700
+	var skins := Catalog.ids("skin")
+	for i in skins.size():
+		var product := Catalog.item(skins[i])
+		var card := ColorRect.new()
+		card.position = Vector2(250 * (i % 3), 220 * floori(i / 3.0))
+		card.size = Vector2(250, 220)
+		card.color = product.preview_color
+		gallery.add_child(card)
 		var ball := BallView.new()
-		gallery.add_child(ball)
-		ball.set_outfit(Catalog.ids("skin")[i], "basic" if i == 0 else "stars")
+		card.add_child(ball)
+		ball.set_outfit(product.id, "basic")
 		ball.show_badge = false
-		ball.reset(origin - Vector2.RIGHT * 70.0, 85.0)
-		for step in 9:
-			ball.advance(ball.position + Vector2.RIGHT * 14, Vector2.RIGHT * 840, DT)
+		ball.reset(Vector2(125, 93), 77.0)
+		var label := Label.new()
+		card.add_child(label)
+		label.text = product.label
+		label.position = Vector2(0, 174)
+		label.size = Vector2(250, 42)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_override("font", font)
+		label.add_theme_font_size_override("font_size", 22)
+		label.add_theme_color_override("font_color", Color("#254b44"))
 	await process_frame
 	await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(path) == OK, "could not write gallery")

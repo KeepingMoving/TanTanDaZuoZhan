@@ -1,0 +1,8 @@
+[gd_resource type="AtlasTexture" format=3]
+
+[ext_resource type="Texture2D" path="res://cosmetics/whale_girl/whale_girl.png" id="1"]
+
+[resource]
+atlas = ExtResource("1")
+region = Rect2(26, 0, 460, 506)
+filter_clip = true

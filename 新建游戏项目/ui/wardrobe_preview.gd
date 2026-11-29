@@ -2,8 +2,7 @@ extends Control
 ## Display the same ball and trail used on the court, with repeatable demo motions.
 
 const Ball := preload("res://ball/milk_ball.gd")
-const BACKDROPS := {"milk_frog": Color("#c5e6d7"), "chubby": Color("#f2d4d6"),
-		"bean_bun": Color("#f1dfbd")}
+const Catalog := preload("res://cosmetics/catalog.tres")
 const INK := Color("#264a42")
 const STEP := 1.0 / 60.0
 var ball := Ball.new()
@@ -105,7 +104,7 @@ func _sample_motion() -> void:
 func _draw() -> void:
 	if size.x < 1.0 or size.y < 1.0:
 		return
-	var tint: Color = BACKDROPS.get(_skin, BACKDROPS.milk_frog)
+	var tint: Color = Catalog.item(ball.skin_id).preview_color
 	_back.bg_color = tint
 	draw_style_box(_back, Rect2(Vector2.ZERO, size))
 	var r := _radius()

@@ -47,12 +47,19 @@ func _account(account: String) -> Dictionary:
 					restored.get_or_add("operations", {})
 					restored.get_or_add("rewards", {})
 					restored.get_or_add("revision", 0)
-					_accounts[account] = restored
 					if source != path:
 						_loaded_backup[account] = true
+					var entitled := Catalog.include_starters(restored.owned)
+					if entitled != restored.owned:
+						restored.owned = entitled
+						restored.revision += 1
+						if not _save(restored):
+							return {}
+					else:
+						_accounts[account] = restored
 					return restored
 			return {}
-	var record := {"version": 1, "account": account, "coins": 0, "owned": [DEFAULT_GEAR.skin, DEFAULT_GEAR.trail],
+	var record := {"version": 1, "account": account, "coins": 0, "owned": Catalog.starter_ids(),
 			"equipped": DEFAULT_GEAR.duplicate(), "operations": {}, "rewards": {}, "revision": 0}
 	if not _save(record):
 		return {}

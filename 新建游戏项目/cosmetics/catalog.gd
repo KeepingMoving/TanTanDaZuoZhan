@@ -19,3 +19,17 @@ func ids(slot: String) -> PackedStringArray:
 		if product.slot == slot:
 			result.append(product.id)
 	return result
+
+func starter_ids() -> Array[String]:
+	var result: Array[String] = []
+	for product in products:
+		if product.starter:
+			result.append(product.id)
+	return result
+
+func include_starters(owned: Array) -> Array:
+	var result := owned.duplicate()
+	for id in starter_ids():
+		if id not in result:
+			result.append(id)
+	return result
