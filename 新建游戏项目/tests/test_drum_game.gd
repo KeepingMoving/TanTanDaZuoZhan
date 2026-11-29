@@ -1,16 +1,20 @@
 extends SceneTree
 ## Run with --headless --script res://tests/test_drum_game.gd.
-## With a real renderer, -- --capture-dir=... also saves four gameplay frames.
+## With a real renderer, -- --capture-dir=... saves gameplay frames.
+## Add --resize-check after -- to exercise live resizing of the same desktop window.
 
 const Game := preload("res://app/drum_game.gd")
 const RoundState := preload("res://modes/drum/drum_round.gd")
 const Settings := preload("res://modes/drum/drum_tuning.tres")
 const SlingTests := preload("res://tests/test_sling.gd")
 const CourtTests := preload("res://tests/test_drum_court.gd")
+const ItemTests := preload("res://tests/test_drum_items.gd")
+const LayoutTests := preload("res://tests/test_adaptive_hud.gd")
 const STEP := 1.0 / 60.0
 
 var errors := PackedStringArray()
 var capture_dir := ""
+var resize_check := false
 var game: Game
 
 
@@ -18,12 +22,16 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-dir="):
 			capture_dir = arg.trim_prefix("--capture-dir=")
+		elif arg == "--resize-check":
+			resize_check = true
 	_run.call_deferred()
 
 
 func _run() -> void:
 	errors.append_array(SlingTests.run())
 	errors.append_array(CourtTests.run())
+	errors.append_array(ItemTests.run())
+	errors.append_array(await LayoutTests.run(self))
 	_test_round_rules()
 	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = main.instantiate()
@@ -35,6 +43,17 @@ func _run() -> void:
 	await process_frame
 	await _capture("01_intro")
 	var button: Button = game.hud.find_children("*", "Button", true, false).front()
+	if resize_check:
+		var initial_size := root.size
+		for size_to_test: Vector2i in [Vector2i(1440, 810), Vector2i(960, 432),
+				Vector2i(720, 450), Vector2i(480, 720), initial_size]:
+			await _resize_window(size_to_test)
+			_check(root.get_visible_rect().encloses(button.get_global_rect()), "start button clipped after live resize")
+			var card := button.get_parent().get_parent() as Panel
+			var bottom_gap := card.get_global_rect().end.y - button.get_global_rect().end.y
+			_check(bottom_gap * root.size.y / root.get_visible_rect().size.y >= 10.0,
+					"button overflows card padding at %s" % size_to_test)
+			await _capture("intro_%dx%d" % [size_to_test.x, size_to_test.y])
 	_check(button.is_visible_in_tree(), "intro must contain a visible start button")
 	_click(button.get_global_rect().get_center())
 	_check(game.screen == Game.Screen.PLAY, "start button did not enter play")
@@ -42,6 +61,7 @@ func _run() -> void:
 		_finish()
 		return
 	game.suspended = false
+	game.court.reset_court(1)
 	var origin := root.get_visible_rect().size * Vector2(0.46, 0.62)
 	var drag_to := origin - Vector2(0.26 * root.get_visible_rect().size.y, 0)
 	_mouse_button(origin, true)
@@ -96,8 +116,46 @@ func _run() -> void:
 	_check(game.screen == Game.Screen.PLAY and game.round_state.score == 0
 			and not game.court.ice and game.round_state.best_combo == 0, "restart must reset the session")
 	print("Opening chain: %d hits / %d points. End-to-end result: %d points." % [normal_hits, normal_score, seal])
+	await _check_pickup_and_resize()
 	_finish()
 
+
+func _resize_window(size_to_test: Vector2i) -> void:
+	root.size = size_to_test
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+
+
+func _check_pickup_and_resize() -> void:
+	# Strike a naturally generated grow pickup using a normal pointer gesture.
+	for seed_value in 32:
+		game.court.reset_court(seed_value)
+		if game.court.pickups.drops[0].kind == &"grow":
+			break
+	var item := game.court.pickups.drops[0]
+	var viewport_size := root.get_visible_rect().size
+	var finger := viewport_size * Vector2(0.5, 0.63)
+	var direction := game.court.ball_position.direction_to(item.position)
+	_touch(finger, true)
+	_touch(finger - direction * (minf(viewport_size.x, viewport_size.y) * 0.23), false)
+	for i in 60:
+		game._physics_process(STEP)
+		if game.court.grow_left > 0.0:
+			break
+	_check(game.court.grow_left > 0.0 and game.court.ball_radius == Settings.ball_radius * 3.0,
+			"visible first pickup did not grow the player through the main scene")
+	await _capture("05_pickup")
+	if resize_check:
+		var original := root.size
+		var tick_before := game.round_state.tick
+		await _resize_window(Vector2i(480, 720))
+		_check(game.screen == Game.Screen.PLAY and game.round_state.tick == tick_before
+				and game.court.grow_left > 0.0, "resizing interrupted the current run")
+		var world_view := root.get_visible_rect().size / game.camera.zoom
+		_check(world_view.y <= game.court.court_size.y + 221.0, "excessive off-court space after portrait resize")
+		await _capture("play_480x720")
+		await _resize_window(original)
 
 func _test_round_rules() -> void:
 	var state := RoundState.new(Settings, 60)
@@ -170,5 +228,5 @@ func _finish() -> void:
 	for message in errors:
 		printerr("FAIL: " + message)
 	if errors.is_empty():
-		print("PASS: input, court physics, round rules, main scene, HUD buttons, ice and restart.")
+		print("PASS: input, court physics, round, ice, random pickups, adaptive HUD and restart.")
 	quit(0 if errors.is_empty() else 1)

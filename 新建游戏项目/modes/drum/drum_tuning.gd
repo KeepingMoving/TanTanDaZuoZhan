@@ -21,3 +21,14 @@ extends Resource
 @export_range(10.0, 1500.0, 10.0) var floor_drag: float = 480.0
 @export_range(10.0, 1500.0, 10.0) var ice_drag: float = 150.0
 @export_range(0.2, 1.0, 0.01) var bounce_retention: float = 0.92
+
+@export_group("Pickups")
+@export_range(0.5, 60.0, 0.5) var pickup_interval: float = 8.0
+@export_range(1, 12, 1) var pickup_capacity: int = 3
+@export_range(1.0, 90.0, 1.0) var pickup_lifetime: float = 20.0
+@export_range(1.0, 60.0, 0.5) var effect_duration: float = 8.0
+@export_range(0.0, 1.0, 0.05) var grow_probability: float = 0.5
+@export_range(1.0, 3.0, 0.1) var grow_size_scale: float = 3.0
+@export_range(1.0, 5.0, 0.1) var grow_mass_scale: float = 2.0
+@export_range(0.1, 1.0, 0.05) var grow_launch_scale: float = 0.9
+@export_range(1.0, 3.0, 0.05) var speed_launch_scale: float = 1.25

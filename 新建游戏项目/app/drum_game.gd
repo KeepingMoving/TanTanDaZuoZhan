@@ -26,9 +26,12 @@ func _ready() -> void:
 	sling.released.connect(_on_release)
 	sling.aim_changed.connect(_on_aim_changed)
 	court.drum_hit.connect(_on_drum_hit)
+	court.effects_changed.connect(hud.update_items)
+	court.item_collected.connect(hud.show_pickup)
 	hud.start_requested.connect(start_round)
 	hud.restart_requested.connect(start_round)
-	camera.position = court.ball_position
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	_frame_court(0.0, true)
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier)
 
 
@@ -40,8 +43,7 @@ func start_round() -> void:
 	court.reset_court()
 	if round_state.is_ice():
 		court.set_ice(true)
-	camera.zoom = Vector2.ONE
-	camera.position = court.ball_position
+	_frame_court(0.0, true)
 	screen = Screen.PLAY
 	hud.show_play()
 	_update_status()
@@ -66,23 +68,34 @@ func _physics_process(delta: float) -> void:
 	if round_state.has_launched and round_state.tick <= round_state.next_launch_tick:
 		var duration := maxf(1.0, ceili(tuning.cooldown_seconds * Engine.physics_ticks_per_second))
 		court.show_cooldown((round_state.next_launch_tick - round_state.tick) / duration)
-	_follow_ball(delta)
+	_frame_court(delta, false)
 	if old_seconds != round_state.seconds_left() or was_ice != round_state.is_ice():
 		_update_status()
 
 
-func _follow_ball(delta: float) -> void:
+func _on_viewport_resized() -> void:
+	# The gesture anchor belongs to the old screen coordinates.
+	sling.cancel()
+	_frame_court(0.0, true)
+
+
+func _frame_court(delta: float, snap: bool) -> void:
+	var view_size := get_viewport_rect().size
+	if view_size.x <= 0.0 or view_size.y <= 0.0:
+		return
 	var speed_ratio := clampf(court.ball_velocity.length() / tuning.max_speed, 0.0, 1.0)
-	var zoom_factor := lerpf(1.0, 0.88, speed_ratio)
-	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 - exp(-4.0 * delta))
-	var half_view := get_viewport_rect().size / (2.0 * camera.zoom)
 	# Allow some space outside the rail so balls near the edges stay clear of the HUD.
 	var margin := Vector2(70, 110)
+	var extent := court.court_size + margin * 2.0
+	var min_zoom := maxf(view_size.x / extent.x, view_size.y / extent.y)
+	var zoom_factor := maxf(min_zoom, lerpf(1.0, 0.88, speed_ratio))
+	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 if snap else 1.0 - exp(-4.0 * delta))
+	var half_view := view_size / (2.0 * camera.zoom)
 	var near_limit := half_view - margin
 	var far_limit := court.court_size - near_limit
 	var center := court.court_size * 0.5
 	var target := court.ball_position.clamp(near_limit.min(center), far_limit.max(center))
-	camera.position = camera.position.lerp(target, 1.0 - exp(-8.0 * delta))
+	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-8.0 * delta))
 
 
 func _input(event: InputEvent) -> void:

@@ -4,10 +4,12 @@ extends Node
 const MIX_RATE := 22050
 var _drum: AudioStreamPlayer
 var _launch: AudioStreamPlayer
+var _pickup: AudioStreamPlayer
 
 func _ready() -> void:
 	_drum = _make_player(_make_sample(0.25, true), -7.0)
 	_launch = _make_player(_make_sample(0.13, false), -12.0)
+	_pickup = _make_player(_pickup_chime(), -12.0)
 
 func hit(combo: int) -> void:
 	_drum.pitch_scale = 1.0 + 0.045 * mini(maxi(combo - 1, 0), 7)
@@ -20,6 +22,24 @@ func launch() -> void:
 func full_charge() -> void:
 	_launch.pitch_scale = 1.55
 	_launch.play()
+
+func pickup(kind: StringName) -> void:
+	_pickup.pitch_scale = 0.85 if kind == &"grow" else 1.3
+	_pickup.play()
+
+
+func _pickup_chime() -> AudioStreamWAV:
+	var note_length := 0.085
+	var frames := roundi(2.0 * note_length * MIX_RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(frames * 2)
+	for index in frames:
+		var t := float(index) / MIX_RATE
+		var note_time := fmod(t, note_length)
+		var hz := 590.0 if t < note_length else 885.0
+		var wave := sin(TAU * hz * note_time) * sin(PI * note_time / note_length)
+		bytes.encode_s16(index * 2, roundi(23500.0 * wave))
+	return _wav(bytes)
 
 func _make_player(sample: AudioStreamWAV, volume: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
@@ -45,6 +65,9 @@ func _make_sample(length: float, percussion: bool) -> AudioStreamWAV:
 			phase += TAU * (260.0 + 900.0 * t / length) / MIX_RATE
 			amplitude = sin(phase) * sin(PI * t / length) * exp(-t * 25.0) * 0.75
 		bytes.encode_s16(index * 2, int(amplitude * 32000.0))
+	return _wav(bytes)
+
+func _wav(bytes: PackedByteArray) -> AudioStreamWAV:
 	var sample := AudioStreamWAV.new()
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	sample.mix_rate = MIX_RATE
