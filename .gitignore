@@ -1,0 +1,32 @@
+# Godot 导入缓存及由翻译 CSV 生成的二进制资源
+.godot/
+*.translation
+
+# 约定的构建/导出目录和移动端安装包
+/build/
+/exports/
+/新建游戏项目/build/
+/新建游戏项目/exports/
+*.apk
+*.aab
+*.ipa
+
+# 签名、导出凭据与本地环境变量
+export_credentials.cfg
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.mobileprovision
+.env
+.env.*
+!.env.example
+
+# 本机编辑器工作区和操作系统元数据
+.idea/
+.vscode/*.local.json
+*.code-workspace
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
