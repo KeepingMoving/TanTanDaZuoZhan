@@ -53,8 +53,11 @@ var _slot_buttons := {}
 var _pose_buttons := {}
 var _tiles := {}
 var _tile_height := 142.0
+var _catalog_poll := 0.0
+var _catalog_generation := 0
 
 func _ready() -> void:
+	set_process(OS.has_feature("editor"))
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_face.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
@@ -152,6 +155,12 @@ func _build_header() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header.add_child(spacer)
+	var attribution := _button("署名", "EffectCredits", 14)
+	attribution.tooltip_text = "特效素材与开源作者"
+	attribution.accessibility_name = "特效素材署名"
+	attribution.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_header.add_child(attribution)
+	attribution.pressed.connect(_show_effect_credits)
 	_setup_button(_wallet, "", "Wallet", 16)
 	_wallet.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_header.add_child(_wallet)
@@ -170,7 +179,17 @@ func _build_header() -> void:
 	_header.add_child(back)
 	back.pressed.connect(func() -> void: action_requested.emit("back", {}))
 
+func _show_effect_credits() -> void:
+	var dialog := get_node_or_null("EffectCreditsDialog") as AcceptDialog
+	if dialog == null:
+		dialog = preload("res://ui/effect_credits.gd").new()
+		dialog.name = "EffectCreditsDialog"
+		add_child(dialog)
+	dialog.popup_centered_clamped(Vector2i(480,340), 0.9)
+
 func open(profile: Dictionary, online: bool, page := "shop", trial: Dictionary = {}) -> void:
+	if OS.has_feature("editor"):
+		Catalog.refresh_published()
 	_profile = profile
 	_online = online
 	_notice = ""
@@ -182,7 +201,7 @@ func open(profile: Dictionary, online: bool, page := "shop", trial: Dictionary =
 	for slot: String in DEFAULTS:
 		var id := str(trial.get(slot, _official(slot)))
 		var item = Catalog.item(id)
-		_preview_outfit[slot] = id if item != null and item.slot == slot else DEFAULTS[slot]
+		_preview_outfit[slot] = id if item != null and item.slot == slot and (item.listed or _owns(id)) else DEFAULTS[slot]
 	if _page == "closet" and not _owns(_selected()):
 		_preview_outfit.skin = _official("skin")
 	if _page == "shop" and trial.is_empty():
@@ -281,12 +300,42 @@ func _select(id: String) -> void:
 	_notice = ""
 	_render()
 
+## A running source game may be open beside the editor that just saved a product.
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_catalog_poll += delta
+	if _catalog_poll < 1.0:
+		return
+	_catalog_poll = 0.0
+	Catalog.refresh_source()
+	if _catalog_generation != Catalog.change_number():
+		_confirming = false
+		for slot: String in DEFAULTS:
+			var selected := str(_preview_outfit[slot])
+			var product := Catalog.item(selected)
+			if not product or (not product.listed and not _owns(selected)):
+				_preview_outfit[slot] = _official(slot)
+		_refresh_items()
+		_render()
+
 func _refresh_items() -> void:
+	_catalog_generation = Catalog.change_number()
 	var ids := PackedStringArray()
-	for id in Catalog.ids(_slot):
-		if _page != "closet" or _owns(id):
-			ids.append(id)
-	if ids == PackedStringArray(_tiles.keys()):
+	if _page == "closet":
+		for id in Catalog.management_ids(_slot):
+			if _owns(id):
+				ids.append(id)
+	else:
+		ids = Catalog.ids(_slot)
+	if not ids.is_empty() and _selected() not in ids:
+		_preview_outfit[_slot] = ids[0]
+	var same_items := ids == PackedStringArray(_tiles.keys())
+	for id in ids:
+		if not same_items or _tiles[id].product != Catalog.item(id):
+			same_items = false
+			break
+	if same_items:
 		return
 	_tiles.clear()
 	for child in _items.get_children():
@@ -306,6 +355,13 @@ func _refresh_items() -> void:
 func _render() -> void:
 	var id := _selected()
 	var product = Catalog.item(id)
+	var empty := _tiles.is_empty()
+	_stage.visible = not empty
+	_pose_strip.visible = not empty
+	_poses.visible = not empty
+	_primary.visible = not empty
+	_secondary.visible = not empty
+	# Other slots may still be wearing a retired item owned by this player.
 	_stage.outfit(_preview_outfit.skin, _preview_outfit.trail, _preview_outfit.impact)
 	_stage_name.text = product.label
 	_wallet.text = str(_balance())
@@ -352,7 +408,9 @@ func _render() -> void:
 		_primary.text = "确认支付 %d 币" % product.price
 	else:
 		_primary.text = "解锁"
-	if not _notice.is_empty():
+	if empty:
+		_hint.text = "这里还没有商品。" if _page == "shop" else "这里还没有已拥有的商品。"
+	elif not _notice.is_empty():
 		_hint.text = _notice
 	elif missing_grant:
 		_hint.text = "这款是初始皮肤。自托管服务器更新后，会自动加入你的衣柜。"

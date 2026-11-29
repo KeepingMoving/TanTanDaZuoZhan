@@ -5,8 +5,17 @@ const Recipe := preload("res://vfx/effect_recipe.gd")
 const Particles := preload("res://vfx/effect_emitter.gd")
 const Mint := Color("#9df6d7")
 
-@onready var particles: Particles = $Particles
+var particles: Particles:
+	get:
+		if not is_instance_valid(particles):
+			particles = get_node_or_null("Particles") as Particles
+			if particles == null:
+				particles = Particles.new()
+				particles.name = "Particles"
+				add_child(particles)
+		return particles
 var recipe: Recipe
+var paused := false
 var zoom_override := 0.0
 var _elapsed := 0.0
 var _position := Vector2.ZERO
@@ -25,8 +34,13 @@ func _ready() -> void:
 	_backdrop.fill_to = Vector2(1.0, 0.08)
 	_backdrop.width = 192
 	_backdrop.height = 128
-	resized.connect(replay)
+	resized.connect(_on_resized)
 	replay()
+
+func _on_resized() -> void:
+	replay()
+	if paused and recipe:
+		sample_now()
 
 func replay() -> void:
 	_elapsed = 0.0

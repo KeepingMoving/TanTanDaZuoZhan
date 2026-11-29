@@ -43,9 +43,11 @@ func configure(data: Product, font: Font) -> void:
 			_sample_bounds.position = _icon.particle_position(0)
 			for i in range(1, _icon.particle_count()):
 				_sample_bounds = _sample_bounds.expand(_icon.particle_position(i))
-		var padding := data.vfx.particle_size * 1.8
+		# The frozen sample can already contain expanding rings.
+		var radius := data.vfx.particle_size * 1.15 * maxf(1.0, data.vfx.end_scale)
+		var padding := radius * 1.8
 		if data.vfx.glow > 0.0:
-			padding = maxf(padding, ToyEffectRecipe.glow_radius(data.vfx.particle_size * 1.15, data.vfx.glow))
+			padding = maxf(padding, ToyEffectRecipe.glow_radius(radius, data.vfx.glow))
 		_sample_bounds = _sample_bounds.grow(padding)
 	mouse_entered.connect(_animate_lift.bind(1.0))
 	mouse_exited.connect(_animate_lift.bind(0.0))

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "雾蓝疾行"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 0
+palette = PackedColorArray(0.8, 0.902, 1, 0.6, 0.502, 0.702, 1, 0.4, 0.302, 0.502, 0.8, 0)
+lifetime = 0.3
+particle_size = 6
+spacing = 6
+scatter = 8
+speed = 22
+gravity = 0
+spin = 0
+glow = 0.65
+color_over_life = true
+end_scale = 0.5

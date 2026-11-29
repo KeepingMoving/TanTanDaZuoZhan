@@ -35,6 +35,7 @@ func _ready() -> void:
 
 func outfit(skin: String, trail: String, impact: String = Catalog.DEFAULT_IMPACT) -> void:
 	if skin == _skin and trail == _trail and impact == _impact:
+		ball.set_outfit(skin, trail, impact)
 		return
 	_skin = skin
 	_trail = trail

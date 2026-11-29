@@ -1,3 +1,4 @@
+@tool
 extends RefCounted
 ## Length and digest catch interrupted writes before decoding any local record.
 

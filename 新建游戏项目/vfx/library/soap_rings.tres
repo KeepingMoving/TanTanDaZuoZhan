@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "浮光泡泡"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 6
+palette = PackedColorArray(0.494, 0.929, 0.984, 1, 0.671, 0.584, 1, 1, 1, 0.702, 0.851, 1)
+lifetime = 1
+particle_size = 6
+spacing = 14
+scatter = 9
+speed = 16
+gravity = -50
+bend = -0.9
+glow = 0.32
+end_scale = 1.9

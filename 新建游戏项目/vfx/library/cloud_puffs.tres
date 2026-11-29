@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "丝绒云烟"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 13
+palette = PackedColorArray(0.64, 0.87, 1, 1, 0.88, 0.80, 1, 0.96, 0.96, 0.98, 1, 0.65)
+color_over_life = true
+particle_size = 21.0
+lifetime = 0.84
+spacing = 9.5
+scatter = 5
+spin = 1.5
+gravity = -42
+speed = 32
+drag = 1.5
+end_scale = 1.55

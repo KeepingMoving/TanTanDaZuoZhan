@@ -62,7 +62,7 @@ func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEF
 	var hit := Catalog.item(impact)
 	if hit == null or hit.slot != "impact":
 		hit = Catalog.item(Catalog.DEFAULT_IMPACT)
-	if skin_id == body.id and trail_id == effect.id and impact_id == hit.id:
+	if skin_id == body.id and trail_id == effect.id and impact_id == hit.id and _effect == effect and _impact == hit:
 		return
 	skin_id = body.id
 	_body = body

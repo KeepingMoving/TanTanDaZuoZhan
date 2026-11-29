@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "电弧疾影"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 7
+palette = PackedColorArray(1, 0.929, 0.337, 1, 0.541, 0.98, 1, 1, 0.973, 1, 1, 1)
+lifetime = 0.36
+particle_size = 8.5
+spacing = 6
+scatter = 15
+speed = 67
+gravity = 0
+spin = 2
+pulse = 6.5
+glow = 1.15
+end_scale = 0.5

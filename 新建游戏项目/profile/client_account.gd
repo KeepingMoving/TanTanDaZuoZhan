@@ -163,6 +163,8 @@ func submit(verb: String, item: String) -> void:
 		return
 	var op := _crypto.generate_random_bytes(16).hex_encode()
 	var record := {"verb": "shop_" + verb, "item": item}
+	if verb == "buy" and Catalog.item(item) != null:
+		record.price = Catalog.item(item).price
 	if not _write_text(_file("op_" + op + ".json"), JSON.stringify(record)):
 		notice = "无法保存交易请求，请检查存储空间后再试。"
 		changed.emit()
@@ -191,7 +193,10 @@ func _retry_pending() -> void:
 	if online:
 		for op: String in pending:
 			var record: Dictionary = pending[op]
-			_wire.send_request(record.verb, {"op": op, "item": record.item})
+			var payload := {"op": op, "item": record.item}
+			if record.has("price"):
+				payload.price = int(record.price)
+			_wire.send_request(record.verb, payload)
 
 func _receive(verb: String, data: Dictionary) -> void:
 	match verb:
@@ -245,6 +250,7 @@ func _receive(verb: String, data: Dictionary) -> void:
 				notice = "已解锁，外观已收入衣柜。" if was_buy else "已装备，下场对局生效。"
 			else:
 				var reasons := {"insufficient": "当前余额不足，完赛后可再来解锁。", "not_owned": "请先解锁这件外观。",
+						"unlisted": "这款商品已下架。", "price_changed": "商品价格已更新，请核对后再解锁。",
 						"unknown_item": "服务器没有这件商品，请核对客户端版本。", "unbound": "账户连接已失效，请重新连接。"}
 				notice = str(reasons.get(data.get("code"), "操作未完成，请核对余额和拥有状态。"))
 			var product := Catalog.item(pending[op].item)

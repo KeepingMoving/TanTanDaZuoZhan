@@ -3,6 +3,8 @@ extends SceneTree
 const Workshop := preload("res://vfx/effect_workshop.tscn")
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const Prism := preload("res://vfx/presets/prism_impact.tres")
+const Catalog := preload("res://cosmetics/catalog.tres")
+const Publisher := preload("res://vfx/workshop_publisher.gd")
 var scene: Control
 var errors := PackedStringArray()
 
@@ -10,6 +12,11 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	var catalog := Catalog
+	var original_directory: String = catalog.published_directory
+	var fixture := "user://workshop-ui-" + Crypto.new().generate_random_bytes(8).hex_encode()
+	catalog.published_directory = fixture
+	Catalog.refresh_published()
 	root.size = Vector2i(1152, 648)
 	scene = Workshop.instantiate()
 	root.add_child(scene)
@@ -47,6 +54,22 @@ func _run() -> void:
 	templates.select(0)
 	templates.item_selected.emit(0)
 	_check(first == "基础尾迹" and scene.get("recipe").glyph == Recipe.Glyph.MIST, "choose an actual shop template")
+	await _click(_control("BrowseTemplates"))
+	var gallery := _control("TemplateGallery")
+	_check(gallery.is_visible_in_tree() and gallery.get_child_count() >= 11, "trail gallery shows shop and studio samples")
+	var last_sample := gallery.get_child(gallery.get_child_count() - 1) as Button
+	var sample_name := last_sample.accessibility_name
+	await _click(last_sample)
+	_check(not gallery.visible and templates.get_item_text(templates.selected) == sample_name, "preview card applies the chosen recipe")
+	await _click(_control("AdvancedParameters"))
+	var bend := _control("Bend") as HSlider
+	bend.value = 6
+	var gradient := _control("ColorMode") as OptionButton
+	gradient.select(1)
+	gradient.item_selected.emit(1)
+	_check(scene.get("recipe").bend == 6 and scene.get("recipe").color_over_life, "advanced motion and gradient edit the active recipe")
+	await _click(_control("AdvancedParameters"))
+	await _manage_product()
 	root.size = Vector2i(420, 720)
 	for i in 6: await process_frame
 	var page := _control("PageScroll") as ScrollContainer
@@ -57,6 +80,9 @@ func _run() -> void:
 	await _settle()
 	_check(root.get_visible_rect().encloses(_control("PublishButton").get_global_rect()), "publish reachable on small window")
 	scene.free()
+	catalog.published_directory = original_directory
+	Catalog.refresh_published()
+	_remove_fixture(fixture)
 	for failure in errors:
 		printerr(failure)
 	print("WORKSHOP_UI_ERRORS=", errors.size())
@@ -66,6 +92,10 @@ func _control(key: String) -> Control:
 	return scene.find_child(key, true, false) as Control
 
 func _click(control: Control, fraction := Vector2(0.5, 0.5)) -> void:
+	var scroll := _control("PageScroll") as ScrollContainer
+	await _settle()
+	scroll.ensure_control_visible(control)
+	await _settle()
 	var point := control.get_global_rect().position + control.size * fraction
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
@@ -83,3 +113,56 @@ func _settle() -> void:
 func _check(ok: bool, message: String) -> void:
 	if not ok:
 		errors.append(message)
+
+func _manage_product() -> void:
+	var name_field := _control("ProductName") as LineEdit
+	var price := _control("ProductPrice") as SpinBox
+	var save := _control("PublishButton") as Button
+	_set_name(name_field, "木星环")
+	price.value = 42
+	await _click(save)
+	var picker := _control("ProductPicker") as OptionButton
+	_check(picker.is_visible_in_tree() and save.text == "保存修改" and save.disabled, "publish opens the managed offer")
+	if picker.selected < 0:
+		return
+	var id := str(picker.get_item_metadata(picker.selected))
+	_set_name(name_field, "星环旅人")
+	price.get_line_edit().text = "67"
+	await _click(_control("Palette1"))
+	await _click(_control("CreateTab"))
+	await _click(_control("ManageTab"))
+	_check(name_field.text == "星环旅人" and price.value == 67, "switching views retains pending edits by stable ID")
+	await _click(save)
+	var offer := Catalog.item(id)
+	_check(offer and offer.label == "星环旅人" and offer.price == 67 and offer.vfx.palette[0] == Color("#88dcff"),
+			"save persists name, price and recipe on the original item")
+	await _click(_control("ListingButton"))
+	_check(not Catalog.ids("trail").has(id) and Catalog.item(id) and (_control("ListingButton") as Button).text == "重新上架",
+			"delist hides the item from sale, keeps it editable")
+	await _click(_control("ListingButton"))
+	_check(Catalog.ids("trail").has(id), "relist without duplicating")
+	offer = Catalog.item(id)
+	var changed_elsewhere := Publisher.update_product(id, offer.vfx, "星环新版", 81, offer.revision)
+	_set_name(name_field, "未保存草稿")
+	await _click(save)
+	_check(changed_elsewhere.ok and Catalog.item(id).label == "星环新版" and
+			_control("ReloadProduct").is_visible_in_tree() and name_field.text == "未保存草稿",
+			"a stale editor preserves its input and cannot overwrite a newer offer")
+	await _click(_control("ReloadProduct"))
+	_check(name_field.text == "星环新版" and price.value == 81 and save.disabled, "read the latest revision after a conflict")
+	picker.select(0)
+	picker.item_selected.emit(0)
+	_check(name_field.text == "基础尾迹" and not price.editable, "starter selection uses its existing name and gift price")
+
+func _set_name(field: LineEdit, value: String) -> void:
+	field.text = value
+	field.text_changed.emit(value)
+
+func _remove_fixture(folder: String) -> void:
+	if not DirAccess.dir_exists_absolute(folder):
+		return
+	for child in DirAccess.get_directories_at(folder):
+		_remove_fixture(folder.path_join(child))
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)

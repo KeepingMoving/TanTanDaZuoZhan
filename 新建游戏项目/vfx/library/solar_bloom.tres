@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "落日焰团"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 14
+palette = PackedColorArray(1, 1, 0.85, 1, 1, 0.59, 0.21, 1, 0.92, 0.27, 0.31, 1, 0.46, 0.2, 0.35, 0.7)
+color_over_life = true
+particle_size = 25.0
+lifetime = 0.75
+count = 7
+spread = 195
+speed = 185
+gravity = -35
+drag = 2.8
+spin = 1
+end_scale = 1.45

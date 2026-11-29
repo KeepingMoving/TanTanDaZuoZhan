@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "熔金火尾"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 11
+palette = PackedColorArray(1, 1, 0.8, 1, 1, 0.702, 0.2, 1, 0.902, 0.302, 0, 0.8, 0.302, 0.102, 0, 0)
+lifetime = 0.5
+particle_size = 5.5
+spacing = 5
+scatter = 8
+speed = 30
+gravity = -100
+spin = 1
+glow = 1.35
+color_over_life = true
+end_scale = 0.4

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "春樱回旋"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 8
+palette = PackedColorArray(1, 0.584, 0.722, 1, 1, 0.847, 0.827, 1, 1, 0.729, 0.796, 1)
+lifetime = 1.15
+particle_size = 7.5
+spacing = 10
+scatter = 12
+speed = 34
+gravity = 21
+spin = 3.5
+bend = 2.6
+end_scale = 0.7

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "霓电扇光"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 7
+palette = PackedColorArray(0.898, 0.996, 1, 1, 0.337, 0.898, 1, 1, 0.71, 0.647, 1, 1)
+lifetime = 0.41
+particle_size = 12
+count = 14
+speed = 230
+gravity = 0
+spread = 110
+pulse = 5.6
+spin = 1.9
+glow = 1.5
+end_scale = 0.38

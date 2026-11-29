@@ -40,7 +40,9 @@ func handle(peer: int, verb: String, data: Dictionary, in_seat: bool) -> void:
 	elif verb == "profile_get":
 		reply.emit(peer, "profile", store.profile(account))
 	else:
-		var response := store.transaction(account, verb, _short(data.get("item")), _short(data.get("op")))
+		var quote: Variant = data.get("price", -1)
+		var response := store.transaction(account, verb, _short(data.get("item")), _short(data.get("op")),
+				quote if quote is int else -1)
 		reply.emit(peer, "shop_reply", response)
 		if response.ok:
 			_publish(account, peer)

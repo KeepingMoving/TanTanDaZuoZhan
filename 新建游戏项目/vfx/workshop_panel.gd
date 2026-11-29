@@ -9,17 +9,24 @@ signal magnification_changed(value: float)
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const StudioTheme := preload("res://vfx/workshop_theme.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
-const Publisher := preload("res://vfx/workshop_publisher.gd")
+const Product := preload("res://cosmetics/catalog_item.gd")
+const GoodsForm := preload("res://vfx/workshop_goods.gd")
+const Gallery := preload("res://vfx/workshop_gallery.gd")
+const Library := preload("res://vfx/effect_library.gd")
 const TYPE_NAMES := ["拖尾", "碰撞"]
-const PALETTE_NAMES := ["奥术", "冰霜", "神圣", "火焰"]
-const GLYPH_NAMES := ["云雾", "星星", "彗星", "珠光", "棱晶", "彩纸"]
+const PALETTE_NAMES := ["奥术", "冰霜", "神圣", "火焰", "青瓷", "樱花", "极光", "薄暮"]
 const PALETTE_COLORS := [
 	["#b3a0ff", "#f7a3e3", "#8c75f4", "#fff3ff"],
 	["#88dcff", "#78f0ed", "#a3b9ff", "#ebffff"],
 	["#ffd179", "#fff4cb", "#ffbe84", "#ffffee"],
 	["#ff8062", "#ffb050", "#ffdf78", "#f16c85"],
+	["#73ceb5", "#96e9d2", "#437f85", "#eaf6df"],
+	["#ffb2cf", "#eb779e", "#ffe3de", "#f3d8ff"],
+	["#7be9bb", "#8ac8ff", "#9887e9", "#dbfff4"],
+	["#e1a1a8", "#f5ca98", "#927aa3", "#e8d3eb"],
 ]
-const CHIP_TINTS := [Color("#775caa"), Color("#35778b"), Color("#86652d"), Color("#ac593f")]
+const CHIP_TINTS := [Color("#775caa"), Color("#35778b"), Color("#86652d"), Color("#ac593f"),
+		Color("#347468"), Color("#a34872"), Color("#4b6b94"), Color("#855976")]
 
 var draft: Recipe
 var _source: Recipe
@@ -29,7 +36,15 @@ var _shop_card: PanelContainer
 var _page := VBoxContainer.new()
 var _columns := BoxContainer.new()
 var _header := BoxContainer.new()
-var _publish_fields := BoxContainer.new()
+var _goods := GoodsForm.new()
+var _gallery := Gallery.new()
+var _picker := OptionButton.new()
+var _create_tab: Button
+var _manage_tab: Button
+var _advanced: VBoxContainer
+var _advanced_button: Button
+var _browse_button: Button
+var _color_mode := OptionButton.new()
 var _inspect: VBoxContainer
 var _tabs: Array[Button] = []
 var _palette_buttons: Array[Button] = []
@@ -37,14 +52,14 @@ var _selector := OptionButton.new()
 var _shape := OptionButton.new()
 var _swatches := HBoxContainer.new()
 var _sliders := {}
-var _name_edit := LineEdit.new()
-var _price := SpinBox.new()
-var _feedback := Label.new()
-var _publish: Button
 var _pause: Button
 var _template_names := PackedStringArray()
 var _templates: Array[Recipe] = []
-var _published_name := ""
+var _manage := false
+var _key := ""
+var _current_id := ""
+var _remembered_ids := {}
+var _pending := {}
 var _built := false
 
 func build(preview: Control, initial: Recipe, active: bool) -> void:
@@ -67,14 +82,26 @@ func build(preview: Control, initial: Recipe, active: bool) -> void:
 	_page.add_child(_header)
 	var title := _label(_header, "特效工作台", 27, true)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
-	var modes := HBoxContainer.new()
-	modes.add_theme_constant_override("separation", 5)
-	_header.add_child(modes)
+	var sections := _row(_header)
+	_create_tab = _button(sections, "创作特效", "CreateTab")
+	_manage_tab = _button(sections, "管理商品", "ManageTab")
+	_create_tab.pressed.connect(_set_mode.bind(false))
+	_manage_tab.pressed.connect(_set_mode.bind(true))
+	var modes := _row(_page)
 	for i in 2:
 		var tab := _button(modes, TYPE_NAMES[i], "TrailTab" if i == Recipe.Trigger.TRAIL else "BurstTab")
 		tab.custom_minimum_size = Vector2(75, 32)
 		tab.pressed.connect(_choose_type.bind(i))
 		_tabs.append(tab)
+	_picker.name = "ProductPicker"
+	_picker.accessibility_name = "选择要管理的商品"
+	_picker.fit_to_longest_item = false
+	_picker.size_flags_horizontal = SIZE_EXPAND_FILL
+	_picker.add_theme_constant_override("modulate_arrow", 1)
+	_picker.item_selected.connect(func(index: int) -> void:
+		_open(true, draft.trigger, str(_picker.get_item_metadata(index)))
+	)
+	modes.add_child(_picker)
 	_columns.add_theme_constant_override("separation", 13)
 	_columns.size_flags_vertical = SIZE_EXPAND_FILL
 	_page.add_child(_columns)
@@ -99,6 +126,7 @@ func build(preview: Control, initial: Recipe, active: bool) -> void:
 	_pause.pressed.connect(func() -> void: playback_toggled.emit())
 	_button(bar, "重播", "Replay").pressed.connect(func() -> void: replay_requested.emit())
 	_preview_slot = PanelContainer.new()
+	_preview_slot.name = "PreviewSlot"
 	_preview_slot.add_theme_stylebox_override("panel", StudioTheme.box(Color("#132337"), Color.TRANSPARENT, 8))
 	_preview_slot.size_flags_vertical = SIZE_EXPAND_FILL
 	_preview_slot.clip_contents = true
@@ -106,14 +134,23 @@ func build(preview: Control, initial: Recipe, active: bool) -> void:
 	preview.reparent(_preview_slot, false)
 	preview.size_flags_vertical = SIZE_EXPAND_FILL
 	set_playing(active)
-	_build_publish(_left)
+	var shop := _card(_left)
+	_shop_card = shop.get_parent() as PanelContainer
+	shop.add_child(_goods)
+	_goods.saved.connect(_on_saved)
+	_goods.availability_changed.connect(func() -> void: _fill_picker(draft.trigger, _current_id))
+	_goods.reload_requested.connect(func() -> void:
+		_pending.erase(_key)
+		_goods.dirty = false
+		_open(true, draft.trigger, _current_id)
+	)
 	_inspect = _card(_columns)
 	_inspect.get_parent().size_flags_horizontal = SIZE_EXPAND_FILL
 	_build_inspector()
 	_built = true
 	resized.connect(_layout)
 	_layout()
-	adopt(initial)
+	_open(false, initial.trigger if initial else Recipe.Trigger.BURST, "", initial)
 
 func _card(parent: Control) -> VBoxContainer:
 	var card := PanelContainer.new()
@@ -155,49 +192,10 @@ func _button(parent: Control, title: String, key: String) -> Button:
 	parent.add_child(button)
 	return button
 
-func _build_publish(parent: Control) -> void:
-	var shop := _card(parent)
-	_shop_card = shop.get_parent() as PanelContainer
-	_label(shop, "商品上架", 18, true)
-	_publish_fields.add_theme_constant_override("separation", 8)
-	shop.add_child(_publish_fields)
-	var product := VBoxContainer.new()
-	product.size_flags_horizontal = SIZE_EXPAND_FILL
-	_publish_fields.add_child(product)
-	_label(product, "商品名称", 13)
-	_name_edit.name = "ProductName"
-	_name_edit.placeholder_text = "例如：薄荷星爆"
-	_name_edit.accessibility_name = "商品名称"
-	_name_edit.max_length = 16
-	product.add_child(_name_edit)
-	var pricing := VBoxContainer.new()
-	_publish_fields.add_child(pricing)
-	_label(pricing, "售价（游戏币）", 13)
-	_price.name = "ProductPrice"
-	_price.min_value = 0
-	_price.max_value = 1000000
-	_price.value = 100
-	_price.custom_minimum_size.x = 115
-	_price.accessibility_name = "售价（游戏币）"
-	pricing.add_child(_price)
-	_price.value_changed.connect(func(_value: float) -> void: _edited_after_publish())
-	_publish = _button(shop, "保存并上架", "PublishButton")
-	_publish.custom_minimum_size.y = 39
-	StudioTheme.button_state(_publish, true, StudioTheme.ACCENT)
-	_publish.add_theme_stylebox_override("disabled", StudioTheme.box(Color("#d5e8df"), StudioTheme.LINE, 8, 9, 5))
-	_publish.add_theme_color_override("font_disabled_color", Color("#326a56"))
-	_publish.pressed.connect(_publish_draft)
-	_feedback.name = "PublishStatus"
-	_feedback.add_theme_font_size_override("font_size", 13)
-	_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_feedback.visible = false
-	shop.add_child(_feedback)
-	_name_edit.text_changed.connect(_name_changed)
-
 func _build_inspector() -> void:
 	var bar := _row(_inspect)
 	_label(bar, "效果参数", 18, true).size_flags_horizontal = SIZE_EXPAND_FILL
-	_button(bar, "恢复默认", "ResetRecipe").pressed.connect(func() -> void: _replace_draft(_source))
+	_button(bar, "恢复模板", "ResetRecipe").pressed.connect(func() -> void: _replace_draft(_source))
 	var template_row := _row(_inspect)
 	_label(template_row, "模板")
 	_selector.name = "Template"
@@ -206,13 +204,24 @@ func _build_inspector() -> void:
 	_selector.add_theme_constant_override("modulate_arrow", 1)
 	_selector.accessibility_name = "特效模板"
 	template_row.add_child(_selector)
-	_selector.item_selected.connect(func(index: int) -> void: _replace_draft(_templates[index]))
+	_selector.item_selected.connect(_pick_template)
+	_browse_button = _button(template_row, "浏览模板", "BrowseTemplates")
+	_browse_button.pressed.connect(func() -> void:
+		if _gallery.visible:
+			_gallery.clear_entries()
+		else:
+			_gallery.show_entries(_templates, _template_names, _selector.selected)
+	)
+	_gallery.name = "TemplateGallery"
+	_gallery.hide()
+	_inspect.add_child(_gallery)
+	_gallery.chosen.connect(_pick_template)
 	var style_bar := _row(_inspect)
 	_label(style_bar, "形状")
 	_shape.name = "Glyph"
 	_shape.accessibility_name = "粒子形状"
 	_shape.add_theme_constant_override("modulate_arrow", 1)
-	for glyph: String in GLYPH_NAMES:
+	for glyph: String in Recipe.GLYPH_NAMES:
 		_shape.add_item(glyph)
 	_shape.item_selected.connect(func(index: int) -> void:
 		draft.glyph = index as Recipe.Glyph
@@ -227,8 +236,14 @@ func _build_inspector() -> void:
 	style_bar.add_child(_swatches)
 	var palettes := _row(_inspect)
 	_label(palettes, "配色")
+	var chips := GridContainer.new()
+	chips.columns = 4
+	chips.size_flags_horizontal = SIZE_EXPAND_FILL
+	chips.add_theme_constant_override("h_separation", 5)
+	chips.add_theme_constant_override("v_separation", 5)
+	palettes.add_child(chips)
 	for i in PALETTE_NAMES.size():
-		var button := _button(palettes, PALETTE_NAMES[i], "Palette%d" % i)
+		var button := _button(chips, PALETTE_NAMES[i], "Palette%d" % i)
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 14)
 		button.pressed.connect(_apply_palette.bind(i))
@@ -247,11 +262,37 @@ func _build_inspector() -> void:
 	_add_slider("speed", "Speed", "飞散速度", 0, 500, 1)
 	_add_slider("spread", "Spread", "扩散角度", 0, 360, 1)
 	_add_slider("scatter", "Scatter", "两侧散布", 0, 70, 0.5)
+	_advanced_button = _button(_inspect, "运动与渐变  ▸", "AdvancedParameters")
+	_advanced = VBoxContainer.new()
+	_advanced.add_theme_constant_override("separation", 8)
+	_advanced.hide()
+	_inspect.add_child(_advanced)
+	_advanced_button.pressed.connect(func() -> void:
+		_advanced.visible = not _advanced.visible
+		_advanced_button.text = "收起运动与渐变  ▾" if _advanced.visible else "运动与渐变  ▸"
+	)
+	var gradient_bar := _row(_advanced)
+	_label(gradient_bar, "粒子色彩", 14).size_flags_horizontal = SIZE_EXPAND_FILL
+	_color_mode.name = "ColorMode"
+	_color_mode.add_item("随机取色")
+	_color_mode.add_item("随寿命渐变")
+	_color_mode.item_selected.connect(func(index: int) -> void:
+		draft.color_over_life = index == 1
+		_edit_sample()
+	)
+	gradient_bar.add_child(_color_mode)
+	_add_slider("end_scale", "EndScale", "末端大小", 0.1, 2.5, 0.05, _advanced)
+	_add_slider("pulse", "Pulse", "闪烁频率", 0, 8, 0.1, _advanced)
+	_add_slider("bend", "Bend", "轨迹弯曲", -12, 12, 0.1, _advanced)
+	_add_slider("drag", "Drag", "运动阻力", 0, 8, 0.1, _advanced)
+	_add_slider("gravity", "Gravity", "垂直重力", -500, 500, 1, _advanced)
+	_add_slider("seat_tint_mix", "SeatTint", "玩家色混合", 0, 1, 0.01, _advanced)
+	_add_slider("emission_radius", "EmissionRadius", "发射半径", 0, 40, 1, _advanced)
 
-func _add_slider(key: String, node_name: String, caption: String, low: float, high: float, step_size: float) -> void:
+func _add_slider(key: String, node_name: String, caption: String, low: float, high: float, step_size: float, parent: Control = null) -> void:
 	var field := VBoxContainer.new()
 	field.add_theme_constant_override("separation", 0)
-	_inspect.add_child(field)
+	(parent if parent else _inspect).add_child(field)
 	var top := _row(field)
 	_label(top, caption, 14).size_flags_horizontal = SIZE_EXPAND_FILL
 	var value := _label(top, "", 13, true)
@@ -277,7 +318,12 @@ func _format(key: String, number: float) -> String:
 	match key:
 		"count": return "%d" % int(number)
 		"spread": return "%d°" % int(number)
-		"spin": return "%.2f rad/s" % number
+		"spin", "bend": return "%.2f rad/s" % number
+		"end_scale": return "%.2f×" % number
+		"pulse": return "%.1f Hz" % number
+		"drag": return "%.1f /s" % number
+		"gravity": return "%d px/s²" % int(number)
+		"seat_tint_mix": return "%d%%" % roundi(number * 100.0)
 		"speed": return "%d px/s" % int(number)
 		"lifetime": return "%.2f s" % number
 		"glow": return "%.2f" % number
@@ -286,12 +332,66 @@ func _format(key: String, number: float) -> String:
 func _choose_type(trigger: int) -> void:
 	if draft and draft.trigger == trigger:
 		return
-	var default_id := "comet" if trigger == Recipe.Trigger.TRAIL else "prism"
-	adopt(Catalog.item(default_id).vfx)
+	_open(_manage, trigger)
+
+func _set_mode(manage: bool) -> void:
+	if manage != _manage:
+		_open(manage, draft.trigger)
+
+func _on_saved(id: String) -> void:
+	_pending.erase(_key)
+	_open(true, draft.trigger, id)
+
+func _fill_picker(trigger: int, preferred: String) -> String:
+	var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
+	_picker.clear()
+	var ids := Catalog.management_ids(slot)
+	for id in ids:
+		var offer := Catalog.item(id)
+		var availability := "已下架" if not offer.listed else ("默认赠送" if offer.starter else "%d 币" % offer.price)
+		_picker.add_item("%s  ·  %s" % [offer.label, availability])
+		_picker.set_item_metadata(_picker.item_count - 1, id)
+	var selected := maxi(0, ids.find(preferred))
+	if ids.is_empty():
+		return ""
+	_picker.select(selected)
+	return ids[selected]
+
+func _open(manage: bool, trigger: int, id := "", initial: Recipe = null) -> void:
+	if _goods.dirty and not _key.is_empty():
+		_pending[_key] = _goods.snapshot(_source)
+	_manage = manage
+	_picker.visible = manage
+	_current_id = ""
+	var offer: Product
+	if manage:
+		Catalog.refresh_published()
+		var preferred := id if not id.is_empty() else str(_remembered_ids.get(trigger, ""))
+		_current_id = _fill_picker(trigger, preferred)
+		_remembered_ids[trigger] = _current_id
+		offer = Catalog.item(_current_id)
+	_key = _current_id if offer else "new:%d" % trigger
+	var pending: Dictionary = _pending.get(_key, {})
+	if initial and not pending.is_empty():
+		pending = pending.duplicate()
+		pending.erase("source")
+		pending.erase("draft")
+	var source: Recipe = pending.get("source", offer.vfx if offer else initial)
+	if not source:
+		var default_id := "comet" if trigger == Recipe.Trigger.TRAIL else "prism"
+		source = Catalog.item(default_id).vfx
+	_load_templates(source, pending.get("draft"))
+	_goods.show_product(offer, pending)
+	StudioTheme.button_state(_create_tab, not manage)
+	StudioTheme.button_state(_manage_tab, manage)
 
 func adopt(source: Recipe) -> void:
-	if source == null:
+	if not source:
 		return
+	_open(false, source.trigger, "", source)
+
+func _load_templates(source: Recipe, pending: Recipe = null) -> void:
+	_gallery.clear_entries()
 	_templates.clear()
 	_template_names.clear()
 	_selector.clear()
@@ -304,21 +404,32 @@ func adopt(source: Recipe) -> void:
 	if source.trigger == Recipe.Trigger.BURST:
 		_templates.append(preload("res://vfx/presets/finale.tres"))
 		_template_names.append("礼花")
+	for sample in Library.templates(source.trigger):
+		_templates.append(sample)
+		_template_names.append(sample.resource_name)
 	var index := _templates.find(source)
 	if index < 0:
 		index = _templates.size()
 		_templates.append(source)
-		_template_names.append("当前配方")
+		var current := Catalog.item(_current_id)
+		_template_names.append(current.label if current else "当前配方")
 	for entry in _template_names:
 		_selector.add_item(entry)
+	_browse_button.text = "浏览 %d 款" % _templates.size()
 	_selector.select(index)
-	_replace_draft(source)
+	_replace_draft(source, pending, false)
 
-func _replace_draft(source: Recipe) -> void:
+func _pick_template(index: int) -> void:
+	_selector.select(index)
+	_gallery.clear_entries()
+	_replace_draft(_templates[index])
+
+func _replace_draft(source: Recipe, pending: Recipe = null, changed := true) -> void:
 	if not source:
 		return
 	_source = source
-	draft = source.duplicate(true)
+	draft = pending if pending else source.duplicate(true)
+	_goods.draft = draft
 	for i in _tabs.size():
 		StudioTheme.button_state(_tabs[i], draft.trigger == i)
 	for key: String in _sliders:
@@ -326,15 +437,18 @@ func _replace_draft(source: Recipe) -> void:
 		var number := float(draft.get(key))
 		field.slider.set_value_no_signal(number)
 		field.value.text = _format(key, number)
-		if key in ["count", "spread"]:
+		if key in ["count", "spread", "emission_radius"]:
 			field.group.visible = draft.trigger == Recipe.Trigger.BURST
 		elif key in ["spacing", "scatter"]:
 			field.group.visible = draft.trigger == Recipe.Trigger.TRAIL
 	_shape.select(draft.glyph)
+	_color_mode.select(1 if draft.color_over_life else 0)
 	_sync_swatches()
 	_sync_palette()
 	recipe_selected.emit(draft)
-	_edited_after_publish()
+	if changed:
+		_goods.mark_dirty()
+	sample_requested.emit()
 
 func _colors(index: int) -> PackedColorArray:
 	var result := PackedColorArray()
@@ -370,14 +484,8 @@ func _edit_color(value: Color, index: int) -> void:
 	_edit_sample()
 
 func _edit_sample() -> void:
-	_edited_after_publish()
+	_goods.mark_dirty()
 	sample_requested.emit()
-
-func _edited_after_publish() -> void:
-	if not _published_name.is_empty() and _name_edit.text.strip_edges() == _published_name:
-		_feedback.add_theme_color_override("font_color", StudioTheme.SECONDARY)
-		_feedback.text = "上一版已上架。换个商品名称可发布为新款。"
-		_feedback.show()
 
 func _sync_palette() -> void:
 	for i in _palette_buttons.size():
@@ -396,36 +504,6 @@ func set_playing(active: bool) -> void:
 	_pause.text = "暂停" if active else "播放"
 	_pause.accessibility_name = "暂停预览" if active else "继续预览"
 
-func _name_changed(text: String) -> void:
-	var previously_published := not _published_name.is_empty() and text.strip_edges() == _published_name
-	_publish.disabled = previously_published
-	_publish.text = "已上架" if previously_published else "保存并上架"
-	_feedback.hide()
-
-func _publish_draft() -> void:
-	if not draft:
-		return
-	var label := _name_edit.text.strip_edges()
-	if label == _published_name and not _published_name.is_empty():
-		return
-	_price.apply()
-	var result: Dictionary = Publisher.publish(draft, label, int(_price.value))
-	var success: bool = result.get("ok", false)
-	if success:
-		_published_name = label
-		_publish.disabled = true
-		_publish.text = "已上架"
-		var offer := Catalog.item(result.id)
-		if offer and offer.vfx and not _templates.has(offer.vfx):
-			_templates.append(offer.vfx)
-			_template_names.append(offer.label)
-			_selector.add_item(offer.label)
-	_feedback.add_theme_color_override("font_color", StudioTheme.ACCENT if success else Color("#a33e37"))
-	_feedback.text = result.message
-	_feedback.show()
-	if label.is_empty():
-		_name_edit.grab_focus()
-
 func _layout() -> void:
 	if not _built:
 		return
@@ -435,5 +513,4 @@ func _layout() -> void:
 	elif not _columns.vertical and _shop_card.get_parent() == _columns:
 		_shop_card.reparent(_left, false)
 	_header.vertical = size.x < 420
-	_publish_fields.vertical = size.x < 410
 	_preview_slot.custom_minimum_size.y = 208 if _columns.vertical else clampf(size.y * 0.30, 180, 290)

@@ -12,38 +12,81 @@ const DEFAULT_OUTFIT := {"skin": DEFAULT_SKIN, "trail": DEFAULT_TRAIL, "impact":
 @export_range(0, 1000000) var finish_reward := 20
 var _published: Dictionary[String, Product] = {}
 var _published_loaded := false
+var _generation := 0
+var _source_stamp := ""
+var _last_source_scan := 0
 
-## Each workshop offer is an immutable two-resource directory, committed by a single rename.
-func refresh_published() -> void:
-	_published_loaded = true
-	_published.clear()
-	if published_directory.is_empty() or not DirAccess.dir_exists_absolute(published_directory):
+func change_number() -> int:
+	return _generation
+
+func author_cache() -> String:
+	var scratch := "res://.godot" if published_directory.begins_with("res://") else published_directory.get_base_dir()
+	return scratch.path_join("vfx-writer-" + published_directory.sha256_text().left(12))
+
+## Source clients poll one small marker. Occasional full scans also pick up a Git update.
+func refresh_source() -> void:
+	if not OS.has_feature("editor") or published_directory.is_empty():
 		return
-	for id: String in DirAccess.get_directories_at(published_directory):
-		var path := published_directory.path_join(id).path_join("product.tres")
-		if not ResourceLoader.exists(path):
-			continue
-		var offer := ResourceLoader.load(path) as Product
-		if offer != null and offer.id == id and offer.vfx != null and offer.slot in ["trail", "impact"]:
-			_published[id] = offer
+	var path := author_cache().path_join("last-change")
+	var stamp := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	var now := Time.get_ticks_msec()
+	if not _published_loaded or stamp != _source_stamp or now - _last_source_scan >= 10000:
+		_source_stamp = stamp
+		_last_source_scan = now
+		refresh_published()
+
+## The root pair is the original workshop format. Each later save commits a whole version.
+func refresh_published() -> bool:
+	_published_loaded = true
+	var latest: Dictionary[String, Product] = {}
+	if not published_directory.is_empty() and DirAccess.dir_exists_absolute(published_directory):
+		for id: String in DirAccess.get_directories_at(published_directory):
+			var folder := published_directory.path_join(id)
+			var path := latest_folder(folder).path_join("product.tres")
+			if not ResourceLoader.exists(path):
+				continue
+			var offer := ResourceLoader.load(path) as Product
+			if offer != null and offer.id == id and offer.vfx != null and offer.slot in ["trail", "impact"]:
+				latest[id] = offer
+	var changed_catalog := latest != _published
+	_published = latest
+	if changed_catalog:
+		_generation += 1
+	return changed_catalog
+
+static func latest_folder(folder: String) -> String:
+	var newest := 0
+	for entry in DirAccess.get_directories_at(folder):
+		if entry.begins_with("v") and entry.substr(1).is_valid_int():
+			newest = maxi(newest, entry.substr(1).to_int())
+	return folder.path_join("v%08d" % newest) if newest > 0 else folder
 
 func item(id: String) -> Product:
+	if not _published_loaded:
+		refresh_published()
+	if _published.has(id):
+		return _published[id]
 	for product in products:
 		if product.id == id:
 			return product
-	if not _published_loaded:
-		refresh_published()
-	return _published.get(id)
+	return null
 
 func ids(slot: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	for id in management_ids(slot):
+		if item(id).listed:
+			result.append(id)
+	return result
+
+func management_ids(slot: String) -> PackedStringArray:
+	if not _published_loaded:
+		refresh_published()
 	var result := PackedStringArray()
 	for product in products:
 		if product.slot == slot:
 			result.append(product.id)
-	if not _published_loaded:
-		refresh_published()
 	for product: Product in _published.values():
-		if product.slot == slot:
+		if product.slot == slot and product.id not in result:
 			result.append(product.id)
 	return result
 

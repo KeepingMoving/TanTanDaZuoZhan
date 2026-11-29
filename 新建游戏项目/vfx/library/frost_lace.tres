@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "薄霜蕾丝"
+script = ExtResource("recipe")
+trigger = 0
+glyph = 9
+palette = PackedColorArray(0.616, 0.98, 1, 1, 0.918, 0.976, 1, 1, 0.686, 0.839, 1, 1)
+lifetime = 0.77
+particle_size = 7.5
+spacing = 8
+scatter = 8
+speed = 12
+gravity = 8
+spin = 2.9
+glow = 0.4
+end_scale = 1.3

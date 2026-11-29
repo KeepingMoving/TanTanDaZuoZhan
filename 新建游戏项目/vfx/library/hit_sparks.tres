@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "落金火星"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 12
+palette = PackedColorArray(1, 1, 1, 1, 1, 1, 0.502, 1, 1, 1, 0.502, 1, 0.957, 0.702, 0.243, 1, 1, 0.302, 0, 0)
+lifetime = 0.5
+particle_size = 6
+count = 30
+emission_radius = 5
+speed = 180
+gravity = 500
+spread = 360
+drag = 0.65
+spin = 2
+glow = 0.65
+color_over_life = true
+end_scale = 0.2

@@ -16,7 +16,8 @@ func _export_file(path: String, _type: String, _features: PackedStringArray) -> 
 	if not DirAccess.dir_exists_absolute(root_dir):
 		return
 	for id in DirAccess.get_directories_at(root_dir):
-		var folder := root_dir.path_join(id)
+		var folder := Catalog.latest_folder(root_dir.path_join(id))
 		for file: String in ["recipe.tres", "product.tres"]:
 			var resource_path := folder.path_join(file)
-			add_file(resource_path, FileAccess.get_file_as_bytes(resource_path), false)
+			if FileAccess.file_exists(resource_path):
+				add_file(resource_path, FileAccess.get_file_as_bytes(resource_path), false)

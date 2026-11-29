@@ -92,7 +92,7 @@ func profile(account: String) -> Dictionary:
 	return {"account": account, "coins": record.coins, "revision": record.revision,
 			"owned": record.owned.duplicate(), "equipped": record.equipped.duplicate()}
 
-func transaction(account: String, action: String, item_id: String, op: String) -> Dictionary:
+func transaction(account: String, action: String, item_id: String, op: String, quoted_price := -1) -> Dictionary:
 	var record := _account(account)
 	var code := "storage"
 	if not record.is_empty():
@@ -102,11 +102,12 @@ func transaction(account: String, action: String, item_id: String, op: String) -
 			var receipt: Dictionary = record.operations[op]
 			code = receipt.code if receipt.action == action and receipt.item == item_id else "conflict"
 		else:
-			code = _transact(record, action, item_id, op)
+			Catalog.refresh_source()
+			code = _transact(record, action, item_id, op, quoted_price)
 	return {"op": op, "item": item_id, "ok": code in ["purchased","equipped","owned"],
 			"code": code, "profile": profile(account)}
 
-func _transact(record: Dictionary, action: String, item_id: String, op: String) -> String:
+func _transact(record: Dictionary, action: String, item_id: String, op: String, quoted_price: int) -> String:
 	var item: Resource = Catalog.item(item_id)
 	if item == null:
 		return "unknown_item"
@@ -119,6 +120,10 @@ func _transact(record: Dictionary, action: String, item_id: String, op: String) 
 			code = "equipped"
 	elif item_id in next.owned:
 		code = "owned"
+	elif not item.listed:
+		code = "unlisted"
+	elif quoted_price >= 0 and quoted_price != item.price:
+		code = "price_changed"
 	elif next.coins < item.price:
 		code = "insufficient"
 	else:

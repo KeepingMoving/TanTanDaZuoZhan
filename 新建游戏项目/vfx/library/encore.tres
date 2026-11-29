@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "返场和弦"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 10
+palette = PackedColorArray(1, 0.851, 0.416, 1, 0.91, 0.639, 1, 1, 0.722, 0.98, 0.961, 1)
+lifetime = 0.95
+particle_size = 10
+count = 12
+speed = 130
+gravity = -45
+spread = 210
+bend = -2.3
+drag = 2.3
+spin = 2
+glow = 0.25
+end_scale = 0.65

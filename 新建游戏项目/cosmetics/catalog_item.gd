@@ -6,6 +6,8 @@ const EffectRecipe := preload("res://vfx/effect_recipe.gd")
 @export_enum("skin", "trail", "impact") var slot: String = "skin"
 @export var label := ""
 @export var starter := false
+@export var listed := true
+@export_storage var revision := 0
 @export_range(0, 1000000) var price := 0
 @export var portrait: Texture2D
 @export var preview_color := Color("#c5e6d7")

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "鼓浪破空"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 6
+palette = PackedColorArray(0.384, 0.949, 0.898, 1, 0.98, 1, 0.678, 1, 0.71, 1, 0.957, 1)
+lifetime = 0.55
+particle_size = 12
+count = 7
+speed = 133
+gravity = 0
+spread = 170
+drag = 3.1
+spin = 0
+glow = 0.4
+end_scale = 2.3

@@ -3,6 +3,10 @@ extends Node2D
 ## Bounded, pooled 2D particles. The caller supplies the clock and local coordinates.
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const GLOW_FALLOFF := preload("res://vfx/glow_falloff.tres")
+const SPARK_TEXTURE := preload("res://vfx/library/godot_vfx/spark_particle2.png")
+const PUFF_FRAMES := preload("res://vfx/library/vfx_2d_free/puffs.png")
+const FRAME_SIZE := 64
+const FRAME_COUNT := 8
 static var _diamond := PackedVector2Array([Vector2(0,-1), Vector2(0.67,0), Vector2(0,1), Vector2(-0.67,0)])
 static var _facet := PackedVector2Array([Vector2(0,-1), Vector2(0,0.5), Vector2(-0.67,0)])
 static var _glint := PackedVector2Array([Vector2(0,-1), Vector2(0.24,-0.23), Vector2(0.82,0),
@@ -10,6 +14,23 @@ static var _glint := PackedVector2Array([Vector2(0,-1), Vector2(0.24,-0.23), Vec
 static var _star := PackedVector2Array([Vector2(0,-1),Vector2(0.27,-0.37),Vector2(0.95,-0.31),
 	Vector2(0.43,0.14),Vector2(0.59,0.81),Vector2(0,0.46),Vector2(-0.59,0.81),
 	Vector2(-0.43,0.14),Vector2(-0.95,-0.31),Vector2(-0.27,-0.37)])
+static var _bolt := PackedVector2Array([Vector2(0.2,-1), Vector2(-0.7,0.12), Vector2(-0.08,0.12),
+	Vector2(-0.28,1), Vector2(0.8,-0.27), Vector2(0.16,-0.27)])
+static var _petal := PackedVector2Array([Vector2(0,1), Vector2(-0.45,0.35), Vector2(-0.66,-0.35),
+	Vector2(-0.49,-0.83), Vector2(-0.14,-1), Vector2(0.02,-0.73), Vector2(0.32,-0.95),
+	Vector2(0.64,-0.66), Vector2(0.6,-0.12), Vector2(0.35,0.54)])
+static var _flame := PackedVector2Array([Vector2(-0.5,0.69), Vector2(-0.74,0.22), Vector2(-0.53,-0.37),
+	Vector2(-0.26,-0.09), Vector2(0.17,-1.13), Vector2(0.44,-0.61), Vector2(0.4,-0.24),
+	Vector2(0.67,0.05), Vector2(0.58,0.63), Vector2(0.17,0.91), Vector2(-0.22,0.9)])
+static var _snow := _make_snow_lines()
+
+static func _make_snow_lines() -> PackedVector2Array:
+	var lines := PackedVector2Array()
+	for i in 6:
+		var arm := Vector2.UP.rotated(i * TAU / 6.0)
+		lines.append_array(PackedVector2Array([Vector2.ZERO, arm, arm * 0.53, arm * 0.73 + arm.orthogonal() * 0.22,
+			arm * 0.53, arm * 0.73 - arm.orthogonal() * 0.22]))
+	return lines
 
 class Grain:
 	var at: Vector2
@@ -24,6 +45,13 @@ class Grain:
 	var color: Color
 	var glyph: int
 	var glint: bool
+	var drag: float
+	var bend: float
+	var end_scale: float
+	var pulse: float
+	var gradient: PackedColorArray
+	var tint: Color
+	var tint_mix: float
 
 @export_range(8, 192) var capacity := 48
 var _pool: Array[Grain] = []
@@ -50,7 +78,7 @@ func burst(recipe: Recipe, origin: Vector2, direction := Vector2.UP, tint := Col
 	for i in mini(total, capacity - _active):
 		var fraction := (i + _rng.randf_range(0.14, 0.86)) / total
 		var ray := Vector2.from_angle(direction.angle() + (fraction - 0.5) * arc)
-		_emit(recipe, origin, ray, tint, i)
+		_emit(recipe, origin + ray * recipe.emission_radius, ray, tint, i)
 	queue_redraw()
 
 func travel(recipe: Recipe, from: Vector2, to: Vector2, tint := Color.WHITE) -> void:
@@ -81,7 +109,7 @@ func _emit(recipe: Recipe, point: Vector2, ray: Vector2, tint: Color, index: int
 	g.age = 0
 	g.at = point
 	g.glyph = recipe.glyph
-	g.glint = index % 4 == 0 and recipe.trigger == Recipe.Trigger.BURST
+	g.glint = index % 4 == 0 and recipe.trigger == Recipe.Trigger.BURST and g.glyph <= Recipe.Glyph.CONFETTI
 	g.life = maxf(0.05, recipe.lifetime * _rng.randf_range(0.78, 1.0))
 	g.angle = ray.angle() if g.glyph == Recipe.Glyph.COMET else _rng.randf_range(-0.6, 0.6)
 	g.twist = _rng.randf_range(-recipe.spin, recipe.spin)
@@ -89,6 +117,13 @@ func _emit(recipe: Recipe, point: Vector2, ray: Vector2, tint: Color, index: int
 	g.velocity = ray * recipe.speed * _rng.randf_range(0.48, 1.12)
 	g.radius = maxf(1.0, recipe.particle_size * _rng.randf_range(0.65, 1.15))
 	g.glow = clampf(recipe.glow, 0.0, 2.0)
+	g.drag = recipe.drag
+	g.bend = recipe.bend
+	g.end_scale = recipe.end_scale
+	g.pulse = recipe.pulse
+	g.gradient = recipe.palette if recipe.color_over_life else PackedColorArray()
+	g.tint = tint
+	g.tint_mix = recipe.seat_tint_mix
 	var color := Color.WHITE if recipe.palette.is_empty() else recipe.palette[_rng.randi_range(0, recipe.palette.size()-1)]
 	g.color = color.lerp(Color(tint, color.a), recipe.seat_tint_mix)
 
@@ -104,6 +139,10 @@ func advance(delta: float) -> void:
 			_pool[_active] = g
 			continue
 		g.at += g.velocity * delta
+		if g.bend != 0.0:
+			g.velocity = g.velocity.rotated(g.bend * delta)
+		if g.drag > 0.0:
+			g.velocity *= exp(-g.drag * delta)
 		g.velocity.y += g.gravity * delta
 		g.angle += g.twist * delta
 	queue_redraw()
@@ -113,8 +152,15 @@ func _draw() -> void:
 		var g := _pool[i]
 		var t := g.age / g.life
 		var color := g.color
+		if not g.gradient.is_empty():
+			var cursor := t * (g.gradient.size() - 1)
+			var lower := floori(cursor)
+			color = g.gradient[lower].lerp(g.gradient[mini(lower + 1, g.gradient.size() - 1)], cursor - lower)
+			color = color.lerp(Color(g.tint, color.a), g.tint_mix)
 		color.a *= smoothstep(0.0, 0.7, 1.0 - t)
-		var size_px := g.radius * lerpf(1.0, 0.35, t * t)
+		if g.pulse > 0.0:
+			color.a *= 0.72 + 0.28 * cos(g.age * g.pulse * TAU)
+		var size_px := g.radius * lerpf(1.0, g.end_scale, t * t)
 		var gleam := Color(Color.FLORAL_WHITE, color.a * 0.90)
 		draw_set_transform(g.at, g.angle, Vector2.ONE * size_px)
 		if g.glow > 0.0:
@@ -144,4 +190,30 @@ func _draw() -> void:
 				var width := 0.22 + 0.57 * absf(cos(t * 7.0 + g.twist))
 				draw_rect(Rect2(-width, -1.0, width * 2.0, 2.0), color)
 				draw_rect(Rect2(-width, -1.0, width * 2.0, 0.32), gleam)
+			Recipe.Glyph.RING:
+				draw_arc(Vector2.ZERO, 0.86, 0, TAU, 26, color, 0.18, true)
+				draw_arc(Vector2.ZERO, 0.86, 3.55, 4.45, 7, gleam, 0.12, true)
+			Recipe.Glyph.BOLT:
+				draw_colored_polygon(_bolt, color)
+				draw_line(Vector2(-0.29,-0.02), Vector2(0.22,-0.58), gleam, 0.1, true)
+			Recipe.Glyph.PETAL:
+				draw_colored_polygon(_petal, color)
+				draw_line(Vector2(0,0.73), Vector2(0.19,-0.36), gleam, 0.08, true)
+			Recipe.Glyph.SNOWFLAKE:
+				draw_multiline(_snow, color, 0.17, true)
+				draw_circle(Vector2.ZERO, 0.19, gleam)
+			Recipe.Glyph.NOTE:
+				draw_circle(Vector2(-0.26,0.52), 0.38, color, true, -1, true)
+				draw_line(Vector2(0.02,0.54), Vector2(0.02,-0.92), color, 0.2, true)
+				draw_line(Vector2(0.02,-0.84), Vector2(0.72,-0.58), color, 0.25, true)
+			Recipe.Glyph.FLAME:
+				draw_colored_polygon(_flame, color)
+				draw_circle(Vector2(0.01,0.41), 0.27, gleam, true, -1, true)
+			Recipe.Glyph.SPARK_SPRITE:
+				draw_texture_rect(SPARK_TEXTURE, Rect2(-1,-1,2,2), false, color)
+			Recipe.Glyph.SMOKE_FRAMES, Recipe.Glyph.EXPLOSION_FRAMES:
+				var frame := mini(floori(t * FRAME_COUNT), FRAME_COUNT - 1)
+				var row := 0 if g.glyph == Recipe.Glyph.SMOKE_FRAMES else 1
+				var region := Rect2(frame * FRAME_SIZE, row * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE)
+				draw_texture_rect_region(PUFF_FRAMES, Rect2(-1,-1,2,2), region, color)
 	draw_set_transform(Vector2.ZERO)

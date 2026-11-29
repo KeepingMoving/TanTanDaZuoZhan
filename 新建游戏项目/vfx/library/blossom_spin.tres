@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+resource_name = "花信风"
+script = ExtResource("recipe")
+trigger = 1
+glyph = 8
+palette = PackedColorArray(1, 0.671, 0.769, 1, 0.933, 0.647, 0.929, 1, 1, 0.851, 0.702, 1)
+lifetime = 1.05
+particle_size = 9
+count = 19
+speed = 160
+gravity = 58
+spread = 270
+bend = 5.6
+drag = 1.5
+spin = 5
+end_scale = 0.75
