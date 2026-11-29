@@ -2,6 +2,7 @@
 extends Control
 ## The workshop renders the production emitter against a scale reference.
 const Recipe := preload("res://vfx/effect_recipe.gd")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 const Particles := preload("res://vfx/effect_emitter.gd")
 const Mint := Color("#9df6d7")
 
@@ -14,7 +15,9 @@ var particles: Particles:
 				particles.name = "Particles"
 				add_child(particles)
 		return particles
-var recipe: Recipe
+var recipe: Recipe:
+	set(value):
+		recipe = Authoring.live_recipe(value)
 var paused := false
 var zoom_override := 0.0
 var _elapsed := 0.0

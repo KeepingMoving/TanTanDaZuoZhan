@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
 
 [resource]
-resource_name = "薄霜蕾丝"
+resource_name = "霜织银绡"
 script = ExtResource("recipe")
 trigger = 0
 glyph = 9

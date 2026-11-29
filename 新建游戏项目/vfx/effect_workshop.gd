@@ -5,6 +5,7 @@ const Recipe := preload("res://vfx/effect_recipe.gd")
 const Particles := preload("res://vfx/effect_emitter.gd")
 const Preview := preload("res://vfx/workshop_preview.gd")
 const Studio := preload("res://vfx/workshop_panel.gd")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 
 @export var recipe: Recipe:
 	set(value):
@@ -115,7 +116,7 @@ func _exit_tree() -> void:
 
 func duplicate_recipe() -> void:
 	if recipe:
-		recipe = recipe.duplicate(true)
+		recipe = Authoring.editable_recipe(recipe)
 		notify_property_list_changed()
 
 func replay() -> void:

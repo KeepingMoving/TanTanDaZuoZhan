@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
 
 [resource]
-resource_name = "落金火星"
+resource_name = "金雨流星"
 script = ExtResource("recipe")
 trigger = 1
 glyph = 12

@@ -4,7 +4,13 @@ const Publisher := preload("res://vfx/workshop_publisher.gd")
 const Model := preload("res://cosmetics/catalog.gd")
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const Builtins := preload("res://cosmetics/catalog.tres")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 var failures: Array[String] = []
+
+class LegacyRecipe extends Resource:
+	@export var trigger := 1
+	@export var palette := PackedColorArray([Color.BLUE])
+	@export var count := 26
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -18,6 +24,14 @@ func _check(passed: bool, message: String) -> void:
 		failures.append(message)
 
 func _run() -> void:
+	var older := LegacyRecipe.new()
+	var migrated := Authoring.editable_recipe(older)
+	_check(migrated.count == 26 and migrated.drag == 0.0 and migrated.end_scale == Recipe.new().end_scale,
+			"legacy serialized values survive and missing motion properties get current defaults")
+	migrated.palette[0] = Color.RED
+	_check(older.palette[0] == Color.BLUE, "editing the recovered palette cannot change the source")
+	_check(not Publisher._write_to(null, Publisher.Action.CREATE, "", 0, migrated, "缺目录", 100).get("ok", true),
+			"temporarily unavailable catalog reports a save failure")
 	var folder := "user://test_runs/workshop-%s" % Crypto.new().generate_random_bytes(8).hex_encode()
 	# The developer may already have renamed or retired the built-in templates in their project.
 	var shared: Model = Builtins

@@ -25,6 +25,13 @@ func _run() -> void:
 	var preview := scene.find_child("Preview", true, false)
 	var original_count: int = Prism.count
 	_check(draft != Prism and draft.trigger == Recipe.Trigger.BURST, "initial editable copy")
+	var selector := _control("Template") as OptionButton
+	var gallery_names := PackedStringArray()
+	for index in selector.item_count:
+		gallery_names.append(selector.get_item_text(index))
+	for title: String in ["鼓浪破空", "星河礼赞"]:
+		_check(gallery_names.count(title) == 1 and title + "（原模板）" not in gallery_names,
+				"factory shop recipe must have exactly one gallery card: " + title)
 	await _click(_control("PublishButton"))
 	_check(_control("PublishStatus").is_visible_in_tree() and
 			(_control("PublishStatus") as Label).text.contains("名称"), "empty name gets inline feedback")

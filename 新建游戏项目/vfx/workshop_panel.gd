@@ -8,7 +8,7 @@ signal playback_toggled
 signal magnification_changed(value: float)
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const StudioTheme := preload("res://vfx/workshop_theme.gd")
-const Catalog := preload("res://cosmetics/catalog.tres")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 const Product := preload("res://cosmetics/catalog_item.gd")
 const GoodsForm := preload("res://vfx/workshop_goods.gd")
 const Gallery := preload("res://vfx/workshop_gallery.gd")
@@ -350,9 +350,12 @@ func _on_saved(id: String) -> void:
 func _fill_picker(trigger: int, preferred: String) -> String:
 	var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
 	_picker.clear()
-	var ids := Catalog.management_ids(slot)
+	var catalog := Authoring.catalog()
+	if catalog == null:
+		return ""
+	var ids := catalog.management_ids(slot)
 	for id in ids:
-		var offer := Catalog.item(id)
+		var offer := catalog.item(id)
 		var availability := "已下架" if not offer.listed else ("默认赠送" if offer.starter else "%d 币" % offer.price)
 		_picker.add_item("%s  ·  %s" % [offer.label, availability])
 		_picker.set_item_metadata(_picker.item_count - 1, id)
@@ -369,12 +372,13 @@ func _open(manage: bool, trigger: int, id := "", initial: Recipe = null) -> void
 	_picker.visible = manage
 	_current_id = ""
 	var offer: Product
-	if manage:
-		Catalog.refresh_published()
+	var catalog := Authoring.catalog()
+	if manage and catalog:
+		catalog.refresh_published()
 		var preferred := id if not id.is_empty() else str(_remembered_ids.get(trigger, ""))
 		_current_id = _fill_picker(trigger, preferred)
 		_remembered_ids[trigger] = _current_id
-		offer = Catalog.item(_current_id)
+		offer = catalog.item(_current_id)
 	_key = _current_id if offer else "new:%d" % trigger
 	var pending: Dictionary = _pending.get(_key, {})
 	if initial and not pending.is_empty():
@@ -384,8 +388,8 @@ func _open(manage: bool, trigger: int, id := "", initial: Recipe = null) -> void
 	var source: Recipe = pending.get("source", offer.vfx if offer else initial)
 	if not source:
 		source = DefaultTrail if trigger == Recipe.Trigger.TRAIL else DefaultBurst
-		if Catalog.has_method("item"):
-			var current := Catalog.item("comet" if trigger == Recipe.Trigger.TRAIL else "prism")
+		if catalog:
+			var current := catalog.item("comet" if trigger == Recipe.Trigger.TRAIL else "prism")
 			if current and current.vfx:
 				source = current.vfx
 	_load_templates(source, pending.get("draft"))
@@ -399,7 +403,8 @@ func adopt(source: Recipe) -> void:
 	_open(false, source.trigger, "", source)
 
 func has_live_draft() -> bool:
-	return (_built and draft != null and is_instance_valid(_selector) and _selector.selected >= 0
+	return (_built and draft != null and not Authoring.needs_recipe_defaults(draft)
+		and is_instance_valid(_selector) and _selector.selected >= 0
 		and _selector.item_count == _templates.size() and is_instance_valid(_swatches)
 		and _swatches.get_child_count() > 0)
 
@@ -439,11 +444,12 @@ func _retry_sources() -> void:
 	_load_templates(_source, draft)
 
 func _append_shop_templates(trigger: int) -> void:
-	if not Catalog.has_method("ids") or not Catalog.has_method("item"):
+	var catalog := Authoring.catalog()
+	if catalog == null:
 		return
 	var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
-	for id in Catalog.ids(slot):
-		var item := Catalog.item(id)
+	for id in catalog.ids(slot):
+		var item := catalog.item(id)
 		if item and item.vfx:
 			_templates.append(item.vfx)
 			_template_names.append(item.label)
@@ -455,17 +461,16 @@ func _load_templates(source: Recipe, pending: Recipe = null) -> void:
 	_selector.clear()
 	_append_shop_templates(source.trigger)
 	if source.trigger == Recipe.Trigger.BURST:
-		_templates.append(preload("res://vfx/presets/finale.tres"))
-		_template_names.append("礼花")
+		_append_original(preload("res://vfx/presets/finale.tres"))
 	_missing_templates.clear()
 	for sample in Library.templates(source.trigger, _missing_templates):
-		_templates.append(sample)
-		_template_names.append(sample.resource_name)
+		_append_original(sample)
 	var index := _templates.find(source)
 	if index < 0:
 		index = _templates.size()
 		_templates.append(source)
-		var current := Catalog.item(_current_id) if not _current_id.is_empty() and Catalog.has_method("item") else null
+		var catalog := Authoring.catalog()
+		var current := catalog.item(_current_id) if not _current_id.is_empty() and catalog else null
 		_template_names.append(current.label if current else "当前配方")
 	for entry in _template_names:
 		_selector.add_item(entry)
@@ -477,6 +482,14 @@ func _load_templates(source: Recipe, pending: Recipe = null) -> void:
 	_selector.select(index)
 	_replace_draft(source, pending, false)
 
+func _append_original(sample: Recipe) -> void:
+	# A shop offer uses the original until a saved edit creates its first independent revision.
+	if sample in _templates:
+		return
+	var title := sample.resource_name
+	_templates.append(sample)
+	_template_names.append(title + "（原模板）" if title in _template_names else title)
+
 func _pick_template(index: int) -> void:
 	_selector.select(index)
 	_gallery.clear_entries()
@@ -486,7 +499,7 @@ func _replace_draft(source: Recipe, pending: Recipe = null, changed := true) -> 
 	if not source:
 		return
 	_source = source
-	draft = pending if pending else source.duplicate(true)
+	draft = Authoring.live_recipe(pending) if pending else Authoring.editable_recipe(source)
 	if draft.palette.is_empty():
 		draft.palette = _colors(0)
 	_goods.draft = draft

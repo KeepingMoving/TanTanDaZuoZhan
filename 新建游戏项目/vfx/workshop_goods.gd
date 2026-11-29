@@ -125,7 +125,10 @@ func _update_actions() -> void:
 	_availability.tooltip_text = "从商店移除，已拥有的玩家仍可装备" if _listed else "恢复商店展示"
 
 func _save() -> void:
-	if not draft or _submit.disabled:
+	if _submit.disabled:
+		return
+	if not draft:
+		_message("请先选择一个特效模板。", Color("#a33e37"))
 		return
 	_price.apply()
 	var label := _title.text.strip_edges()
@@ -134,7 +137,7 @@ func _save() -> void:
 		result = Publisher.publish(draft, label, int(_price.value))
 	else:
 		result = Publisher.update_product(_id, draft, label, int(_price.value), _revision)
-	if result.ok:
+	if result.get("ok", false):
 		dirty = false
 		saved.emit(result.id)
 	_result(result)
@@ -143,18 +146,20 @@ func _save() -> void:
 
 func _toggle_listing() -> void:
 	var result: Dictionary = Publisher.set_listed(_id, not _listed, _revision)
-	if result.ok:
+	if result.get("ok", false):
 		_listed = not _listed
 		_revision = result.revision
 		_update_actions()
 		availability_changed.emit()
 	_result(result)
-	if result.ok and dirty:
+	if result.get("ok", false) and dirty:
 		_feedback.text += " 当前草稿仍可保存。"
 
 func _result(result: Dictionary) -> void:
-	_reload.visible = not result.ok and not _id.is_empty()
-	_message(result.message, Colors.ACCENT if result.ok else Color("#a33e37"))
+	var ok: bool = result.get("ok", false)
+	_reload.visible = not ok and not _id.is_empty()
+	_message(result.get("message", "工作台未收到保存结果，请重新打开后核对商品列表。"),
+			Colors.ACCENT if ok else Color("#a33e37"))
 
 func _message(message: String, tint: Color) -> void:
 	_feedback.add_theme_color_override("font_color", tint)

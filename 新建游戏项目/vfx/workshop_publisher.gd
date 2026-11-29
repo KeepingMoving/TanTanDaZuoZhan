@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 ## An edit keeps the original ID. Readers see a complete product and recipe at every revision.
-const Catalog := preload("res://cosmetics/catalog.tres")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 const CatalogModel := preload("res://cosmetics/catalog.gd")
 const Product := preload("res://cosmetics/catalog_item.gd")
 const Recipe := preload("res://vfx/effect_recipe.gd")
@@ -12,17 +12,17 @@ enum Action { CREATE, EDIT, LIST, DELIST }
 static func publish(recipe: Recipe, display_name: String, price: int) -> Dictionary:
 	if not _source_project():
 		return _failure("请在 Godot 源工程中打开工作台上架。")
-	return _publish_to(Catalog, recipe, display_name, price)
+	return _publish_to(Authoring.catalog(), recipe, display_name, price)
 
 static func update_product(id: String, recipe: Recipe, display_name: String, price: int, expected_revision: int) -> Dictionary:
 	if not _source_project():
 		return _failure("请在 Godot 源工程中编辑商品。")
-	return _write_to(Catalog, Action.EDIT, id, expected_revision, recipe, display_name, price)
+	return _write_to(Authoring.catalog(), Action.EDIT, id, expected_revision, recipe, display_name, price)
 
 static func set_listed(id: String, listed: bool, expected_revision: int) -> Dictionary:
 	if not _source_project():
 		return _failure("请在 Godot 源工程中管理商品。")
-	return _write_to(Catalog, Action.LIST if listed else Action.DELIST, id, expected_revision)
+	return _write_to(Authoring.catalog(), Action.LIST if listed else Action.DELIST, id, expected_revision)
 
 static func _source_project() -> bool:
 	return OS.has_feature("editor") and FileAccess.file_exists(ProjectSettings.globalize_path("res://project.godot"))
@@ -32,6 +32,8 @@ static func _publish_to(catalog: CatalogModel, recipe: Recipe, display_name: Str
 
 static func _write_to(catalog: CatalogModel, action: Action, id: String, expected_revision: int,
 		recipe: Recipe = null, display_name := "", price := 0) -> Dictionary:
+	if catalog == null:
+		return _failure("商品目录尚未载入。请等待工程导入完成后重试。")
 	var folder := catalog.published_directory
 	if folder.is_empty() or DirAccess.make_dir_recursive_absolute(folder) != OK:
 		return _failure("无法创建上架目录，请检查工程的写入权限。")
@@ -48,6 +50,8 @@ static func _write_to(catalog: CatalogModel, action: Action, id: String, expecte
 		return _failure("暂时无法写入，另一工作台可能正在保存。请稍后重试。")
 	catalog.refresh_published()
 	var result := _commit(catalog, scratch, action, id, expected_revision, recipe, display_name.strip_edges(), price)
+	if result.is_empty():
+		result = _failure("写入中断，请重新打开工作台并核对商品列表。")
 	if result.ok:
 		var marker := FileAccess.open(lock_dir.path_join("last-change"), FileAccess.WRITE)
 		if marker:
@@ -131,11 +135,13 @@ static func _validate(catalog: CatalogModel, editing_id: String, recipe: Recipe,
 	for slot: String in ["skin", "trail", "impact"]:
 		for other in catalog.management_ids(slot):
 			if other != editing_id and catalog.item(other).label.nocasecmp_to(title) == 0:
-				return "已有同名商品，请换一个名字。"
+				if slot == "skin":
+					return "已有同名皮肤，请给特效另取名称。"
+				return "已有同名商品「%s」。修改原款请点「管理商品」，制作新款请另取名称。" % title
 	return ""
 
 static func _save_pair(staging: String, target: String, offer: Product, recipe: Recipe) -> Error:
-	var snapshot: Recipe = recipe.duplicate(true)
+	var snapshot := Authoring.editable_recipe(recipe)
 	var err := ResourceSaver.save(snapshot, staging.path_join("recipe.tres"))
 	if err != OK:
 		return err

@@ -3,6 +3,7 @@ extends GridContainer
 ## Generate small stills with the gameplay emitter when the artist opens the gallery.
 signal chosen(index: int)
 const Recipe := preload("res://vfx/effect_recipe.gd")
+const Authoring := preload("res://vfx/workshop_resources.gd")
 const Emitter := preload("res://vfx/effect_emitter.gd")
 const Colors := preload("res://vfx/workshop_theme.gd")
 
@@ -29,8 +30,9 @@ func show_entries(recipes: Array[Recipe], labels: PackedStringArray, selected: i
 		art.offset_bottom = -25
 		var particles := Emitter.new()
 		art.add_child(particles)
-		art.resized.connect(_sample.bind(art, particles, recipes[i]))
-		_sample(art, particles, recipes[i])
+		var recipe := Authoring.live_recipe(recipes[i])
+		art.resized.connect(_sample.bind(art, particles, recipe))
+		_sample(art, particles, recipe)
 		var label := Label.new()
 		label.text = labels[i]
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

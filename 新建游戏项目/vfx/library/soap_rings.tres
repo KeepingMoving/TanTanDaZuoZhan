@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
 
 [resource]
-resource_name = "浮光泡泡"
+resource_name = "浮光漾彩"
 script = ExtResource("recipe")
 trigger = 0
 glyph = 6

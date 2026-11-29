@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
 
 [resource]
-resource_name = "落日焰团"
+resource_name = "落日熔金"
 script = ExtResource("recipe")
 trigger = 1
 glyph = 14

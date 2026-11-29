@@ -2,15 +2,20 @@
 extends Resource
 ## Shared by the shop, the authoritative ledger and the court's visual shell.
 const Product := preload("res://cosmetics/catalog_item.gd")
+const Recipe := preload("res://vfx/effect_recipe.gd")
 const DEFAULT_SKIN := "milk_frog"
 const DEFAULT_TRAIL := "basic"
 const DEFAULT_IMPACT := "tap"
 const DEFAULT_OUTFIT := {"skin": DEFAULT_SKIN, "trail": DEFAULT_TRAIL, "impact": DEFAULT_IMPACT}
 
 @export var products: Array[Product] = []
+## Stable shop IDs map to optional recipes. An earlier workshop publication with that ID wins.
+@export var template_offers: Dictionary[String, String] = {}
+@export_range(0, 1000000) var template_price := 100
 @export_dir var published_directory := ""
 @export_range(0, 1000000) var finish_reward := 20
 var _published: Dictionary[String, Product] = {}
+var _template_stock: Dictionary[String, Product] = {}
 var _published_loaded := false
 var _generation := 0
 var _source_stamp := ""
@@ -38,7 +43,7 @@ func refresh_source() -> void:
 ## The root pair is the original workshop format. Each later save commits a whole version.
 func refresh_published() -> bool:
 	_published_loaded = true
-	var latest: Dictionary[String, Product] = {}
+	var latest := _available_templates()
 	if not published_directory.is_empty() and DirAccess.dir_exists_absolute(published_directory):
 		for id: String in DirAccess.get_directories_at(published_directory):
 			var folder := published_directory.path_join(id)
@@ -53,6 +58,34 @@ func refresh_published() -> bool:
 	if changed_catalog:
 		_generation += 1
 	return changed_catalog
+
+func _available_templates() -> Dictionary[String, Product]:
+	var available: Dictionary[String, Product] = {}
+	for id: String in template_offers:
+		var path := template_offers[id]
+		if not ResourceLoader.exists(path):
+			continue
+		var recipe := ResourceLoader.load(path) as Recipe
+		if not recipe or recipe.resource_name.is_empty():
+			continue
+		var colors: Variant = recipe.get("palette")
+		var trigger: Variant = recipe.get("trigger")
+		if not colors is PackedColorArray or colors.is_empty() or trigger not in [Recipe.Trigger.TRAIL, Recipe.Trigger.BURST]:
+			continue
+		var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
+		var offer: Product = _template_stock.get(id)
+		if (not offer or offer.vfx != recipe or offer.label != recipe.resource_name or offer.price != template_price
+				or offer.slot != slot or offer.preview_color != colors[0]):
+			offer = Product.new()
+			offer.id = id
+			offer.label = recipe.resource_name
+			offer.price = template_price
+			offer.slot = slot
+			offer.vfx = recipe
+			offer.preview_color = colors[0]
+		available[id] = offer
+	_template_stock = available
+	return available.duplicate()
 
 static func latest_folder(folder: String) -> String:
 	var newest := 0

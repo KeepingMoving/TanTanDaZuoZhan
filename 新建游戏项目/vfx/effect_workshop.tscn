@@ -1,6 +1,7 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://vfx/effect_workshop.gd" id="workshop"]
+[ext_resource type="Script" path="res://vfx/workshop_resources.gd" id="authoring"]
 [ext_resource type="Script" path="res://vfx/effect_emitter.gd" id="emitter"]
 [ext_resource type="Script" path="res://vfx/workshop_preview.gd" id="preview"]
 [ext_resource type="Resource" path="res://vfx/presets/prism_impact.tres" id="initial"]
@@ -42,7 +43,8 @@ script = ExtResource("preview")
 script = ExtResource("emitter")
 
 [node name="SceneExportDependencies" type="ResourcePreloader" parent="."]
-resources = [PackedStringArray("catalog", "files", "finale", "gallery", "glow", "goods", "library", "publisher", "puffs", "sparks", "theme", "workbench_ui"), [
+resources = [PackedStringArray("authoring", "catalog", "files", "finale", "gallery", "glow", "goods", "library", "publisher", "puffs", "sparks", "theme", "workbench_ui"), [
+ExtResource("authoring"),
 ExtResource("catalog"),
 ExtResource("files"),
 ExtResource("finale"),

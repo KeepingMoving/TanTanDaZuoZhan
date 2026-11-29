@@ -138,4 +138,25 @@ preview_color = Color(0.73, 0.83, 0.96, 1)
 [resource]
 script = ExtResource("catalog")
 published_directory = "res://cosmetics/published"
+template_offers = Dictionary[String, String]({
+"fx_f0f077feabc5801fab5c": "res://vfx/library/dash_wake.tres",
+"fx_8b9b1fbeebdc4f684db6": "res://vfx/library/fireball_wake.tres",
+"fx_9503a1f5e9b040f0b215": "res://vfx/library/sakura_drift.tres",
+"fx_ff72e56eee90b362799f": "res://vfx/library/music_staff.tres",
+"fx_c1929c5b8af086004366": "res://vfx/library/frost_lace.tres",
+"fx_1910c4dd3565d2b4b004": "res://vfx/library/soap_rings.tres",
+"fx_9415a073f09b4d29c0cf": "res://vfx/library/thunder_dash.tres",
+"fx_d5084253771d73478bba": "res://vfx/library/orbit_stars.tres",
+"fx_cbda305a4142c3a1ba75": "res://vfx/library/cloud_puffs.tres",
+"fx_be584df52d3383b8f84f": "res://vfx/library/combo_ring.tres",
+"fx_2f5716494ee7bc9e9890": "res://vfx/library/hit_sparks.tres",
+"fx_22588a7b541366f6d47f": "res://vfx/library/sonic_pop.tres",
+"fx_b95cf2faf3212782c11e": "res://vfx/library/blossom_spin.tres",
+"fx_3b0d324c526b5f69ee81": "res://vfx/library/ice_crown.tres",
+"fx_46a354dc9585d57e3ea0": "res://vfx/library/lightning_fan.tres",
+"fx_ba7af534aa8ffa6dbdc2": "res://vfx/library/encore.tres",
+"fx_0de64690587bf0f670b7": "res://vfx/library/phoenix_flare.tres",
+"fx_f296117e642309be6009": "res://vfx/library/solar_bloom.tres",
+"fx_0bba2429b78d5a808f56": "res://vfx/presets/finale.tres"
+})
 products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars"), ExtResource("Comet"), SubResource("Tap"), ExtResource("Prism")])

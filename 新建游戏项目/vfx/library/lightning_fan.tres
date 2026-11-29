@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
 
 [resource]
-resource_name = "霓电扇光"
+resource_name = "霓电开屏"
 script = ExtResource("recipe")
 trigger = 1
 glyph = 7

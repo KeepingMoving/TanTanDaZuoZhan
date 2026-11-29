@@ -3,6 +3,9 @@ extends SceneTree
 const Library := preload("res://vfx/effect_library.gd")
 const Recipe := preload("res://vfx/effect_recipe.gd")
 const Emitter := preload("res://vfx/effect_emitter.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
+const CatalogModel := preload("res://cosmetics/catalog.gd")
+const Finale := preload("res://vfx/presets/finale.tres")
 
 var failures := PackedStringArray()
 
@@ -16,6 +19,7 @@ func _expect(value: bool, hint: String) -> void:
 func _run() -> void:
 	var emitter := Emitter.new()
 	_partial_library()
+	_shop_templates()
 	var names: Dictionary = {}
 	for trigger: int in [Recipe.Trigger.TRAIL, Recipe.Trigger.BURST]:
 		var entries := Library.templates(trigger)
@@ -72,3 +76,23 @@ func _partial_library() -> void:
 	_expect(loaded.size() == 2 and loaded[0].resource_path == trails[0] and loaded[1].resource_path == trails[1],
 			"an unavailable or wrong-slot entry hid valid templates in the same library")
 	_expect(unavailable == PackedStringArray([missing, impact]), "incomplete manifest did not identify skipped entries")
+
+func _shop_templates() -> void:
+	# Inspect the shipped stock independently of a designer's local repricing or delisting.
+	var stock := Catalog.duplicate(false) as CatalogModel
+	stock.published_directory = ""
+	for trigger: int in [Recipe.Trigger.TRAIL, Recipe.Trigger.BURST]:
+		var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
+		var samples := Library.templates(trigger)
+		if trigger == Recipe.Trigger.BURST:
+			samples.append(Finale)
+		var registered := {}
+		for id in stock.ids(slot):
+			var offer := stock.item(id)
+			if offer.vfx in samples:
+				_expect(not registered.has(offer.vfx), "duplicate shelf offer " + offer.label)
+				registered[offer.vfx] = id
+				_expect(offer.label == offer.vfx.resource_name and not offer.starter
+						and offer.price == stock.template_price, "incorrect shelf metadata " + id)
+		for sample in samples:
+			_expect(registered.has(sample), "template missing from shop " + sample.resource_name)

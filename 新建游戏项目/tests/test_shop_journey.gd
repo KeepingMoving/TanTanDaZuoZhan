@@ -1,6 +1,8 @@
 extends "res://tests/test_network_play.gd"
 ## Actual client, dedicated UDP server and five peers. Earn every coin through matches.
 const PAID_SKINS := ["whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"]
+const STAR_ORBIT := "fx_d5084253771d73478bba" # 星轨回廊
+const DRUM_WAVE := "fx_22588a7b541366f6d47f" # 鼓浪破空
 var peers: Array[Client] = []
 var client_files: String
 var address: String
@@ -33,19 +35,19 @@ func _run() -> void:
 	if failures.is_empty():
 		_new_game()
 		var owned: Array = game.account.profile.owned
-		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars", "comet", "tap", "prism"]
+		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars", "comet", "tap", "prism", STAR_ORBIT, DRUM_WAVE]
 		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
 				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
-		_check(game.account.outfit() == {"skin":"milk_mouse","trail":"comet","impact":"prism"}, "last confirmed outfit recovered offline")
+		_check(game.account.outfit() == {"skin":"milk_mouse","trail":STAR_ORBIT,"impact":DRUM_WAVE}, "last confirmed outfit recovered offline")
 		if await _try_once("chubby", "basic") and await _wear_offline("mimi"):
 			game.queue_free()
 			await process_frame
 			await process_frame
 			_new_game()
-			_check(game.account.outfit() == {"skin":"mimi","trail":"comet","impact":"prism"}, "owned skin equipped offline survives restart")
+			_check(game.account.outfit() == {"skin":"mimi","trail":STAR_ORBIT,"impact":DRUM_WAVE}, "owned skin equipped offline survives restart")
 			await _connect_from_shop()
 			await _until(func(): return game.account.pending.is_empty() and game.account.profile.equipped.skin == "mimi", "same authority confirmed paid outfit chosen offline")
-			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == "comet" and game.account.profile.equipped.impact == "prism", "sync kept balance and both effect slots")
+			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == STAR_ORBIT and game.account.profile.equipped.impact == DRUM_WAVE, "sync kept balance and both effect slots")
 		game.queue_free()
 		await process_frame
 	print("SHOP_JOURNEY_ERRORS=", failures.size())
@@ -69,7 +71,7 @@ func _try_unowned_skins() -> bool:
 	for skin: String in ["mimi", "wawa", "milk_mouse"]:
 		if not _check(skin not in game.account.profile.owned, "locked before practice: " + skin):
 			return false
-		if not await _try_once(skin, "comet", "prism"):
+		if not await _try_once(skin, STAR_ORBIT, DRUM_WAVE):
 			return false
 	return true
 
@@ -146,8 +148,8 @@ func _earn_and_buy() -> void:
 	game.account.changed.emit()
 	_check(root.gui_get_focus_owner() == field and field.text == "123" and field.caret_column == 2,
 			"wallet refresh preserves active room-code editor")
-	# Four matches for stars, five each for the two new effects, then six per skin.
-	var final_match := 14 + 6 * PAID_SKINS.size() + 1
+	var last_skin_match := 14 + 6 * PAID_SKINS.size()
+	var final_match := last_skin_match + 11
 	var unlocks := PAID_SKINS.duplicate()
 	for number in range(1, final_match + 1):
 		if not await _one_match(number, number == final_match):
@@ -158,9 +160,13 @@ func _earn_and_buy() -> void:
 			if not await _pay("trail", "comet", 100): return
 		elif number == 14:
 			if not await _pay("impact", "prism", 100): return
-		elif number >= 20 and (number - 20) % 6 == 0:
+		elif number == last_skin_match + 5:
+			if not await _pay("trail", STAR_ORBIT, 100): return
+		elif number == last_skin_match + 10:
+			if not await _pay("impact", DRUM_WAVE, 100): return
+		elif number >= 20 and not unlocks.is_empty() and (number - 20) % 6 == 0:
 			if not await _pay("skin", unlocks.pop_front(), 120): return
-	if _check(unlocks.is_empty() and game.account.profile.coins == 20, "all catalog purchases paid from match rewards"):
+	if _check(unlocks.is_empty() and game.account.profile.coins == 20, "all purchases in this run paid from match rewards"):
 		print("Completed ", final_match, " matches, owned ", game.account.profile.owned.size(), " cosmetics, balance ", game.account.profile.coins)
 
 func _one_match(number: int, final_match: bool) -> bool:
