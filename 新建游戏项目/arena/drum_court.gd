@@ -9,6 +9,7 @@ signal effects_changed(grow_seconds: int, speed_seconds: int)
 signal motion_segment(seat: int, origin: Vector2, destination: Vector2, radius: float)
 signal seat_exited(seat: int)
 signal transient_drum_hit(seat: int, point: Vector2)
+signal impact_resolved(seat: int, point: Vector2, normal: Vector2)
 
 const Surface := preload("res://arena/court_surface.gd")
 const Drum := preload("res://arena/drum_token.gd")
@@ -17,13 +18,18 @@ const Contact := preload("res://arena/sweep_contact.gd")
 const Pickups := preload("res://items/pickup_field.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
 const RespawnSpace := preload("res://arena/respawn_space.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 const SEPARATION := 0.02
 const RELEASE_GAP := 0.35
 const MAX_CONTACTS_PER_SEAT := 8
+const IMPACT_INTERVAL := 0.10
+const MIN_IMPACT_SPEED := 65.0
 const OPENING_OFFSETS := [Vector2(-320, -190), Vector2(320, 190), Vector2(0, -145),
 		Vector2(-320, 190), Vector2(320, -190), Vector2(0, 145)]
 
 var court_size := Vector2(1480, 840)
+var render_vfx := true
+var _impact_wait := PackedFloat32Array()
 const FIXED_DRUMS := [
 	Vector2(548, 420), Vector2(932, 420),
 	Vector2(255, 195), Vector2(740, 155), Vector2(1225, 195),
@@ -88,6 +94,8 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 	drum_radius = _config.drum_radius
 	_replace_drums(PackedVector2Array(FIXED_DRUMS))
 	var count := maxi(1, 1 + bot_count)
+	_impact_wait.resize(count)
+	_impact_wait.fill(0.0)
 	while _balls.size() > count:
 		var removed: Ball = _balls.pop_back()
 		removed.view.free()
@@ -101,6 +109,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 			_balls.append(added)
 			add_child(added.view)
 		_balls[seat].view.display_name = ""
+		_balls[seat].view.render_vfx = render_vfx
 		_balls[seat].view.online_seat = -1
 		_balls[seat].view.set_outfit()
 		_balls[seat].reset(seat, spawn, _config.ball_radius, drum_positions.size())
@@ -194,9 +203,13 @@ func set_appearance_mode(mode: String) -> void:
 	for drum in _drums:
 		drum.set_appearance(mode, ice)
 
-func set_seat_outfit(seat: int, skin_id: String, trail_id: String) -> void:
+func set_seat_outfit(seat: int, skin_id: String, trail_id: String, impact_id: String = Catalog.DEFAULT_IMPACT) -> void:
 	if seat >= 0 and seat < _balls.size():
-		_balls[seat].view.set_outfit(skin_id, trail_id)
+		_balls[seat].view.set_outfit(skin_id, trail_id, impact_id)
+
+func present_impact(seat: int, point: Vector2, normal: Vector2) -> void:
+	if is_seat_active(seat):
+		_balls[seat].view.play_impact(point, normal)
 
 func set_exit_circle(center: Vector2, radius: float) -> void:
 	_zone_center = center
@@ -427,7 +440,8 @@ func set_ice(enabled: bool) -> void:
 			var normal := center.direction_to(ball.center)
 			ball.velocity -= minf(0.0, ball.velocity.dot(normal)) * normal
 			ball.touching[index] = 1
-		ball.view.position = ball.center
+		if ball.view.position != ball.center:
+			ball.view.place(ball.center)
 
 
 func step(delta: float) -> void:
@@ -435,6 +449,7 @@ func step(delta: float) -> void:
 		return
 	var half_drag := (_config.ice_drag if ice else _config.floor_drag) * delta * 0.5
 	for ball in _active_balls:
+		_impact_wait[ball.seat] = maxf(0.0, _impact_wait[ball.seat] - delta)
 		if _zone_radius >= 0.0 and not ball.exited and not _in_zone(ball.center, 0.0):
 			_exit_ball(ball)
 		_advance_effects(ball, delta)
@@ -485,6 +500,8 @@ func _sweep(duration: float) -> void:
 			Contact.Kind.PICKUP:
 				_take_pickup(actor, _contact.target)
 			_:
+				if _contact.kind == Contact.Kind.WALL or actor.touching[_contact.target] == 0:
+					_contact_effect(actor, _contact.normal, -actor.velocity.dot(_contact.normal))
 				actor.center += _contact.normal * SEPARATION
 				actor.velocity = actor.velocity.bounce(_contact.normal) * _config.bounce_retention
 				actor.view.kick(_contact.normal)
@@ -543,6 +560,13 @@ func _find_contacts(ball: Ball) -> void:
 
 
 func _bounce_pair(a: Ball, b: Ball, normal: Vector2) -> void:
+	# One flash belongs to the player moving furthest into the contact.
+	var speed_a := -a.velocity.dot(normal)
+	var speed_b := b.velocity.dot(normal)
+	if speed_a >= speed_b:
+		_contact_effect(a, normal, speed_a + speed_b)
+	else:
+		_contact_effect(b, -normal, speed_a + speed_b)
 	var bounce := 1.0 + _config.bounce_retention
 	if a.protection > 0.0 or b.protection > 0.0:
 		# Reflect each approaching body's own movement. A resting protected body
@@ -560,6 +584,15 @@ func _bounce_pair(a: Ball, b: Ball, normal: Vector2) -> void:
 	# nudge here: a resting ball may be pressed against a wall or drum.
 	a.view.kick(normal)
 	b.view.kick(-normal)
+
+func _contact_effect(actor: Ball, normal: Vector2, closing_speed: float) -> void:
+	if closing_speed < MIN_IMPACT_SPEED or _impact_wait[actor.seat] > 0.00001:
+		return
+	_impact_wait[actor.seat] = IMPACT_INTERVAL
+	var point := actor.center - normal * actor.radius
+	if render_vfx:
+		present_impact(actor.seat, point, normal)
+	impact_resolved.emit(actor.seat, point, normal)
 
 
 func _advance_effects(ball: Ball, delta: float) -> void:

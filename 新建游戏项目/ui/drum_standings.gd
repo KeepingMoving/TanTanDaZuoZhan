@@ -29,6 +29,12 @@ var _starts := {}
 var _elapsed := SWAP_SECONDS
 var _name_lines := {}
 var _name_styles := {}
+var _fanfare_left := 0.0
+
+func celebrate() -> void:
+	_fanfare_left = 1.45
+	set_process(true)
+	queue_redraw()
 
 func configure(is_final: bool, regular_font: Font, bold_font: Font) -> void:
 	final_board = is_final
@@ -81,6 +87,11 @@ func _lane(seat: int, index: int) -> float:
 	return lerpf(start, index, 1.0 - pow(1.0 - t, 3.0))
 
 func _process(delta: float) -> void:
+	if final_board:
+		_fanfare_left = maxf(0.0, _fanfare_left - delta)
+		set_process(_fanfare_left > 0)
+		queue_redraw()
+		return
 	_elapsed = minf(SWAP_SECONDS, _elapsed + delta)
 	if _elapsed >= SWAP_SECONDS:
 		_starts.clear()
@@ -89,6 +100,7 @@ func _process(delta: float) -> void:
 
 func _finish_hidden_motion() -> void:
 	if not is_visible_in_tree():
+		_fanfare_left = 0.0
 		_elapsed = SWAP_SECONDS
 		_starts.clear()
 		set_process(false)
@@ -139,9 +151,13 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 		# A solid moving strip keeps names legible as two rows cross.
 		var strip_color := Color("#cbe7e5") if mine else Color("#fff1d2")
 		_capsule(Rect2(rect.position.x - 3, rect.position.y + 1, rect.size.x + 6, rect.size.y - 2), strip_color)
+	elif final_board:
+		draw_line(Vector2(rect.position.x + 22, rect.end.y), Vector2(rect.end.x, rect.end.y), Color("#d6c39d6b"), 1)
 	var radius := minf(8.4, rect.size.y * 0.36)
 	var medal := Vector2(rect.position.x + radius, center.y)
-	if rank >= 1 and rank <= SEAT_MEDALS.size():
+	if final_board:
+		_draw_finish_seal(rank, medal, radius)
+	elif rank >= 1 and rank <= SEAT_MEDALS.size():
 		draw_circle(medal, radius, SEAT_MEDALS[rank - 1], true, -1, true)
 	_draw_text(bold, str(rank), Rect2(medal.x - radius, rect.position.y, 2 * radius, rect.size.y),
 			11 if rank < 10 else 10, INK if rank <= 3 else MUTED, HORIZONTAL_ALIGNMENT_CENTER)
@@ -165,6 +181,30 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 	var name_width := floori(right - name_x)
 	if name_width > 0:
 		_draw_name(seat, str(row.name), Vector2(name_x, center.y), name_width, text_size, name_color)
+
+func _draw_finish_seal(rank: int, at: Vector2, radius: float) -> void:
+	if rank < 1 or rank > 3:
+		draw_circle(at, radius - 1, Color("#dae9df"), true, -1, true)
+		return
+	var color: Color = SEAT_MEDALS[rank - 1]
+	var phase := clampf((1.45 - _fanfare_left) / 1.45, 0.0, 1.0)
+	var rim := [Color("#b7781f"), Color("#6287a0"), Color("#a35b44")][rank - 1] as Color
+	draw_circle(at, radius + 0.6, rim, true, -1, true)
+	draw_circle(at, radius - 0.6, color, true, -1, true)
+	match rank:
+		1:
+			for i in 8:
+				var ray := Vector2.from_angle(TAU * i / 8.0 + phase * PI * 0.5)
+				draw_line(at + ray * (radius + 0.8), at + ray * (radius + 2.1), rim, 1.0, true)
+		2:
+			for i in 2:
+				var angle := PI * i + phase * TAU * 0.75
+				draw_arc(at, radius + 1.7, angle, angle + 1.4, 8, rim, 1.1, true)
+		3:
+			for side: float in [-1.0, 1.0]:
+				var point := at + Vector2(side * radius * 0.54, radius - 0.6)
+				draw_colored_polygon(PackedVector2Array([point + Vector2(-2.0, 0),
+					point + Vector2(2.0, 0), point + Vector2(side * 1.5, 2.6 + sin(phase * PI) * 1.7)]), rim)
 
 func _draw_name(seat: int, value: String, middle: Vector2, width: int, font_size: int, color: Color) -> void:
 	# Let the text server measure graphemes and ellipsize once per text/width change.

@@ -3,6 +3,8 @@ extends Resource
 const Product := preload("res://cosmetics/catalog_item.gd")
 const DEFAULT_SKIN := "milk_frog"
 const DEFAULT_TRAIL := "basic"
+const DEFAULT_IMPACT := "tap"
+const DEFAULT_OUTFIT := {"skin": DEFAULT_SKIN, "trail": DEFAULT_TRAIL, "impact": DEFAULT_IMPACT}
 
 @export var products: Array[Product] = []
 @export_range(0, 1000000) var finish_reward := 20
@@ -28,6 +30,9 @@ func draw_bot_skins(count: int, player_skin: String, rng: RandomNumberGenerator)
 
 func draw_bot_trails(count: int, rng: RandomNumberGenerator) -> PackedStringArray:
 	return _draw_items(ids("trail"), count, rng)
+
+func draw_bot_impacts(count: int, rng: RandomNumberGenerator) -> PackedStringArray:
+	return _draw_items(ids("impact"), count, rng)
 
 func _draw_items(pool: PackedStringArray, count: int, rng: RandomNumberGenerator, reserved := "") -> PackedStringArray:
 	var result := PackedStringArray()

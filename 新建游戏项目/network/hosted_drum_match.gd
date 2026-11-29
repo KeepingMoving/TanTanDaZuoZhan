@@ -16,6 +16,8 @@ var ready_ticks: int
 var tuning: Tuning
 var _recent_hits: Array[Dictionary] = []
 var _event_serial := 0
+var _recent_impacts: Array[Array] = []
+var _impact_serial := 0
 var _roster := PackedStringArray()
 
 func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
@@ -25,7 +27,9 @@ func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 	_owns_court = existing_court == null
 	court = Court.new() if _owns_court else existing_court
 	if _owns_court:
+		court.render_vfx = false
 		court.configure(config)
+		court.impact_resolved.connect(_on_impact)
 	court.reset_court(seed_value, seats - 1)
 	if _owns_court:
 		court.distribute_online_pickups(seed_value)
@@ -109,6 +113,13 @@ func _on_transient_hit(seat: int, point: Vector2) -> void:
 	if _recent_hits.size() > 12:
 		_recent_hits.pop_front()
 
+# Short overlap across snapshots lets a lost packet recover without replaying old bursts.
+func _on_impact(seat: int, point: Vector2, normal: Vector2) -> void:
+	_impact_serial += 1
+	_recent_impacts.append([_impact_serial, rules.tick, seat, point, normal])
+	if _recent_impacts.size() > 12:
+		_recent_impacts.pop_front()
+
 func _on_hit(seat: int, drum: int) -> void:
 	if not court.is_seat_active(seat):
 		return
@@ -140,6 +151,10 @@ func snapshot(full: bool = true) -> Dictionary:
 	var frame := {"mode": mode, "tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
 			"left": rules.seconds_left(), "ice": court.ice, "finished": finished(), "seats": seats,
 			"standings": table, "drops": drops, "hits": _recent_hits.duplicate()}
+	while not _recent_impacts.is_empty() and rules.tick - int(_recent_impacts[0][1]) > rules.ticks_per_second * 0.25:
+		_recent_impacts.pop_front()
+	if not _recent_impacts.is_empty():
+		frame["impacts"] = _recent_impacts.duplicate()
 	if variant_rules != null:
 		frame["drums"] = court.drum_positions.duplicate()
 		if mode == "escape" or full:

@@ -33,19 +33,19 @@ func _run() -> void:
 	if failures.is_empty():
 		_new_game()
 		var owned: Array = game.account.profile.owned
-		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars"]
+		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars", "comet", "tap", "prism"]
 		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
 				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
-		_check(game.account.outfit() == {"skin":"milk_mouse","trail":"stars"}, "last confirmed outfit recovered offline")
+		_check(game.account.outfit() == {"skin":"milk_mouse","trail":"comet","impact":"prism"}, "last confirmed outfit recovered offline")
 		if await _try_once("chubby", "basic") and await _wear_offline("mimi"):
 			game.queue_free()
 			await process_frame
 			await process_frame
 			_new_game()
-			_check(game.account.outfit() == {"skin":"mimi","trail":"stars"}, "owned skin equipped offline survives restart")
+			_check(game.account.outfit() == {"skin":"mimi","trail":"comet","impact":"prism"}, "owned skin equipped offline survives restart")
 			await _connect_from_shop()
 			await _until(func(): return game.account.pending.is_empty() and game.account.profile.equipped.skin == "mimi", "same authority confirmed paid outfit chosen offline")
-			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == "stars", "sync kept original balance and second slot")
+			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == "comet" and game.account.profile.equipped.impact == "prism", "sync kept balance and both effect slots")
 		game.queue_free()
 		await process_frame
 	print("SHOP_JOURNEY_ERRORS=", failures.size())
@@ -69,11 +69,11 @@ func _try_unowned_skins() -> bool:
 	for skin: String in ["mimi", "wawa", "milk_mouse"]:
 		if not _check(skin not in game.account.profile.owned, "locked before practice: " + skin):
 			return false
-		if not await _try_once(skin, "stars"):
+		if not await _try_once(skin, "comet", "prism"):
 			return false
 	return true
 
-func _try_once(skin: String, trail: String) -> bool:
+func _try_once(skin: String, trail: String, impact := "tap") -> bool:
 	var official: Dictionary = game.account.outfit()
 	var inventory: Array = game.account.profile.owned.duplicate()
 	var coins := int(game.account.profile.coins)
@@ -81,14 +81,16 @@ func _try_once(skin: String, trail: String) -> bool:
 		return false
 	if not await _shop_click("Item_" + skin) or not await _shop_click("Slot_trail") or not await _shop_click("Item_" + trail):
 		return false
+	if not await _shop_click("Slot_impact") or not await _shop_click("Item_" + impact):
+		return false
 	if not await _shop_click("Trial") or not await _press("开始" + Modes.title("drum")):
 		return false
 	var actor: Node = game.court._balls[0].view
-	_check(actor.skin_id == skin and actor.trail_id == trail, "practice applies both trial slots")
+	_check(actor.skin_id == skin and actor.trail_id == trail and actor.impact_id == impact, "practice applies all three trial slots")
 	game._return_to_menu()
 	actor = game.court._balls[0].view
-	return _check(actor.skin_id == official.skin and actor.trail_id == official.trail and game.account.profile.coins == coins
-			and game.account.profile.owned == inventory, "leaving practice restored both slots, inventory and balance")
+	return _check(actor.skin_id == official.skin and actor.trail_id == official.trail and actor.impact_id == official.impact
+			and game.account.profile.coins == coins and game.account.profile.owned == inventory, "leaving practice restored all slots, inventory and balance")
 
 func _connect_from_shop(leave_open := false) -> bool:
 	if not await _press("商店与衣柜") or not await _shop_click("Slot_trail") or not await _shop_click("Item_stars") or not await _shop_click("Wallet"):
@@ -144,16 +146,19 @@ func _earn_and_buy() -> void:
 	game.account.changed.emit()
 	_check(root.gui_get_focus_owner() == field and field.text == "123" and field.caret_column == 2,
 			"wallet refresh preserves active room-code editor")
-	# Buy stars after four completions and a skin after each further six.
-	# One last match shows the opponent the final purchase and leaves 20 coins.
-	var final_match := 4 + 6 * PAID_SKINS.size() + 1
+	# Four matches for stars, five each for the two new effects, then six per skin.
+	var final_match := 14 + 6 * PAID_SKINS.size() + 1
 	var unlocks := PAID_SKINS.duplicate()
 	for number in range(1, final_match + 1):
 		if not await _one_match(number, number == final_match):
 			return
 		if number == 4:
 			if not await _pay("trail", "stars", 80): return
-		elif number >= 10 and (number - 10) % 6 == 0:
+		elif number == 9:
+			if not await _pay("trail", "comet", 100): return
+		elif number == 14:
+			if not await _pay("impact", "prism", 100): return
+		elif number >= 20 and (number - 20) % 6 == 0:
 			if not await _pay("skin", unlocks.pop_front(), 120): return
 	if _check(unlocks.is_empty() and game.account.profile.coins == 20, "all catalog purchases paid from match rewards"):
 		print("Completed ", final_match, " matches, owned ", game.account.profile.owned.size(), " cosmetics, balance ", game.account.profile.coins)
@@ -192,7 +197,8 @@ func _one_match(number: int, final_match: bool) -> bool:
 	id = game.remote_play.match_id
 	var seat: int = game.remote_play.seat
 	var view: Node = game.court._balls[seat].view
-	if not _check(roster[0].latest("match").snapshot.appearances[seat] == outfit and view.skin_id == outfit.skin and view.trail_id == outfit.trail, "official outfit visible locally and to an opponent"):
+	if not _check(roster[0].latest("match").snapshot.appearances[seat] == outfit and view.skin_id == outfit.skin
+			and view.trail_id == outfit.trail and view.impact_id == outfit.impact, "official three-slot outfit visible locally and to an opponent"):
 		return false
 	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT and game.account.profile.coins == prior + 20, "result and exactly one reward for " + id):
 		return false

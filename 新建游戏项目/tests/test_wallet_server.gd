@@ -40,7 +40,7 @@ func _disk_wallet(directory: String) -> void:
 		return
 	var id := "test account".sha256_text()
 	var peer_id := "another account".sha256_text()
-	var starter_set := ["milk_frog", "chubby", "bean_bun", "basic"]
+	var starter_set := ["milk_frog", "chubby", "bean_bun", "basic", "tap"]
 	var initial := store.profile(id)
 	_check(initial.coins == 0 and initial.owned.size() == starter_set.size()
 			and starter_set.all(func(item): return item in initial.owned), "initial three skins and basic trail")
@@ -60,7 +60,7 @@ func _disk_wallet(directory: String) -> void:
 	_check(store.transaction(id, "shop_buy", "stars", op).code == "purchased", "repeat receipt")
 	_check(store.transaction(id, "shop_buy", "stars", "14".repeat(16)).code == "owned", "second operation, no double debit")
 	_check(store.transaction(id, "shop_buy", "chubby", op).code == "conflict", "different item with same transaction")
-	_check(store.transaction(id, "shop_equip", "stars", "15".repeat(16)).profile.equipped == {"skin":"milk_frog", "trail":"stars"}, "independent gear slots")
+	_check(store.transaction(id, "shop_equip", "stars", "15".repeat(16)).profile.equipped == {"skin":"milk_frog", "trail":"stars", "impact":"tap"}, "independent gear slots")
 	var restart := Store.new()
 	_check(restart.open(directory) and restart.profile(id) == store.profile(id), "restart restores wallet, inventory and gear")
 	_check(restart.transaction(id, "shop_buy", "stars", op).code == "purchased", "receipt survives restart")
@@ -119,7 +119,8 @@ func _upgrade_starters(directory: String) -> void:
 	DirAccess.remove_absolute(staged)
 	var migrated := store.profile(id)
 	var expected := old.duplicate(true)
-	expected.owned.append("bean_bun")
+	expected.owned.append_array(["bean_bun", "tap"])
+	expected.equipped.impact = "tap"
 	expected.revision += 1
 	_check(migrated.get("revision") == expected.revision and Records.read(path) == expected,
 			"grant only missing starter, preserve currency, paid items, gear and receipts")
@@ -155,7 +156,7 @@ func _cached_starters(directory: String) -> void:
 		client.submit("equip", "basic")
 		client.submit("equip", "whale_girl")
 		client.submit("buy", "whale_girl")
-		_check(client.outfit() == {"skin":"bean_bun","trail":"basic"} and client.profile.equipped == old.equipped
+		_check(client.outfit() == {"skin":"bean_bun","trail":"basic","impact":"tap"} and client.profile.equipped == old.equipped
 				and client.wardrobe_profile().equipped == client.outfit() and client.profile.coins == 25
 				and not client.profile.owned.has("whale_girl"), "only owned slots change offline, latest choice wins")
 		var restart := ClientAccount.new()

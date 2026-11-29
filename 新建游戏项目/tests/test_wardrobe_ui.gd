@@ -50,8 +50,8 @@ func _run() -> void:
 		page._stage._sample_motion()
 	var preview_ball = page._stage.ball
 	var visible_stars := false
-	for point: Vector2 in preview_ball._stars:
-		if point.distance_to(preview_ball.position) > preview_ball._radius:
+	for i in preview_ball.vfx.particle_count():
+		if preview_ball.vfx.particle_position(i).distance_to(preview_ball.position) > preview_ball._radius:
 			visible_stars = true
 	_check(visible_stars, "star trail obscured by the preview ball")
 	if not captures.is_empty() and DisplayServer.get_name() != "headless":
@@ -60,7 +60,18 @@ func _run() -> void:
 		await _tap("Pose_" + pose)
 		_check(page._pose == pose, "preview motion failed " + pose)
 	await _tap("Trial")
-	_check(actions.back() == {"verb": "try", "payload": {"skin": "bean_bun", "trail": "stars"}}, "off-grid two-slot trial")
+	_check(actions.back() == {"verb": "try", "payload": {"skin": "bean_bun", "trail": "stars", "impact": "tap"}}, "off-grid trial includes default contact effect")
+	await _tap("Slot_impact")
+	await _tap("Item_prism")
+	_check(page._pose == "bounce" and page._stage.ball.impact_id == "prism", "selected contact effect previews its actual bounce")
+	await _tap("Trial")
+	_check(actions.back().payload == {"skin": "bean_bun", "trail": "stars", "impact": "prism"}, "three independent trial slots")
+	if not captures.is_empty() and DisplayServer.get_name() != "headless":
+		page._stage.motion("bounce")
+		for i in 41:
+			page._stage._sample_motion()
+		await _capture("prism_contact")
+	await _tap("Slot_trail")
 	_check(profile.balance == 0 and profile.owned.size() == 2 and profile.equipped.skin == "milk_frog", "preview wrote formal state")
 	await _tap("Primary")
 	_check(actions.back().verb == "connect", "offline unlock should open connection")
@@ -73,7 +84,7 @@ func _run() -> void:
 	page.hide()
 	profile.owned.append_array(["chubby", "bean_bun"])
 	page.resume(profile, true)
-	_check(page._slot == "trail" and page._preview_outfit == {"skin": "bean_bun", "trail": "stars"}, "connecting reset preview")
+	_check(page._slot == "trail" and page._preview_outfit == {"skin": "bean_bun", "trail": "stars", "impact": "prism"}, "connecting reset preview")
 	_check(page._wallet.text == "0", "connected browsing retains the compact wallet")
 	_check(root.gui_get_focus_owner() == page._page_buttons.shop, "return from connection page kept stale focus")
 	_check(page._primary.disabled and page._primary.text == "解锁" and page._hint.text == "还差 80 币", "insufficient funds feedback")

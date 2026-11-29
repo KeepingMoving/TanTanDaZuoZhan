@@ -183,9 +183,10 @@ func _test_competitions() -> void:
 	game.tuning.practice_seed = 24371
 	game._bot_skin_rng.seed = 40097
 	game._bot_trail_rng.seed = 3951
+	game._bot_impact_rng.seed = 8221
 	var saved_profile := game.account.profile.duplicate(true)
 	await _press_action("暂停")
-	await _press_action("返回设置")
+	await _press_action("返回大厅")
 	var original_size := root.size
 	for level in 3:
 		await process_frame
@@ -196,7 +197,7 @@ func _test_competitions() -> void:
 			return
 		var player_outfit: Dictionary = saved_profile.equipped
 		if level == 0:
-			player_outfit = {"skin": "milk_mouse", "trail": "stars"}
+			player_outfit = {"skin": "milk_mouse", "trail": "stars", "impact": "prism"}
 			game._open_wardrobe()
 			game._shop_action("try", player_outfit)
 		if not await _press_action("开始" + ModeCatalog.title("drum")):
@@ -254,7 +255,7 @@ func _test_competitions() -> void:
 					_check(root.get_visible_rect().encloses(game.hud.start_button.get_global_rect()), "restart clipped")
 					await _capture("results_%dx%d" % [target.x, target.y])
 		if level < 2:
-			await _press_action("更换难度")
+			await _press_action("返回大厅")
 			_check(game.screen == Game.Screen.INTRO and game.bots.is_empty(), "old bots survived return to setup")
 		else:
 			await _press_action("再来一局")
@@ -266,11 +267,13 @@ func _test_competitions() -> void:
 
 func _check_practice_outfits(player_outfit: Dictionary) -> Array:
 	var player := game.court._balls[0].view
-	_check(player.skin_id == player_outfit.skin and player.trail_id == player_outfit.trail, "bot draw replaced player's equipped or trial outfit")
+	_check(player.skin_id == player_outfit.skin and player.trail_id == player_outfit.trail and player.impact_id == player_outfit.impact,
+			"bot draw replaced player's equipped or trial outfit")
 	var unlocked_only := true
 	var skins := PackedStringArray()
 	var outfits := []
 	var seen_trails := {}
+	var seen_impacts := {}
 	var catalog_trails := Catalog.ids("trail")
 	for seat in range(1, game.court.seat_count()):
 		var view := game.court._balls[seat].view
@@ -279,10 +282,13 @@ func _check_practice_outfits(player_outfit: Dictionary) -> Array:
 		_check(view.skin_id != player.skin_id and not skins.has(view.skin_id), "avoidable duplicate practice skin")
 		skins.append(view.skin_id)
 		seen_trails[view.trail_id] = int(seen_trails.get(view.trail_id, 0)) + 1
-		outfits.append([view.skin_id, view.trail_id])
+		_check(view.impact_id in Catalog.ids("impact"), "bot got a non-catalog collision effect")
+		seen_impacts[view.impact_id] = true
+		outfits.append([view.skin_id, view.trail_id, view.impact_id])
 		if view.skin_id not in game.account.profile.owned:
 			unlocked_only = false
 	_check(not unlocked_only, "practice bots were restricted to the starter inventory")
+	_check(seen_impacts.size() == mini(Catalog.ids("impact").size(), outfits.size()), "available impact effects were skipped")
 	_check(seen_trails.size() == mini(catalog_trails.size(), outfits.size()), "available trail varieties were skipped")
 	if not catalog_trails.is_empty():
 		var expected_min := floori(float(outfits.size()) / catalog_trails.size())

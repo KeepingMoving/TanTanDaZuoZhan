@@ -21,6 +21,8 @@ const Postcard = preload("res://ui/drum_postcard.gd")
 const Standings = preload("res://ui/drum_standings.gd")
 const Instrument := preload("res://ui/match/instrument.gd")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
+const MatchSheet := preload("res://ui/match/match_sheet.gd")
+const RankMedal := preload("res://ui/match/rank_medal.gd")
 const INK := Color("#193e59")
 const MUTED := Color("#40687a")
 const PAPER := Color("#fffdf3")
@@ -34,6 +36,10 @@ var _safe := Control.new()
 var _play := Control.new()
 var _shade := ColorRect.new()
 var _menu := Panel.new()
+var _sheet := MatchSheet.new()
+var _headline_row := HBoxContainer.new()
+var _medal := RankMedal.new()
+var _reveal_tween: Tween
 var _sound := Sound.new()
 var _font := SystemFont.new()
 var _bold := SystemFont.new()
@@ -63,6 +69,9 @@ var _final_board := Standings.new()
 var _final_scroll := ScrollContainer.new()
 var _standings: Array[Dictionary] = []
 var _art: Panel
+var _stage := ColorRect.new()
+var _stage_material := ShaderMaterial.new()
+var _signature: Label
 var _sky := TextureRect.new()
 var _tag := NicknameTag.new()
 var _best_badge := preload("res://ui/sky/personal_best_badge.gd").new()
@@ -115,6 +124,7 @@ var _combo: Label
 var _eyebrow: Label
 var _headline: Label
 var _description: Label
+var _pause_progress := ProgressBar.new()
 var _detail: Label
 var _combo_tween: Tween
 var _results := false
@@ -243,9 +253,19 @@ func _build_card() -> void:
 	_safe.add_child(_menu)
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true))
+	_menu.add_child(_sheet)
+	_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_art = _panel(_menu, MINT, 16)
+	_stage_material.shader = MatchSheet.Ticket
+	_stage_material.set_shader_parameter("portrait_stage", true)
+	_stage.material = _stage_material
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.add_child(_stage)
+	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art.add_child(_postcard)
+	_signature = _label(_art, "", 15, Color("#153e49"), true)
+	_signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_postcard.avatar_button.pressed.connect(_open_shop.bind(true))
 	_art.add_child(_best_badge)
 	_art.add_child(_tag)
@@ -287,8 +307,24 @@ func _build_card() -> void:
 	_sheet_header.add_child(_sheet_title)
 	_sheet_header.add_theme_constant_override("separation", 9)
 	_eyebrow = _label(_sheet_header, "", 13, MUTED, true)
-	_headline = _label(_copy, "", 40, INK, true)
+	_eyebrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var tag_style := _surface(Color("#ffffffa6"), 9)
+	tag_style.content_margin_left = 8
+	tag_style.content_margin_right = 8
+	_eyebrow.add_theme_stylebox_override("normal", tag_style)
+	_headline_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_headline_row.add_theme_constant_override("separation", 9)
+	_copy.add_child(_headline_row)
+	_headline_row.add_child(_medal)
+	_headline = _label(_headline_row, "", 40, INK, true)
+	_headline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_description = _label(_copy, "", 18, INK)
+	_pause_progress.show_percentage = false
+	_pause_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_progress.custom_minimum_size.y = 5
+	_pause_progress.add_theme_stylebox_override("background", _surface(Color("#a7cec5"), 3))
+	_pause_progress.add_theme_stylebox_override("fill", _surface(Color("#258a83"), 3))
+	_copy.add_child(_pause_progress)
 	_detail = _label(_copy, "", 15, MUTED)
 	for label: Label in [_headline, _description, _detail]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -368,7 +404,7 @@ func focus_wardrobe_button() -> void:
 	else:
 		_boutique.grab_focus()
 
-func set_outfit(skin: String, trail: String, trying := false) -> void:
+func set_outfit(skin: String, trail: String, trying := false, impact: String = Catalog.DEFAULT_IMPACT) -> void:
 	var product := Catalog.item(skin)
 	if product == null or product.slot != "skin":
 		product = Catalog.item(Catalog.DEFAULT_SKIN)
@@ -378,7 +414,10 @@ func set_outfit(skin: String, trail: String, trying := false) -> void:
 	_boutique.tooltip_text = "商店与衣柜"
 	if trying:
 		var effect := Catalog.item(trail)
-		_boutique.tooltip_text = "本场试用  ·  %s  /  %s" % [product.label, effect.label if effect else "基础尾迹"]
+		var contact := Catalog.item(impact)
+		_boutique.tooltip_text = "本场试用  ·  %s  /  %s  /  %s" % [product.label,
+				effect.label if effect else Catalog.item(Catalog.DEFAULT_TRAIL).label,
+				contact.label if contact else Catalog.item(Catalog.DEFAULT_IMPACT).label]
 
 func _select_mode(id: String) -> void:
 	selected_mode = id
@@ -406,7 +445,7 @@ func _activate_card() -> void:
 	else:
 		start_requested.emit()
 
-func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
 	var entering := not _home or not _menu.visible
 	_set_home(true)
 	set_playing_mode(selected_mode)
@@ -424,6 +463,8 @@ func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: i
 	_change.show()
 	_postcard.show()
 	_final_scroll.hide()
+	_pause_progress.max_value = maxi(1, round_seconds)
+	_pause_progress.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
 	_button.text = "开始" + Modes.title(selected_mode)
 	_practice_art.set_mode(selected_mode)
@@ -472,7 +513,8 @@ func set_online_seat(seat: int) -> void:
 	_pause.tooltip_text = _pause.accessibility_name
 	_pause_glyph.set_indicator(1 if seat >= 0 else 0, Instrument.MINT)
 
-func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "") -> void:
+func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "", friend_room := false) -> void:
+	var entering := not _results or not _menu.is_visible_in_tree()
 	_set_home(false)
 	_boutique.hide()
 	_paused = false
@@ -480,11 +522,12 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	_count_box.hide()
 	_levels.hide()
 	_mode_buttons.hide()
-	_change.text = "返回大厅" if _online_seat >= 0 else "更换难度"
+	_change.text = "返回房间" if friend_room else "返回大厅"
 	_change.show()
 	_postcard.hide()
 	_final_scroll.show()
-	_final_scroll.scroll_vertical = 0
+	if entering:
+		_final_scroll.scroll_vertical = 0
 	if _standings.is_empty():
 		_standings.append({"seat": maxi(0, _online_seat), "name": _nickname, "score": score, "rank": 1, "best_combo": best_combo})
 	_final_board.set_standings(_standings)
@@ -512,8 +555,17 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 				summary = "%s %d 条命   ·   存活 %.1f 秒" % [life_text, row.get("rank_lives", score), row.get("survival", 0.0)]
 	if not wallet_text.is_empty():
 		winner += "\n" + wallet_text
-	_show_card("在线结算" if _online_seat >= 0 else "自由练习", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
-	_animate_card()
+	_medal.show()
+	_medal.set_placement(my_rank)
+	_pause_progress.hide()
+	_stage.hide()
+	_signature.hide()
+	_art.add_theme_stylebox_override("panel", _surface(Color("#fffcf0"), 16, true, Color("#e3c389")))
+	_headline.add_theme_color_override("font_color", Color("#815020"))
+	_description.add_theme_color_override("font_color", Color("#624429"))
+	_show_card("在线结算" if _online_seat >= 0 else "自由练习", "第 %d 名" % my_rank, summary, winner, "再来一局")
+	if entering:
+		_animate_sheet(true)
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
 	_eyebrow.text = eyebrow
@@ -528,6 +580,33 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 	_layout()
 	_button.grab_focus()
 
+func _animate_sheet(finished: bool) -> void:
+	_reset_reveal()
+	_sheet.present(finished)
+	_menu.modulate.a = 0.85
+	_reveal_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_reveal_tween.tween_property(_menu, "modulate:a", 1.0, 0.20)
+	if finished:
+		_medal.celebrate()
+		_final_board.celebrate()
+		if _medal.tier < 4:
+			_medal.pivot_offset = _medal.size * 0.5
+			_medal.scale = Vector2.ONE * 0.68
+			_medal.rotation = -0.14
+			_reveal_tween.tween_property(_medal, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_BACK)
+			_reveal_tween.tween_property(_medal, "rotation", 0.0, 0.38)
+		_final_scroll.modulate.a = 0.3
+		_reveal_tween.tween_property(_final_scroll, "modulate:a", 1.0, 0.32).set_delay(0.08)
+
+func _reset_reveal() -> void:
+	if _reveal_tween:
+		_reveal_tween.kill()
+	_menu.modulate = Color.WHITE
+	_medal.scale = Vector2.ONE
+	_medal.rotation = 0.0
+	_medal.stop()
+	_final_scroll.modulate = Color.WHITE
+
 func _set_home(value: bool) -> void:
 	if _home == value:
 		return
@@ -536,6 +615,11 @@ func _set_home(value: bool) -> void:
 	_tag.visible = value
 	_best_badge.visible = value
 	_sheet_header.visible = not value
+	_sheet.visible = not value
+	_headline_row.visible = not value
+	_stage.hide()
+	_signature.hide()
+	_reset_reveal()
 	for label: Label in [_eyebrow, _headline, _description, _detail]:
 		label.visible = not value
 	_practice_art.visible = value
@@ -547,8 +631,7 @@ func _set_home(value: bool) -> void:
 		_art.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	else:
 		_actions.vertical = false
-		_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true, Color.WHITE))
-		_art.add_theme_stylebox_override("panel", Instrument.paper_frame())
+		_menu.add_theme_stylebox_override("panel", _surface(Color.TRANSPARENT, 24, true))
 	_style_button(_button, true)
 	_style_button(_change, false)
 	for action: Button in [_button, _change]:
@@ -615,12 +698,22 @@ func show_paused() -> void:
 	_levels.hide()
 	_postcard.show()
 	_final_scroll.hide()
-	_change.text = "离开比赛" if _online_seat >= 0 else "返回设置"
+	_medal.hide()
+	_stage.show()
+	_signature.text = _nickname
+	_signature.visible = not _nickname.is_empty()
+	_pause_progress.visible = _online_seat < 0
+	_pause_progress.value = _seconds_left
+	_art.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_headline.add_theme_color_override("font_color", Color("#174e55"))
+	_description.add_theme_color_override("font_color", Color("#22676b"))
+	_change.text = "离开比赛" if _online_seat >= 0 else "返回大厅"
 	_change.show()
 	if _online_seat >= 0:
 		_show_card("在线对战", "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
 	else:
-		_show_card("自由练习", "已暂停", "剩余时间  " + _time.text, "", "继续对局")
+		_show_card("自由练习", "已暂停", "剩余时间   " + _time.text, "", "继续对局")
+	_animate_sheet(false)
 
 func hide_paused() -> void:
 	_paused = false
@@ -786,35 +879,45 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	var margin := 12.0 if small else 20.0
 	var size_limit := area - Vector2.ONE * margin * 2.0
 	var card_size: Vector2
-	var pad := 14.0 if small else 22.0
-	var gap := 14.0 if small else 26.0
+	var pad := 16.0 if small else 26.0
+	var gap := 16.0 if small else 28.0
 	_side_padding = 0.0 if stacked else pad
 	_available_card_height = size_limit.y
 	if stacked:
 		card_size.x = minf(size_limit.x, 520.0)
-		card_size.y = minf(size_limit.y, card_size.x * 1.42 + 44.0)
-		var art_height := clampf(card_size.y * 0.38, 105.0, card_size.y - (245.0 if _results else 265.0))
-		_place(_art, pad, pad, card_size.x - 2.0 * pad, art_height)
-		_copy.position = Vector2(pad + 3, pad + art_height + gap)
+		card_size.y = minf(size_limit.y, card_size.x * 1.34 + 42.0)
+		var art_height := clampf(card_size.y * 0.40, 94.0, card_size.y - (245.0 if _results else 233.0))
+		var art_top := card_size.y - pad - art_height if _results else pad
+		var copy_top := pad if _results else pad + art_height + gap
+		_place(_art, pad, art_top, card_size.x - 2.0 * pad, art_height)
+		_copy.position = Vector2(pad + 3, copy_top)
 		_copy_space = Vector2(card_size.x - 2.0 * pad - 6, card_size.y - 2.0 * pad - art_height - gap)
 	else:
-		card_size.x = minf(size_limit.x, maxf(600.0, minf(area.x * 0.84, area.y * 1.68)))
-		card_size.y = minf(size_limit.y, clampf(area.y * 0.58, 240.0, 410.0))
-		var art_width := card_size.x * (0.32 if small else 0.37)
-		_place(_art, pad, pad, art_width, card_size.y - 2.0 * pad)
-		_copy.position = Vector2(pad + art_width + gap, pad)
+		card_size.x = minf(size_limit.x, maxf(615.0, minf(area.x * 0.82, area.y * 1.76)))
+		card_size.y = minf(size_limit.y, clampf(area.y * (0.63 if _results else 0.58), 241.0, 352.0))
+		var art_width := card_size.x * (0.36 if _results else 0.39)
+		var art_x := card_size.x - pad - art_width if _results else pad
+		var copy_x := pad if _results else pad + art_width + gap
+		_place(_art, art_x, pad, art_width, card_size.y - 2.0 * pad)
+		_copy.position = Vector2(copy_x, pad)
 		_copy_space = Vector2(card_size.x - 2.0 * pad - art_width - gap, card_size.y - 2.0 * pad)
 	_menu.size = card_size
 	_preferred_card_height = card_size.y
 	_menu.position = ((area - card_size) * 0.5).round()
-	_copy.add_theme_constant_override("separation", 5 if small else 8)
-	_headline.add_theme_font_size_override("font_size", 29 if small or _headline.text.length() > 10 else 38)
+	_copy.add_theme_constant_override("separation", 7 if small else 12)
+	_sheet_title.custom_minimum_size = Vector2(92, 26) if small else Vector2(115, 33)
+	_medal.custom_minimum_size = Vector2(45, 58) if small else Vector2(68, 86)
+	_headline.add_theme_font_size_override("font_size", 32 if small else 48)
 	_description.add_theme_font_size_override("font_size", 15 if small else 18)
 	_detail.add_theme_font_size_override("font_size", 13 if small else 15)
 	_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_button.custom_minimum_size = Vector2(100, 40 if small else 46)
+	_button.custom_minimum_size = Vector2(92, 41 if small else 47)
 	_change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_change.custom_minimum_size = Vector2(90, 40 if small else 46)
+	_change.custom_minimum_size = Vector2(86, 41 if small else 47)
+	_button.add_theme_font_size_override("font_size", 16 if small else 18)
+	_change.add_theme_font_size_override("font_size", 15 if small else 16)
+	_button_palette(_button, Color("#ffd364") if _results else Color("#1a817b"), Color("#ae712a") if _results else Color("#165e63"), Color("#613c19") if _results else Color.WHITE)
+	_button_palette(_change, Color("#fff9e9") if _results else Color("#f1faf3"), Color("#ccae79") if _results else Color("#93bcb6"), INK)
 	for option: Button in _levels.get_children():
 		option.custom_minimum_size.y = 36 if small else 42
 	_fit_copy()
@@ -867,7 +970,10 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 func _layout_showcase() -> void:
 	var extent := _art.size
 	if not _home:
-		_place(_postcard, 0, 0, extent.x, extent.y)
+		_stage_material.set_shader_parameter("sheet_size", extent)
+		var signature_h := clampf(extent.y * 0.13, 20, 32)
+		_place(_postcard, 4, 3, extent.x - 8, maxf(0, extent.y - signature_h - 5))
+		_place(_signature, 6, extent.y - signature_h - 5, extent.x - 12, signature_h)
 		return
 	var badge_w := minf(extent.x * 0.90, clampf(extent.y * 0.60, 156, 245))
 	var badge_h := badge_w / 4.4

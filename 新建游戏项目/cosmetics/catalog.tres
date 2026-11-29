@@ -13,6 +13,11 @@
 [ext_resource type="Texture2D" path="res://cosmetics/mimi/portrait.tres" id="mimi"]
 [ext_resource type="Texture2D" path="res://cosmetics/wawa/portrait.tres" id="wawa"]
 [ext_resource type="Texture2D" path="res://cosmetics/milk_mouse/portrait.tres" id="milk_mouse"]
+[ext_resource type="Resource" path="res://vfx/presets/basic_trail.tres" id="basic_fx"]
+[ext_resource type="Resource" path="res://vfx/presets/star_trail.tres" id="star_fx"]
+[ext_resource type="Resource" path="res://cosmetics/products/comet.tres" id="Comet"]
+[ext_resource type="Resource" path="res://vfx/presets/pearl_impact.tres" id="pearl_fx"]
+[ext_resource type="Resource" path="res://cosmetics/products/prism.tres" id="Prism"]
 
 [sub_resource type="Resource" id="Frog"]
 script = ExtResource("product")
@@ -110,6 +115,7 @@ id = "basic"
 slot = "trail"
 label = "基础尾迹"
 starter = true
+vfx = ExtResource("basic_fx")
 
 [sub_resource type="Resource" id="Stars"]
 script = ExtResource("product")
@@ -117,8 +123,18 @@ id = "stars"
 slot = "trail"
 price = 80
 label = "跳跳星"
-trail_style = "stars"
+vfx = ExtResource("star_fx")
+preview_color = Color(1, 0.85, 0.65, 1)
+
+[sub_resource type="Resource" id="Tap"]
+script = ExtResource("product")
+id = "tap"
+slot = "impact"
+label = "珍珠轻响"
+starter = true
+vfx = ExtResource("pearl_fx")
+preview_color = Color(0.73, 0.83, 0.96, 1)
 
 [resource]
 script = ExtResource("catalog")
-products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars")])
+products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars"), ExtResource("Comet"), SubResource("Tap"), ExtResource("Prism")])

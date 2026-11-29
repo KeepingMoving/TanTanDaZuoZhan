@@ -1,6 +1,7 @@
 extends RefCounted
 ## Presentation and local input for one assigned seat. Scores and positions come from the host.
 const Court := preload("res://arena/drum_court.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 const Hud := preload("res://ui/drum_hud.gd")
 const Wire := preload("res://network/drum_wire.gd")
 const ModeWorld := preload("res://modes/mode_world.gd")
@@ -24,6 +25,7 @@ var _full_pull := false
 var _local_wait := 0.0
 var _cooldown := 0.8
 var _seen_hit := 0
+var _seen_impact := 0
 
 func _init(endpoint: Wire, field: Court, overlay: Hud) -> void:
 	wire = endpoint
@@ -38,9 +40,10 @@ func begin(info: Dictionary) -> void:
 	_awaiting_board = false
 	_next_seq = int(info.get("last_seq", 0)) + 1
 	_seen_hit = 0
+	_seen_impact = 0
 	_full_pull = false
 	_local_wait = 0.0
-	latest.clear()
+	latest = {}
 	_from.clear()
 	court.reset_court(0, int(info.count) - 1)
 	court.set_viewer(seat)
@@ -67,7 +70,8 @@ func accept(frame: Dictionary) -> bool:
 	if frame.has("appearances"):
 		var outfits: Array = frame.appearances
 		for index in mini(outfits.size(), players.size()):
-			court.set_seat_outfit(index, outfits[index].skin, outfits[index].trail)
+			var outfit: Dictionary = outfits[index]
+			court.set_seat_outfit(index, outfit.skin, outfit.trail, outfit.get("impact", Catalog.DEFAULT_IMPACT))
 		if seat < outfits.size():
 			hud.set_outfit(outfits[seat].skin, outfits[seat].trail)
 	if frame.has("drums"):
@@ -121,6 +125,13 @@ func accept(frame: Dictionary) -> bool:
 		hud.escape_status(state, seat)
 	hud.update_items(mine.grow, mine.speed)
 	hud.show_countdown(frame.ready)
+	for event: Array in frame.get("impacts", []):
+		var serial := int(event[0])
+		if serial <= _seen_impact:
+			continue
+		_seen_impact = serial
+		if not first and int(frame.tick) - int(event[1]) <= Engine.physics_ticks_per_second * 0.25:
+			court.present_impact(event[2], event[3], event[4])
 	for hit: Dictionary in frame.hits:
 		if hit.serial <= _seen_hit:
 			continue

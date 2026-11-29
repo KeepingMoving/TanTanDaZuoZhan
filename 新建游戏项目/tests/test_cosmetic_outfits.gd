@@ -32,9 +32,17 @@ func check(ok: bool, description: String) -> void:
 func _catalog() -> void:
 	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"])
 	check(Catalog.ids("skin") == skins, "skin display order")
-	check(Catalog.ids("trail") == PackedStringArray(["basic", "stars"]), "trail display order")
+	check(Catalog.ids("trail") == PackedStringArray(["basic", "stars", "comet"]), "trail display order")
+	check(Catalog.ids("impact") == PackedStringArray(["tap", "prism"]), "contact effect display order")
+	for id: String in ["comet", "prism"]:
+		var template := load("res://cosmetics/products/%s.tres" % id) as CatalogModel.Product
+		check(template != null and template == Catalog.item(id), "shop registers the editable " + id + " product")
+	for slot: String in ["trail", "impact"]:
+		for id in Catalog.ids(slot):
+			var recipe := Catalog.item(id).vfx
+			check(recipe != null and recipe.trigger == (0 if slot == "trail" else 1), "matching VFX recipe " + id)
 	check(Catalog.item("missing") == null, "missing product")
-	check(Catalog.starter_ids() == ["milk_frog", "chubby", "bean_bun", "basic"], "starter grants")
+	check(Catalog.starter_ids() == ["milk_frog", "chubby", "bean_bun", "basic", "tap"], "starter grants")
 	check(Catalog.item("basic").price == 0 and Catalog.item("stars").price == 80, "trail prices")
 	var atlas_paths := {}
 	for id in skins:
@@ -90,6 +98,13 @@ func _bot_skin_draw() -> void:
 	for start in [0, 2, 4]:
 		var batch := trails.slice(start, start + 2)
 		check(batch.has("stars") and batch.has(future_trail.id), "new trails participate in every complete draw")
+	var future_impact := CatalogModel.Product.new()
+	future_impact.id = "future_impact_fixture"
+	future_impact.slot = "impact"
+	catalog.products.append(future_impact)
+	catalog.products.append(Catalog.item("prism"))
+	var impacts := catalog.draw_bot_impacts(2, rng)
+	check(impacts.has("prism") and impacts.has(future_impact.id), "new impact joins independent draw")
 
 func _presentation() -> void:
 	var ball := BallView.new()
@@ -98,11 +113,11 @@ func _presentation() -> void:
 	ball.identity_color = Color.TEAL
 	for i in 32:
 		ball.advance(Vector2.RIGHT * 22 * (i + 1), Vector2.RIGHT * 1320, DT)
-	check(ball.skin_id == "chubby" and not ball._stars.is_empty() and ball._stars.size() <= ball.MAX_STARS,
+	check(ball.skin_id == "chubby" and ball.vfx.particle_count() > 0 and ball.vfx.particle_count() <= ball.vfx.capacity,
 			"star trail must be visible and bounded")
 	for i in 20:
 		ball.advance(ball.position, Vector2.ZERO, DT)
-	check(ball._stars.is_empty(), "stars must expire at rest")
+	check(ball.vfx.particle_count() == 0, "stars must expire at rest")
 	ball.reset(Vector2(128, 77), 66.0)
 	check(ball.skin_id == "chubby" and ball.trail_id == "stars" and ball.identity_color == Color.TEAL,
 			"respawn should preserve outfit and player color")

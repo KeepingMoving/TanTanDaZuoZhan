@@ -51,6 +51,8 @@ func _layout_art() -> void:
 		_title_rect = Rect2(Vector2(center_x - logo_size.x * 0.5, 0), logo_size)
 	var free_h := size.y - _title_rect.size.y
 	var plinth := _fitted(PODIUM, Vector2(size.x * 0.76, free_h * 0.27))
+	if not home:
+		plinth = Vector2(size.x * 0.66, free_h * 0.09)
 	var feet := Vector2(center_x, size.y - plinth.y * 0.76 - free_h * 0.05)
 	_podium_rect = Rect2(feet - Vector2(plinth.x * 0.5, plinth.y * 0.18), plinth)
 	var figure := _fitted(portrait, Vector2(size.x * 0.67, free_h * 0.80))
@@ -65,7 +67,14 @@ func _draw() -> void:
 		return
 	if home:
 		draw_texture_rect(TITLE, _title_rect, false)
-	draw_texture_rect(PODIUM, _podium_rect, false)
+	if home:
+		draw_texture_rect(PODIUM, _podium_rect, false)
+	else:
+		var base := _podium_rect.get_center()
+		draw_set_transform(base + Vector2(0, 4), 0.0, Vector2(1, 0.16))
+		draw_circle(Vector2.ZERO, _podium_rect.size.x * 0.5, Color("#2a787c"), true, -1, true)
+		draw_set_transform(base, 0.0, Vector2(1, 0.16))
+		draw_circle(Vector2.ZERO, _podium_rect.size.x * 0.5, Color("#e0efcc"), true, -1, true)
 	var feet := Vector2(_figure_rect.get_center().x, _figure_rect.end.y)
 	draw_set_transform(feet + Vector2(0, 1), 0.0, Vector2(1, 0.16))
 	draw_circle(Vector2.ZERO, _figure_rect.size.x * 0.34, Color("#71432140"), true, -1.0, true)

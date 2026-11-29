@@ -100,7 +100,7 @@ func _exercise() -> void:
 	var second_id := await _play_one(peers[0], 3, true, peers[2])
 	if second_id == "" or not _check(second_id != first_id, "separate room rematch"):
 		return
-	if not await _press("返回大厅") or not await _until(func(): return _button("离开房间") != null, "result returns to original friend room"):
+	if not await _press("返回房间") or not await _until(func(): return _button("离开房间") != null, "result returns to original friend room"):
 		return
 	_check(game.lobby._room.code == code and game.screen == Game.Screen.NET_LOBBY, "room code and lobby preserved")
 	print("PASS main scene: address, create/join, four ready, host start, real seat 0/3 gestures, score, sealed results, replay and return")

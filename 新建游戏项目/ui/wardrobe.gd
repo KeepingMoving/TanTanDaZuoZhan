@@ -15,8 +15,8 @@ const PAPER := SkyStyle.WHITE
 const MINT := Color("#d6f7e7")
 const GOLD := Color("#ffca68")
 const SUN := Color("#774710")
-const DEFAULTS := {"skin": "milk_frog", "trail": "basic"}
-const SLOT_NAMES := {"skin": "球体皮肤", "trail": "滚动特效"}
+const DEFAULTS := preload("res://cosmetics/catalog.gd").DEFAULT_OUTFIT
+const SLOT_NAMES := {"skin": "球体皮肤", "trail": "滚动特效", "impact": "碰撞特效"}
 const CARD_GAP := 8
 const POSES := {"still": "静止", "roll": "滚动", "aim": "拉弓", "bounce": "反弹"}
 
@@ -212,7 +212,7 @@ func update_profile(profile: Dictionary, online: bool, notice := "", pending := 
 	_render()
 
 func resume(profile: Dictionary, online: bool) -> void:
-	# Returning from the connection screen keeps both preview slots and the selected catalog tab.
+	# Returning from the connection screen keeps the preview outfit and the selected catalog tab.
 	update_profile(profile, online)
 	if online and _unlock_on_connect == _selected() and not _owns(_selected()) and not _primary.disabled:
 		_confirming = true
@@ -255,7 +255,8 @@ func _set_slot(slot: String) -> void:
 	_confirming = false
 	_notice = ""
 	_refresh_items()
-	_set_pose("roll" if slot == "trail" else "still")
+	var pose: String = {"trail": "roll", "impact": "bounce"}.get(slot, "still")
+	_set_pose(pose)
 	_render()
 
 func _set_pose(id: String) -> void:
@@ -305,7 +306,7 @@ func _refresh_items() -> void:
 func _render() -> void:
 	var id := _selected()
 	var product = Catalog.item(id)
-	_stage.outfit(_preview_outfit.skin, _preview_outfit.trail)
+	_stage.outfit(_preview_outfit.skin, _preview_outfit.trail, _preview_outfit.impact)
 	_stage_name.text = product.label
 	_wallet.text = str(_balance())
 	_wallet.accessibility_name = "游戏币余额 %d" % _balance()

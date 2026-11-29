@@ -48,6 +48,7 @@ var _practice_trial := {}
 var _last_equipped := {}
 var _bot_name_rng := RandomNumberGenerator.new()
 var _bot_skin_rng := RandomNumberGenerator.new()
+var _bot_impact_rng := RandomNumberGenerator.new()
 var _bot_trail_rng := RandomNumberGenerator.new()
 
 
@@ -91,8 +92,8 @@ func _practice_outfit() -> Dictionary:
 
 func _show_home_outfit() -> void:
 	var outfit := _practice_outfit()
-	court.set_seat_outfit(0, outfit.skin, outfit.trail)
-	hud.set_outfit(outfit.skin, outfit.trail, not _practice_trial.is_empty())
+	court.set_seat_outfit(0, outfit.skin, outfit.trail, outfit.impact)
+	hud.set_outfit(outfit.skin, outfit.trail, not _practice_trial.is_empty(), outfit.impact)
 
 func _rename_player(value: String) -> void:
 	var saved := account.set_nickname(value)
@@ -174,7 +175,7 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 				lobby.return_to_practice()
 			else:
 				_show_setup()
-			_practice_trial = {"skin": data.skin, "trail": data.trail}
+			_practice_trial = {"skin": data.skin, "trail": data.trail, "impact": data.get("impact", Catalog.DEFAULT_IMPACT)}
 			_show_intro()
 		"back":
 			wardrobe.hide()
@@ -227,7 +228,8 @@ func _end_network_match(info: Dictionary) -> void:
 		reward_text = "完赛 +%d 游戏币" % info.reward
 		if account.online:
 			reward_text += "   ·   余额 %d 币" % int(account.profile.coins)
-	hud.show_result(mine.score, mine.best_combo, info.snapshot.get("mode_state", {}).get("reason", ""), reward_text)
+	var friend_room := not str(info.get("code", "")).is_empty()
+	hud.show_result(mine.score, mine.best_combo, info.snapshot.get("mode_state", {}).get("reason", ""), reward_text, friend_room)
 
 func _restart() -> void:
 	if screen == Screen.NET_RESULT:
@@ -267,13 +269,15 @@ func start_round() -> void:
 	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
 	simulation.set_roster(Names.practice_roster(account.nickname, court.seat_count() - 1, _bot_name_rng))
 	var outfit := _practice_outfit()
-	court.set_seat_outfit(0, outfit.skin, outfit.trail)
+	court.set_seat_outfit(0, outfit.skin, outfit.trail, outfit.impact)
 	hud.set_outfit(outfit.skin, outfit.trail)
 	var bot_skins := Catalog.draw_bot_skins(court.seat_count() - 1, outfit.skin, _bot_skin_rng)
 	var bot_trails := Catalog.draw_bot_trails(bot_skins.size(), _bot_trail_rng)
+	var bot_impacts := Catalog.draw_bot_impacts(bot_skins.size(), _bot_impact_rng)
 	for index in bot_skins.size():
 		var trail := bot_trails[index] if index < bot_trails.size() else Catalog.DEFAULT_TRAIL
-		court.set_seat_outfit(index + 1, bot_skins[index], trail)
+		var impact := bot_impacts[index] if index < bot_impacts.size() else Catalog.DEFAULT_IMPACT
+		court.set_seat_outfit(index + 1, bot_skins[index], trail, impact)
 	_practice_trial.clear()
 	simulation.drum_scored.connect(_on_drum_hit)
 	round_state = simulation.rules

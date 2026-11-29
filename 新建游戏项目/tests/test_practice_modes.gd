@@ -103,6 +103,6 @@ func _play(id: String, level: int) -> bool:
 			id, level, game.round_state.tick / 60.0, table[0].score, watched])
 	if level == 1:
 		await _capture(id + "_results")
-	await _press_action("更换难度")
+	await _press_action("返回大厅")
 	_check(game.screen == Game.Screen.INTRO and game.world.layer == null and game.court.seat_count() == 1, "old round leaked into setup")
 	return true

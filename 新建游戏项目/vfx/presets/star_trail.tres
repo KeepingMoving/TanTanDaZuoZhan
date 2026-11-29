@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ToyEffectRecipe" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://vfx/effect_recipe.gd" id="recipe"]
+
+[resource]
+script = ExtResource("recipe")
+trigger = 0
+glyph = 1
+palette = PackedColorArray(1, 0.83, 0.35, 1, 1, 0.91, 0.58, 1)
+lifetime = 0.30
+particle_size = 7.4
+spacing = 19.0
+scatter = 7.0
+speed = 15.0
+gravity = -38.0

@@ -3,14 +3,7 @@ extends Node2D
 
 const Catalog := preload("res://cosmetics/catalog.tres")
 const CREAM := Color("#fff1ce")
-const STAR_LIFETIME := 0.30
-const STAR_SPACING := 19.0
-const MAX_STARS := 7
-# Clockwise silhouette, reused for each star without spawning particle nodes.
-const STAR := [Vector2(0,-1), Vector2(0.26,-0.38), Vector2(0.95,-0.31),
-	Vector2(0.43,0.14), Vector2(0.59,0.81), Vector2(0,0.46),
-	Vector2(-0.59,0.81), Vector2(-0.43,0.14), Vector2(-0.95,-0.31), Vector2(-0.26,-0.38)]
-static var _star_shape := PackedVector2Array(STAR)
+const Particles := preload("res://vfx/effect_emitter.gd")
 static var _arrow_tip := PackedVector2Array([Vector2(0, 0), Vector2(-16, 8), Vector2(-12, 0), Vector2(-16, -8)])
 static var _foot_arc := PackedVector2Array([
 	Vector2(-0.88, 0), Vector2(-0.68, 0.09), Vector2(-0.35, 0.15), Vector2(0, 0.17),
@@ -46,38 +39,47 @@ var _charge := 0.0
 var _cooldown := 0.0
 var _kick := 0.0
 var _kick_direction := Vector2.RIGHT
-var _trail := PackedVector2Array()
-var _stars := PackedVector2Array()
-var _star_age := PackedFloat32Array()
-var _star_travel := 0.0
-var _star_side := 1.0
+var impact_id := Catalog.DEFAULT_IMPACT
+var _impact := Catalog.item(Catalog.DEFAULT_IMPACT)
+var render_vfx := true
+var vfx := Particles.new()
 var _roll := 0.0
 
 
-func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEFAULT_TRAIL) -> void:
+func _init() -> void:
+	vfx.show_behind_parent = true
+	add_child(vfx)
+
+
+func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEFAULT_TRAIL,
+		impact: String = Catalog.DEFAULT_IMPACT) -> void:
 	var body := Catalog.item(skin)
 	if body == null or body.slot != "skin":
 		body = Catalog.item(Catalog.DEFAULT_SKIN)
 	var effect := Catalog.item(trail)
 	if effect == null or effect.slot != "trail":
 		effect = Catalog.item(Catalog.DEFAULT_TRAIL)
-	if skin_id == body.id and trail_id == effect.id:
+	var hit := Catalog.item(impact)
+	if hit == null or hit.slot != "impact":
+		hit = Catalog.item(Catalog.DEFAULT_IMPACT)
+	if skin_id == body.id and trail_id == effect.id and impact_id == hit.id:
 		return
 	skin_id = body.id
 	_body = body
 	_effect = effect
 	trail_id = effect.id
-	_clear_trail()
+	_impact = hit
+	impact_id = hit.id
+	vfx.clear()
 	queue_redraw()
 
 
 func reset(spawn: Vector2, radius: float) -> void:
 	z_index = 2 if _mine() else 1
-	position = spawn
+	place(spawn)
 	_radius = radius
 	_sync_name()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_clear_trail()
 	_roll = 0.0
 	_power = 0.0
 	_charge = 0.0
@@ -86,6 +88,12 @@ func reset(spawn: Vector2, radius: float) -> void:
 	_kick = 0.0
 	protection = 0.0
 	queue_redraw()
+
+
+func place(center: Vector2) -> void:
+	position = center
+	vfx.position = -center
+	vfx.clear()
 
 
 func set_radius(value: float) -> void:
@@ -149,66 +157,27 @@ func set_cooldown(remaining_ratio: float) -> void:
 	queue_redraw()
 
 
-func advance(center: Vector2, velocity: Vector2, delta: float) -> void:
-	if center == position and is_zero_approx(_kick) and _trail.is_empty() and _stars.is_empty():
+func advance(center: Vector2, _velocity: Vector2, delta: float) -> void:
+	if render_vfx:
+		vfx.advance(delta)
+	if center == position and is_zero_approx(_kick):
 		return
 	var movement := center - position
 	if _body.rolling_tilt > 0.0:
 		_roll = fmod(_roll + (movement.x + 0.5 * movement.y) / maxf(1.0, _radius), TAU)
-	if _effect.trail_style == "stars":
-		_advance_stars(movement, delta)
-	elif velocity.length_squared() > 180.0 * 180.0:
-		_trail.append(position)
-		if _trail.size() > 7:
-			_trail.remove_at(0)
-	elif not _trail.is_empty():
-		_trail.remove_at(0)
+	if render_vfx and delta > 0.0 and not movement.is_zero_approx():
+		vfx.travel(_effect.vfx, position, center, _tint())
 	position = center
+	vfx.position = -center
 	_kick = move_toward(_kick, 0.0, delta * 5.5)
 	queue_redraw()
 
-func _clear_trail() -> void:
-	_trail.clear()
-	_stars.clear()
-	_star_age.clear()
-	_star_travel = 0.0
-	_star_side = 1.0
-
-func _advance_stars(movement: Vector2, delta: float) -> void:
-	for i in _star_age.size():
-		_star_age[i] += delta
-	while not _star_age.is_empty() and _star_age[0] >= STAR_LIFETIME:
-		_star_age.remove_at(0)
-		_stars.remove_at(0)
-	_star_travel += movement.length()
-	if _star_travel < STAR_SPACING or movement.is_zero_approx():
-		return
-	_star_travel = fmod(_star_travel, STAR_SPACING)
-	var normal := movement.normalized().orthogonal()
-	_stars.append(position + normal * _radius * 0.31 * _star_side)
-	_star_side *= -1.0
-	_star_age.append(0.0)
-	if _stars.size() > MAX_STARS:
-		_star_age.remove_at(0)
-		_stars.remove_at(0)
+func play_impact(point: Vector2, normal: Vector2) -> void:
+	if render_vfx:
+		vfx.burst(_impact.vfx, point, normal, _tint())
 
 
 func _draw() -> void:
-	var tint := _tint()
-	for i in _trail.size():
-		var fraction := float(i + 1) / 8.0
-		draw_circle(_trail[i] - position, _radius * (0.13 + 0.51 * fraction),
-			Color(tint, 0.29 * fraction), true, -1.0, true)
-	for i in _stars.size():
-		var progress := clampf(_star_age[i] / STAR_LIFETIME, 0.0, 1.0)
-		var center := _stars[i] - position + Vector2.UP * 5.0 * sin(PI * progress)
-		var scale_factor := minf(_radius * 0.29, 10.0) * (1.0 - 0.50 * progress)
-		var angle := progress * 0.9
-		draw_set_transform(center, angle, Vector2.ONE * scale_factor)
-		draw_colored_polygon(_star_shape, Color(Color("#b47841"), 0.83 * (1.0 - progress)))
-		draw_set_transform(center, angle, Vector2.ONE * scale_factor * 0.78)
-		draw_colored_polygon(_star_shape, Color(Color("#ffdf80"), 1.0 - progress))
-	draw_set_transform(Vector2.ZERO)
 	if _power > 0.0:
 		_draw_arrow()
 	var native_size := _body.portrait.get_size()

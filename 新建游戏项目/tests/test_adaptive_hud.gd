@@ -141,6 +141,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			errors.append("result list or difficulty action clipped at %s" % shape)
 		if hud._final_board.rows != ordered or not hud._headline.text.contains("第 5 名") or not hud._detail.text.contains("2 位选手并列第一"):
 			errors.append("final standings lost an entrant, tie or player's rank")
+		if not hud._medal.is_visible_in_tree() or hud._change.text != "返回大厅" or hud._sheet._particles.particle_count() == 0:
+			errors.append("result lost its local rank celebration or lobby route")
 		hud.start_button.pressed.emit()
 		hud._change.pressed.emit()
 		hud.show_play()
@@ -185,8 +187,10 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.set_playing_mode("drum")
 		hud._pause.pressed.emit()
 		hud.show_paused()
-		if not hud.blocks_input(Vector2.ONE) or not hud._pickup_timer.paused or hud._change.text != "返回设置":
+		if not hud.blocks_input(Vector2.ONE) or not hud._pickup_timer.paused or hud._change.text != "返回大厅":
 			errors.append("pause did not lock play or give a return route")
+		if hud._medal.is_visible_in_tree() or not hud._pause_progress.is_visible_in_tree() or hud._sheet.is_processing():
+			errors.append("offline pause should display remaining time without the finale effects")
 		hud.start_button.pressed.emit()
 		hud.hide_paused()
 		if not hud._play.is_visible_in_tree() or not hud._items_box.is_visible_in_tree() or hud._pickup_timer.paused:
@@ -208,7 +212,27 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud._rank_tween.custom_step(0.20)
 		if not hud._live_board.visible or not hud.blocks_input(bottom_row) or hud._ranking.get_global_rect() != expanded:
 			errors.append("expanding the rankings failed to restore correct bounds at %s" % shape)
+	for placement in [1, 2, 3, 4, 7, 10]:
+		hud.show_play()
+		var finishers: Array[Dictionary] = [
+			{"name":"同名次选手","seat":1,"score":80,"rank":placement},
+			{"name":"本机选手","seat":0,"score":80,"rank":placement},
+		]
+		hud.update_standings(finishers)
+		hud.show_result(80, 1)
+		if hud._medal.tier != mini(placement, 4) or hud._medal.is_processing() != (placement <= 3):
+			errors.append("incorrect medal or animation for rank %d" % placement)
+		hud._sheet._process(0.32)
+		hud.show_result(80, 1)
+		if not hud._sheet._second_volley:
+			errors.append("duplicate finish restarted the confetti for rank %d" % placement)
+		if placement <= 3:
+			hud._medal._process(1.6)
+			if hud._medal.is_processing():
+				errors.append("podium medal must settle after its entrance")
 	hud.show_intro(180, 30, 2, 0)
+	if hud._sheet._particles.particle_count() > 0 or hud._medal.is_processing():
+		errors.append("result effects leaked back into the lobby")
 	if hud._levels.is_visible_in_tree() or hud._eyebrow.is_visible_in_tree():
 		errors.append("zero-bot practice should hide bot difficulty and roster")
 	viewport.queue_free()

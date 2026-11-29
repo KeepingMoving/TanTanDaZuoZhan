@@ -1,7 +1,7 @@
 extends Button
 ## A single inventory entry. One button owns touch, keyboard focus and the thumbnail.
 const SkyStyle := preload("res://ui/sky_surface.gd")
-const Preview := preload("res://ui/wardrobe_preview.gd")
+const Emitter := preload("res://vfx/effect_emitter.gd")
 const Product := preload("res://cosmetics/catalog_item.gd")
 const Coin := preload("res://ui/wardrobe_coin.gd")
 var product: Product
@@ -12,7 +12,8 @@ var _chosen := false
 var _shell := StyleBoxFlat.new()
 var _inset := StyleBoxFlat.new()
 var _ring := StyleBoxFlat.new()
-var _icon: Control
+var _icon: Emitter
+var _sample_bounds := Rect2()
 var _lift := 0.0
 var _transition: Tween
 
@@ -28,12 +29,21 @@ func configure(data: Product, font: Font) -> void:
 	_inset = SkyStyle.box(data.preview_color.lerp(Color("#fff2ce"), 0.40), 10)
 	_ring = SkyStyle.box(Color.TRANSPARENT, 11, Color("#286f82"))
 	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	if data.portrait == null:
-		var icon := Preview.TrailIcon.new()
-		icon.stars = data.trail_style == "stars"
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_icon = icon
-		add_child(icon)
+	if data.portrait == null and data.vfx != null:
+		# Freeze one sample on the shelf. Only the selected item needs a running preview.
+		_inset.bg_color = Color("#354b59").lerp(data.preview_color, 0.14)
+		_icon = Emitter.new()
+		add_child(_icon)
+		if data.slot == "trail":
+			_icon.travel(data.vfx, Vector2(-92, 18), Vector2(72, -12), data.preview_color)
+		else:
+			_icon.burst(data.vfx, Vector2.ZERO, Vector2.UP)
+		_icon.advance(minf(0.16, data.vfx.lifetime * 0.35))
+		if _icon.particle_count() > 0:
+			_sample_bounds.position = _icon.particle_position(0)
+			for i in range(1, _icon.particle_count()):
+				_sample_bounds = _sample_bounds.expand(_icon.particle_position(i))
+		_sample_bounds = _sample_bounds.grow(data.vfx.particle_size * 1.8)
 	mouse_entered.connect(_animate_lift.bind(1.0))
 	mouse_exited.connect(_animate_lift.bind(0.0))
 	focus_entered.connect(queue_redraw)
@@ -63,8 +73,10 @@ func _set_lift(value: float) -> void:
 
 func _position_icon() -> void:
 	if _icon:
-		_icon.position = Vector2(size.x * 0.20, 11)
-		_icon.size = Vector2(size.x * 0.6, maxf(20, size.y - 51))
+		var area := Rect2(12, 12, maxf(1, size.x - 24), maxf(1, size.y - 57))
+		var fit := minf(area.size.x / _sample_bounds.size.x, area.size.y / _sample_bounds.size.y)
+		_icon.scale = Vector2.ONE * fit
+		_icon.position = area.get_center() - _sample_bounds.get_center() * fit
 
 func _draw() -> void:
 	if product == null or size.x < 1.0:
@@ -76,7 +88,7 @@ func _draw() -> void:
 	draw_style_box(_inset, plate)
 	var center := plate.get_center()
 	var radius := minf(plate.size.x, plate.size.y) * 0.43
-	draw_circle(center, radius, Color("#fffae87d"), true, -1, true)
+	draw_circle(center, radius, Color("#fffae81c") if _icon else Color("#fffae87d"), true, -1, true)
 	var shadow := center + Vector2(0, radius * 0.76)
 	draw_set_transform(shadow, 0.0, Vector2(1, 0.15))
 	draw_circle(Vector2.ZERO, radius * 0.78, Color("#5e5c4921"), true, -1, true)

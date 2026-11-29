@@ -1,5 +1,5 @@
 extends Control
-## Display the same ball and trail used on the court, with repeatable demo motions.
+## Display the same dressed ball and contact effects used on the court.
 
 const Ball := preload("res://ball/milk_ball.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
@@ -9,32 +9,13 @@ var title_space := 0.0
 var platform: Texture2D
 var _skin := "milk_frog"
 var _trail := "basic"
+var _impact := Catalog.DEFAULT_IMPACT
 var _pose := "still"
 var _age := 0.0
 var _accumulator := 0.0
 var _bounce_side := 0
 var _glow := GradientTexture2D.new()
 var _arrival: Tween
-
-class TrailIcon extends Control:
-	var stars := false
-
-	func _draw() -> void:
-		var center := size * 0.5
-		var scale_factor := minf(size.x, size.y) / 36.0
-		draw_set_transform(center, -0.25, Vector2.ONE * scale_factor)
-		if stars:
-			for point: Vector2 in [Vector2(-12, 5), Vector2(-4, 2), Vector2(7, -2)]:
-				var radius := 2.5 + (point.x + 12.0) * 0.25
-				var poly := PackedVector2Array()
-				for corner in 10:
-					var direction := Vector2.from_angle(-PI * 0.5 + corner * PI / 5.0)
-					poly.append(point + direction * (radius if corner % 2 == 0 else radius * 0.48))
-				draw_colored_polygon(poly, Color("#b88028"))
-		else:
-			for i in 5:
-				draw_circle(Vector2(-13 + i * 6, 2 - i), 1.7 + 0.65 * i,
-						Color("#4c8c80").lerp(Color("#b6d6c6"), (4 - i) * 0.18), true, -1.0, true)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -52,12 +33,13 @@ func _ready() -> void:
 	resized.connect(_reset_motion)
 	_reset_motion()
 
-func outfit(skin: String, trail: String) -> void:
-	if skin == _skin and trail == _trail:
+func outfit(skin: String, trail: String, impact: String = Catalog.DEFAULT_IMPACT) -> void:
+	if skin == _skin and trail == _trail and impact == _impact:
 		return
 	_skin = skin
 	_trail = trail
-	ball.set_outfit(skin, trail)
+	_impact = impact
+	ball.set_outfit(skin, trail, impact)
 	if is_visible_in_tree() and is_inside_tree():
 		if _arrival:
 			_arrival.kill()
@@ -120,7 +102,9 @@ func _sample_motion() -> void:
 			point.y -= _radius() * 0.38 * sin(x * PI)
 			var side := floori(_age * 0.90 + 0.5)
 			if side != _bounce_side:
-				ball.kick(Vector2.RIGHT)
+				var normal := Vector2.LEFT if side % 2 == 1 else Vector2.RIGHT
+				ball.kick(normal)
+				ball.play_impact(point - normal * _radius(), normal)
 				_bounce_side = side
 	ball.advance(point, (point - ball.position) / STEP, STEP)
 

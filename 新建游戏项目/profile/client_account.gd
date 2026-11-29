@@ -8,7 +8,7 @@ signal authentication_failed(message: String)
 const Wire := preload("res://network/drum_wire.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const Names := preload("res://profile/player_names.gd")
-const DEFAULT_OUTFIT := {"skin": "milk_frog", "trail": "basic"}
+const DEFAULT_OUTFIT := preload("res://cosmetics/catalog.gd").DEFAULT_OUTFIT
 var storage := "user://players/default"
 var endpoint := "127.0.0.1:24680"
 var profile := {}
@@ -60,7 +60,7 @@ func attach(wire: Wire) -> void:
 	_wire.event_received.connect(_receive)
 
 func outfit() -> Dictionary:
-	var result: Dictionary = profile.get("equipped", DEFAULT_OUTFIT).duplicate()
+	var result := DEFAULT_OUTFIT.merged(profile.get("equipped", {}), true)
 	for slot: String in _local_wear:
 		var item: String = _local_wear[slot].item
 		if item in profile.owned:
@@ -282,7 +282,10 @@ static func _valid_profile(data: Dictionary) -> bool:
 		return false
 	if typeof(data.get("coins")) not in [TYPE_INT, TYPE_FLOAT] or typeof(data.get("revision")) not in [TYPE_INT, TYPE_FLOAT]:
 		return false
-	return data.coins >= 0 and data.revision >= 0 and data.get("owned") is Array and data.get("equipped") is Dictionary and data.equipped.get("skin") is String and data.equipped.get("trail") is String
+	return (data.coins >= 0 and data.revision >= 0
+			and data.get("owned") is Array and data.get("equipped") is Dictionary
+			and data.equipped.get("skin") is String and data.equipped.get("trail") is String
+			and data.equipped.get("impact", DEFAULT_OUTFIT.impact) is String)
 
 static func _valid_id(value: String) -> bool:
 	return value.length() == 32 and value.is_valid_hex_number(false)

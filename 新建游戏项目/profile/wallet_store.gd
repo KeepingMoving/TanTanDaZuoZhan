@@ -2,7 +2,7 @@ extends RefCounted
 ## One authoritative writer per store directory. An account mutation is durable before publication.
 const Catalog := preload("res://cosmetics/catalog.tres")
 const Files := preload("res://profile/ledger_files.gd")
-const DEFAULT_GEAR := {"skin": "milk_frog", "trail": "basic"}
+const DEFAULT_GEAR := preload("res://cosmetics/catalog.gd").DEFAULT_OUTFIT
 var _directory := ""
 var _accounts := {}
 var _loaded_backup := {}
@@ -50,8 +50,10 @@ func _account(account: String) -> Dictionary:
 					if source != path:
 						_loaded_backup[account] = true
 					var entitled := Catalog.include_starters(restored.owned)
-					if entitled != restored.owned:
+					var equipped := DEFAULT_GEAR.merged(restored.equipped, true)
+					if entitled != restored.owned or equipped != restored.equipped:
 						restored.owned = entitled
+						restored.equipped = equipped
 						restored.revision += 1
 						if not _save(restored):
 							return {}
@@ -78,6 +80,8 @@ func _valid_account(record: Dictionary, account: String) -> bool:
 	if not record.get("owned") is Array or not record.get("equipped") is Dictionary:
 		return false
 	if record.equipped.get("skin") not in record.owned or record.equipped.get("trail") not in record.owned:
+		return false
+	if record.equipped.has("impact") and record.equipped.impact not in record.owned:
 		return false
 	return record.get("operations", {}) is Dictionary and record.get("rewards", {}) is Dictionary and record.get("revision", 0) is int
 

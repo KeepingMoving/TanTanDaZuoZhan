@@ -3,6 +3,7 @@ const Modes := preload("res://modes/match_modes.gd")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const SkyStyle := preload("res://ui/sky_surface.gd")
 const Preview := preload("res://ui/wardrobe_preview.gd")
+const DEFAULT_OUTFIT := preload("res://cosmetics/catalog.gd").DEFAULT_OUTFIT
 ## A scrollable lobby sheet. All actions go through its controller.
 
 signal action(name: String)
@@ -56,7 +57,8 @@ func _ready() -> void:
 func present(page: String, data: Dictionary) -> void:
 	var mode: String = data.get("mode", "drum")
 	var outfit: Dictionary = data.get("outfit", {})
-	_display.outfit(outfit.get("skin", "milk_frog"), outfit.get("trail", "basic"))
+	_display.outfit(outfit.get("skin", DEFAULT_OUTFIT.skin), outfit.get("trail", DEFAULT_OUTFIT.trail),
+			outfit.get("impact", DEFAULT_OUTFIT.impact))
 	var title := Modes.title(mode)
 	var old_scroll := _scroll.scroll_vertical if page == _last_page else 0
 	_last_page = page
