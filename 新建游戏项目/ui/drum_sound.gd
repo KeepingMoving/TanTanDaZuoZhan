@@ -3,17 +3,25 @@ extends Node
 
 const MIX_RATE := 22050
 var _drum: AudioStreamPlayer
+var _rival: AudioStreamPlayer
 var _launch: AudioStreamPlayer
 var _pickup: AudioStreamPlayer
 
 func _ready() -> void:
 	_drum = _make_player(_make_sample(0.25, true), -7.0)
+	_rival = _make_player(_drum.stream as AudioStreamWAV, -19.0)
+	_rival.max_polyphony = 2
 	_launch = _make_player(_make_sample(0.13, false), -12.0)
 	_pickup = _make_player(_pickup_chime(), -12.0)
 
 func hit(combo: int) -> void:
 	_drum.pitch_scale = 1.0 + 0.045 * mini(maxi(combo - 1, 0), 7)
 	_drum.play()
+
+func rival_hit(combo: int, proximity: float) -> void:
+	_rival.volume_db = lerpf(-30.0, -16.0, clampf(proximity, 0.0, 1.0))
+	_rival.pitch_scale = 0.85 + 0.03 * mini(maxi(combo - 1, 0), 6)
+	_rival.play()
 
 func launch() -> void:
 	_launch.pitch_scale = 1.0

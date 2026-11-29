@@ -10,6 +10,8 @@ const SlingTests := preload("res://tests/test_sling.gd")
 const CourtTests := preload("res://tests/test_drum_court.gd")
 const ItemTests := preload("res://tests/test_drum_items.gd")
 const LayoutTests := preload("res://tests/test_adaptive_hud.gd")
+const BotTests := preload("res://tests/test_drum_bot.gd")
+const MultiBallTests := preload("res://tests/test_multiball.gd")
 const STEP := 1.0 / 60.0
 
 var errors := PackedStringArray()
@@ -28,34 +30,43 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1152, 648)
 	errors.append_array(SlingTests.run())
 	errors.append_array(CourtTests.run())
 	errors.append_array(ItemTests.run())
+	errors.append_array(BotTests.run())
+	errors.append_array(MultiBallTests.run())
 	errors.append_array(await LayoutTests.run(self))
 	_test_round_rules()
 	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = main.instantiate()
+	# Isolate the original aiming and scoring fixtures from other competitors.
+	game.tuning = game.tuning.duplicate()
+	game.tuning.practice_bot_count = 0
+	game.tuning.practice_seed = 1
 	root.add_child(game)
 	current_scene = game
 	# Drive the same fixed-step callback explicitly to test all 10,800 ticks in seconds.
 	game.set_physics_process(false)
 	await process_frame
 	await process_frame
-	await _capture("01_intro")
-	var button: Button = game.hud.find_children("*", "Button", true, false).front()
+	var button := game.hud.start_button
 	if resize_check:
 		var initial_size := root.size
 		for size_to_test: Vector2i in [Vector2i(1440, 810), Vector2i(960, 432),
 				Vector2i(720, 450), Vector2i(480, 720), initial_size]:
 			await _resize_window(size_to_test)
 			_check(root.get_visible_rect().encloses(button.get_global_rect()), "start button clipped after live resize")
-			var card := button.get_parent().get_parent() as Panel
+			var card := game.hud.modal_card
 			var bottom_gap := card.get_global_rect().end.y - button.get_global_rect().end.y
 			_check(bottom_gap * root.size.y / root.get_visible_rect().size.y >= 10.0,
 					"button overflows card padding at %s" % size_to_test)
 			await _capture("intro_%dx%d" % [size_to_test.x, size_to_test.y])
 	_check(button.is_visible_in_tree(), "intro must contain a visible start button")
 	_click(button.get_global_rect().get_center())
+	game.suspended = false
+	_finish_countdown()
 	_check(game.screen == Game.Screen.PLAY, "start button did not enter play")
 	if game.screen != Game.Screen.PLAY:
 		_finish()
@@ -112,13 +123,117 @@ func _run() -> void:
 	game._physics_process(STEP)
 	_check(game.round_state.score == seal and game.round_state.tick == 10800, "result mutated after the deadline")
 	await _capture("04_result")
+	await process_frame
+	await process_frame
 	_click(button.get_global_rect().get_center())
+	_finish_countdown()
 	_check(game.screen == Game.Screen.PLAY and game.round_state.score == 0
 			and not game.court.ice and game.round_state.best_combo == 0, "restart must reset the session")
 	print("Opening chain: %d hits / %d points. End-to-end result: %d points." % [normal_hits, normal_score, seal])
 	await _check_pickup_and_resize()
+	await _test_competitions()
 	_finish()
 
+func _finish_countdown() -> void:
+	_check(game.screen == Game.Screen.COUNTDOWN, "expected ready countdown, got screen %d, paused=%s, difficulty=%d" %
+			[game.screen, game.manual_pause, game.hud.selected_difficulty])
+	if game.screen != Game.Screen.COUNTDOWN:
+		return
+	var start := game.court.position_of(0)
+	_touch(Vector2(300, 290), true)
+	_touch(Vector2(180, 290), false)
+	for i in game.tuning.ready_seconds * Engine.physics_ticks_per_second:
+		game._physics_process(STEP)
+	_check(game.screen == Game.Screen.PLAY and game.round_state.tick == 0
+			and game.court.position_of(0) == start and not game.round_state.has_launched,
+			"ready countdown consumed game time or allowed an early shot")
+
+func _press_action(label: String) -> bool:
+	# Container layout settles on idle frames after switching cards.
+	await process_frame
+	await process_frame
+	for button: Button in game.hud.find_children("*", "Button", true, false):
+		if button.text == label and button.is_visible_in_tree():
+			_click(button.get_global_rect().get_center())
+			if label == "开始击鼓" and game.screen == Game.Screen.INTRO:
+				var hovered := root.gui_get_hovered_control()
+				errors.append("Start click at %s over %s in %s, card %s" % [button.get_global_rect(),
+						hovered.get_path() if hovered else "outside", root.get_visible_rect(), game.hud.modal_card.get_global_rect()])
+			return true
+	errors.append("missing action: " + label)
+	return false
+
+func _test_competitions() -> void:
+	game.tuning.practice_bot_count = Settings.practice_bot_count
+	game.tuning.practice_seed = 24371
+	await _press_action("暂停")
+	await _press_action("返回设置")
+	var original_size := root.size
+	for level in 3:
+		await process_frame
+		var label: String = ["低难度", "中难度", "高难度"][level]
+		if level == 0:
+			await _capture("practice_setup")
+		if not await _press_action(label) or not await _press_action("开始击鼓"):
+			return
+		game.suspended = false
+		_check(game.hud.selected_difficulty == level, "difficulty button did not select " + label)
+		_finish_countdown()
+		if game.screen != Game.Screen.PLAY:
+			return
+		_check(game.bots.size() == 6 and game.court.seat_count() == 7, "wrong default roster")
+		# Exercise a real human shot while the six brains control their own seats.
+		var finger := root.get_visible_rect().size * Vector2(0.47, 0.61)
+		_touch(finger, true)
+		_touch(finger - Vector2.RIGHT * root.get_visible_rect().size.y * 0.22, false)
+		_check(game.round_state.has_launched, "human input failed with six bots present")
+		for i in 90:
+			game._physics_process(STEP)
+		await _press_action("暂停")
+		var tick_before := game.round_state.tick
+		var pos_before := game.court.position_of(3)
+		for i in 75:
+			game._physics_process(STEP)
+		_check(game.manual_pause and game.round_state.tick == tick_before and game.court.position_of(3) == pos_before,
+				"pause advanced the clock or moved a rival")
+		await _press_action("继续对局")
+		if level == 1:
+			await _capture("practice_match")
+		for i in range(game.round_state.tick, 9000):
+			game._physics_process(STEP)
+		_check(game.court.ice and game.round_state.seconds_left() == 30, "seven-seat ice transition")
+		if level == 1:
+			await _capture("practice_ice")
+		for i in range(game.round_state.tick, 10800):
+			game._physics_process(STEP)
+		if game.screen != Game.Screen.RESULT:
+			errors.append("match did not finish at three minutes on " + label)
+			return
+		var rows := game.round_state.standings()
+		var scores := PackedInt32Array()
+		for seat in range(1, game.round_state.seats.size()):
+			var rival := game.round_state.seats[seat]
+			_check(rival.score > 0 and rival.launches > 1, "inactive bot %d on %s" % [seat, label])
+			scores.append(rival.score)
+		for index in range(1, rows.size()):
+			_check(rows[index - 1].score >= rows[index].score, "standings out of order")
+		print("Full match, %s, %d seats, scores by bot seat: %s" % [label, rows.size(), scores])
+		if level == 1:
+			await _capture("practice_results")
+			if resize_check:
+				for target: Vector2i in [Vector2i(960, 432), Vector2i(480, 720), original_size]:
+					await _resize_window(target)
+					_check(root.get_visible_rect().encloses(game.hud.start_button.get_global_rect()), "restart clipped")
+					await _capture("results_%dx%d" % [target.x, target.y])
+		if level < 2:
+			await _press_action("更换难度")
+			_check(game.screen == Game.Screen.INTRO and game.bots.is_empty(), "old bots survived return to setup")
+		else:
+			await _press_action("再来一局")
+			_check(game.hud.selected_difficulty == level and game.bots.size() == 6, "rematch changed roster or level")
+			_finish_countdown()
+			for player in game.round_state.seats:
+				_check(player.score == 0 and player.launches == 0, "rematch carried previous results")
 
 func _resize_window(size_to_test: Vector2i) -> void:
 	root.size = size_to_test
@@ -158,6 +273,12 @@ func _check_pickup_and_resize() -> void:
 		await _resize_window(original)
 
 func _test_round_rules() -> void:
+	var group := RoundState.new(Settings, 60, 3)
+	_check(group.begin_launch(1) and group.begin_launch(2) and not group.begin_launch(1), "cooldowns shared between seats")
+	_check(group.record_hit(0) == 0 and group.record_hit(1) == 10 and group.record_hit(2) == 10, "hit attributed to wrong ball")
+	var tied := group.standings()
+	_check(tied[0].seat == 1 and tied[1].seat == 2 and tied[0].rank == 1 and tied[1].rank == 1 and tied[2].rank == 3, "incorrect shared ranks")
+	_check(group.record_hit(2) == 20 and group.seats[1].combo == 1, "rival combo changed another player's streak")
 	var state := RoundState.new(Settings, 60)
 	_check(state.record_hit() == 0 and state.begin_launch(), "first launch eligibility")
 	_check(not state.begin_launch(), "cooldown must reject duplicate release")
@@ -228,5 +349,5 @@ func _finish() -> void:
 	for message in errors:
 		printerr("FAIL: " + message)
 	if errors.is_empty():
-		print("PASS: input, court physics, round, ice, random pickups, adaptive HUD and restart.")
+		print("PASS: input, physics, pickups, responsive HUD, three difficulties, seven seats, full matches, pause and rematch.")
 	quit(0 if errors.is_empty() else 1)

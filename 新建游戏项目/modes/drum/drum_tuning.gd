@@ -5,6 +5,11 @@ extends Resource
 @export_range(1, 180, 1) var ice_seconds: int = 30
 @export_range(1, 100, 1) var points_per_hit: int = 10
 @export_range(1, 10, 1) var ice_multiplier: int = 2
+@export_group("Offline practice")
+@export_range(0, 6, 1) var practice_bot_count: int = 6
+@export_range(0, 5, 1) var ready_seconds: int = 3
+## Set a non-negative seed to replay the same initial conditions and bot choices.
+@export var practice_seed: int = -1
 
 @export_group("Sling")
 @export_range(0.0, 0.1, 0.005) var deadzone_ratio: float = 0.02

@@ -3,7 +3,10 @@ extends Node2D
 
 const FROG: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres")
 const CREAM := Color("#fff1ce")
-const TEAL := Color("#247567")
+const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
+	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
+static var _badge_font := SystemFont.new()
+var seat := 0
 var _radius := 22.0
 var _aim_direction := Vector2.ZERO
 var _power := 0.0
@@ -15,6 +18,10 @@ var _trail := PackedVector2Array()
 
 
 func reset(spawn: Vector2, radius: float) -> void:
+	if _badge_font.font_names.is_empty():
+		_badge_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
+		_badge_font.font_weight = 700
+	z_index = 2 if seat == 0 else 1
 	position = spawn
 	_radius = radius
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -69,10 +76,11 @@ func advance(center: Vector2, velocity: Vector2, delta: float) -> void:
 
 
 func _draw() -> void:
+	var tint := seat_color(seat)
 	for i in _trail.size():
 		var fraction := float(i + 1) / 8.0
 		draw_circle(_trail[i] - position, _radius * (0.13 + 0.51 * fraction),
-			Color(1.0, 0.86, 0.40, 0.24 * fraction), true, -1.0, true)
+			Color(tint, 0.29 * fraction), true, -1.0, true)
 	if _power > 0.0:
 		_draw_arrow()
 	draw_set_transform(Vector2(0.03, 0.67) * _radius, 0.0, Vector2(0.78, 0.24))
@@ -88,6 +96,11 @@ func _draw() -> void:
 	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
 	draw_texture_rect(FROG, Rect2(-body_size * 0.5, body_size), false)
 	draw_set_transform(Vector2.ZERO)
+	var badge := Vector2(_radius * 0.65, -_radius * 0.68)
+	draw_circle(badge, 10.5, CREAM, true, -1.0, true)
+	draw_circle(badge, 8.9, tint, true, -1.0, true)
+	draw_string(_badge_font, badge + Vector2(-9, 4.5), "我" if seat == 0 else str(seat),
+			HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
 	if _cooldown > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _cooldown, 40, Color("#368878"), 2.5, true)
@@ -97,13 +110,17 @@ func _draw() -> void:
 
 
 func _draw_arrow() -> void:
-	var reach := _radius + 24.0 + _power * 88.0
+	var reach := _radius + 24.0 + _power * (88.0 if seat == 0 else 38.0)
 	var head := _aim_direction * reach
 	var normal := _aim_direction.orthogonal()
-	var accent := Color("#ed9759") if _charge >= 1.0 else TEAL
+	var accent := Color("#ed9759") if _charge >= 1.0 else seat_color(seat)
 	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, CREAM, 8.0, true)
 	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, accent, 4.4, true)
 	var shoulder := head - _aim_direction * 16.0
 	var arrow := PackedVector2Array([head, shoulder + normal * 7.0, shoulder - normal * 7.0])
 	draw_colored_polygon(arrow, accent)
 	draw_polyline(PackedVector2Array([arrow[1], head, arrow[2]]), CREAM, 2.0, true)
+
+
+static func seat_color(id: int) -> Color:
+	return SEAT_COLORS[posmod(id, SEAT_COLORS.size())]

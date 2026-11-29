@@ -2,9 +2,13 @@ extends CanvasLayer
 
 signal start_requested
 signal restart_requested
+signal setup_requested
+signal pause_requested
+signal resume_requested
 
 const Sound = preload("res://ui/drum_sound.gd")
 const Postcard = preload("res://ui/drum_postcard.gd")
+const Standings = preload("res://ui/drum_standings.gd")
 const INK := Color("#234943")
 const MUTED := Color("#45665e")
 const PAPER := Color("#fff9e9")
@@ -21,6 +25,24 @@ var _sound := Sound.new()
 var _font := SystemFont.new()
 var _bold := SystemFont.new()
 var _button := Button.new()
+var start_button: Button:
+	get: return _button
+var modal_card: Panel:
+	get: return _menu
+var selected_difficulty := 1
+var _levels := HBoxContainer.new()
+var _level_group := ButtonGroup.new()
+var _actions := HBoxContainer.new()
+var _change := Button.new()
+var _pause := Button.new()
+var _count_box: Panel
+var _count: Label
+var _paused := false
+var _postcard := Postcard.new()
+var _live_board := Standings.new()
+var _final_board := Standings.new()
+var _final_scroll := ScrollContainer.new()
+var _standings: Array[Dictionary] = []
 var _art: Panel
 var _copy := VBoxContainer.new()
 var _copy_space := Vector2.ZERO
@@ -41,13 +63,12 @@ var _shown_big := -1
 var _shown_speed := -1
 var _time: Label
 var _phase: Label
-var _score: Label
 var _combo: Label
 var _eyebrow: Label
 var _headline: Label
 var _description: Label
 var _detail: Label
-var _score_tween: Tween
+var _combo_tween: Tween
 var _results := false
 var _in_ice := false
 var _ice_caption := "双倍"
@@ -87,7 +108,17 @@ func _build_play_hud() -> void:
 	_time = _stat(_clock, "常规时间", "03:00")
 	_phase = _clock.get_node("Caption")
 	_ranking = _panel(_play, PAPER)
-	_score = _stat(_ranking, "第 1 名 · 奶蛙", "0 分")
+	_live_board.configure(false, _font, _bold)
+	_ranking.add_child(_live_board)
+	_live_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause.text = "暂停"
+	_style_button(_pause, false)
+	_play.add_child(_pause)
+	_pause.pressed.connect(func() -> void: pause_requested.emit())
+	_count_box = _panel(_play, INK, 20)
+	_count = _pill_label(_count_box, "", PAPER, true)
+	_count.add_theme_font_size_override("font_size", 38)
+	_count_box.hide()
 	_combo_box = _panel(_play, INK, 13)
 	_combo = _pill_label(_combo_box, "", PAPER, true)
 	_hint_box = _panel(_play, PAPER, 13)
@@ -122,10 +153,16 @@ func _build_card() -> void:
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true))
 	_art = _panel(_menu, MINT, 16)
-	var illustration := Postcard.new()
-	illustration.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_art.add_child(illustration)
-	illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.add_child(_postcard)
+	_postcard.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_art.add_child(_final_scroll)
+	_final_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_final_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_final_board.configure(true, _font, _bold)
+	_final_scroll.add_child(_final_board)
+	_final_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_final_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_copy.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu.add_child(_copy)
@@ -136,38 +173,98 @@ func _build_card() -> void:
 	_detail = _label(_copy, "", 15, MUTED)
 	for label: Label in [_headline, _description, _detail]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_button.add_theme_font_override("font", _bold)
-	_button.add_theme_font_size_override("font_size", 21)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_button.add_theme_color_override(state, PAPER)
-	_button.add_theme_stylebox_override("normal", _surface(INK, 13))
-	_button.add_theme_stylebox_override("hover", _surface(Color("#32675c"), 13))
-	_button.add_theme_stylebox_override("pressed", _surface(Color("#163c35"), 13))
-	_button.add_theme_stylebox_override("focus", _surface(Color.TRANSPARENT, 13, false, Color("#e19a6a")))
-	_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_copy.add_child(_button)
+	_copy.add_child(_levels)
+	_levels.add_theme_constant_override("separation", 5)
+	for i: int in range(3):
+		var option := Button.new()
+		option.text = ["低难度", "中难度", "高难度"][i]
+		option.toggle_mode = true
+		option.button_group = _level_group
+		option.button_pressed = i == selected_difficulty
+		_style_button(option, false)
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.pressed.connect(_select_difficulty.bind(i))
+		_levels.add_child(option)
+	_copy.add_child(_actions)
+	_actions.add_theme_constant_override("separation", 8)
+	_style_button(_button, true)
+	_actions.add_child(_button)
 	_button.pressed.connect(_activate_card)
+	_style_button(_change, false)
+	_actions.add_child(_change)
+	_change.pressed.connect(func() -> void: setup_requested.emit())
+
+func _style_button(button: Button, primary: bool) -> void:
+	button.add_theme_font_override("font", _bold)
+	button.add_theme_font_size_override("font_size", 17 if primary else 14)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, PAPER if primary or state == "font_pressed_color" else INK)
+	button.add_theme_color_override("font_hover_pressed_color", PAPER)
+	button.add_theme_stylebox_override("normal", _surface(INK if primary else MINT, 10))
+	button.add_theme_stylebox_override("hover", _surface(Color("#32675c") if primary else Color("#a9d9bf"), 10))
+	var pressed := _surface(Color("#163c35"), 10)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("hover_pressed", pressed)
+	button.add_theme_stylebox_override("focus", _surface(Color.TRANSPARENT, 10, false, Color("#e19a6a")))
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+func _select_difficulty(level: int) -> void:
+	selected_difficulty = level
 
 func _activate_card() -> void:
-	if _results:
+	if _paused:
+		resume_requested.emit()
+	elif _results:
 		restart_requested.emit()
 	else:
 		start_requested.emit()
 
-func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2) -> void:
+func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+	_paused = false
 	_results = false
+	_count_box.hide()
+	_standings.clear()
+	_live_board.set_standings(_standings)
+	_levels.visible = bot_count > 0
+	_change.hide()
+	_postcard.show()
+	_final_scroll.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
 	var duration := "%d 秒" % round_seconds
 	if round_seconds % 60 == 0:
 		@warning_ignore("integer_division")
 		duration = "%d 分钟" % (round_seconds / 60)
-	var description := "在空白处向后拉，拉满可蓄力。\n松手弹向鼓面，借反弹连续得分。"
-	var detail := "限时 %s   ·   最后 %d 秒冰面%s" % [duration, mini(ice_seconds, round_seconds), _ice_caption]
-	_show_card("弹弹大作战   /   离线练习", "小鼓游乐场", description, detail, "开始击鼓")
+	var description := "空白处反向拖动，拉满后按住蓄力。\n松手击鼓，一次弹射可连续得分。"
+	var detail := "%s一局   ·   最后 %d 秒冰面%s" % [duration, mini(ice_seconds, round_seconds), _ice_caption]
+	var roster := "1 位玩家 + %d 名人机" % bot_count if bot_count > 0 else "单人练习"
+	_show_card("离线练习   /   " + roster, "小鼓游乐场", description, detail, "开始击鼓")
+
+func update_standings(rows: Array[Dictionary]) -> void:
+	_standings.assign(rows)
+	_live_board.set_standings(rows)
 
 func show_result(score: int, best_combo: int) -> void:
+	_paused = false
 	_results = true
-	_show_card("离线击鼓   /   本局结算", "本场得分  %d" % score, "最长连击   %d 次" % best_combo, "再开一局，试试不同的反弹路线。", "再来一局")
+	_count_box.hide()
+	_levels.hide()
+	_change.text = "更换难度"
+	_change.show()
+	_postcard.hide()
+	_final_scroll.show()
+	_final_scroll.scroll_vertical = 0
+	if _standings.is_empty():
+		_standings.append({"seat": 0, "name": "奶蛙", "score": score, "rank": 1, "best_combo": best_combo})
+	_final_board.set_standings(_standings)
+	var winners := 0
+	var my_rank := 0
+	for row in _standings:
+		if row.rank == 1:
+			winners += 1
+		if row.seat == 0:
+			my_rank = int(row.rank)
+	var winner := "%d 位选手并列第一" % winners if winners > 1 else "%s夺冠" % _standings[0].name
+	_show_card("离线击鼓   /   本局结算", "你获得第 %d 名" % my_rank, "%d 分   ·   最长 %d 连击" % [score, best_combo], winner, "再来一局")
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
 	_eyebrow.text = eyebrow
@@ -183,6 +280,9 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 
 func show_play() -> void:
 	_results = false
+	_paused = false
+	_count_box.hide()
+	_pause.show()
 	_button.release_focus()
 	_shade.hide()
 	_menu.hide()
@@ -190,8 +290,32 @@ func show_play() -> void:
 	_hint_box.show()
 	_combo_box.hide()
 	_pickup_timer.stop()
+	_pickup_timer.paused = false
 	_pickup_box.hide()
 	update_items(0.0, 0.0)
+
+func show_countdown(seconds: int) -> void:
+	_count_box.visible = seconds > 0
+	_count.text = str(seconds)
+
+func show_paused() -> void:
+	_paused = true
+	_results = false
+	_pickup_timer.paused = true
+	_levels.hide()
+	_postcard.show()
+	_final_scroll.hide()
+	_change.text = "返回设置"
+	_change.show()
+	_show_card("离线击鼓", "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择人机难度并开局。", "继续对局")
+
+func hide_paused() -> void:
+	_paused = false
+	_pickup_timer.paused = false
+	_button.release_focus()
+	_menu.hide()
+	_shade.hide()
+	_play.show()
 
 func update_items(big_remaining: float, speed_remaining: float) -> void:
 	var big_seconds := ceili(maxf(big_remaining, 0.0))
@@ -205,7 +329,7 @@ func update_items(big_remaining: float, speed_remaining: float) -> void:
 		effects.append("变大  %d 秒" % big_seconds)
 	if speed_seconds > 0:
 		effects.append("加速  %d 秒" % speed_seconds)
-	_items.text = "   ·   ".join(effects)
+	_items.text = "  ·  ".join(effects)
 	_items_box.visible = not effects.is_empty()
 
 func show_pickup(kind: StringName) -> void:
@@ -214,11 +338,10 @@ func show_pickup(kind: StringName) -> void:
 	_pickup_box.show()
 	_pickup_timer.start(1.2)
 
-func update_status(seconds_left: int, score: int, combo: int, best_combo: int, ice: bool) -> void:
+func update_status(seconds_left: int, _score: int, combo: int, best_combo: int, ice: bool) -> void:
 	var safe_seconds := maxi(0, seconds_left)
 	@warning_ignore("integer_division")
 	_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
-	_score.text = "%d 分" % score
 	_combo.text = "%d 连击   ·   最高 %d" % [combo, best_combo]
 	_combo_box.visible = best_combo > 0
 	if _in_ice != ice:
@@ -228,11 +351,14 @@ func update_status(seconds_left: int, score: int, combo: int, best_combo: int, i
 
 func hit_feedback(combo: int, _points: int) -> void:
 	_sound.hit(combo)
-	if _score_tween:
-		_score_tween.kill()
-	_score.modulate = Color("#ed9e79")
-	_score_tween = create_tween()
-	_score_tween.tween_property(_score, "modulate", Color.WHITE, 0.32)
+	if _combo_tween:
+		_combo_tween.kill()
+	_combo.modulate = Color("#ffd199")
+	_combo_tween = create_tween()
+	_combo_tween.tween_property(_combo, "modulate", Color.WHITE, 0.32)
+
+func other_drum_hit(combo: int, proximity: float) -> void:
+	_sound.rival_hit(combo, proximity)
 
 func play_launch() -> void:
 	_hint_box.hide()
@@ -242,9 +368,9 @@ func play_full_charge() -> void:
 	_sound.full_charge()
 
 func blocks_input(screen_pos: Vector2) -> bool:
-	if _menu.visible:
+	if _menu.visible or _count_box.visible:
 		return true
-	for region: Control in [_brand, _clock, _ranking, _combo_box, _hint_box, _items_box, _pickup_box]:
+	for region: Control in [_brand, _clock, _ranking, _combo_box, _hint_box, _items_box, _pickup_box, _pause]:
 		if region.is_visible_in_tree() and region.get_global_rect().has_point(screen_pos):
 			return true
 	return false
@@ -264,7 +390,7 @@ func _layout() -> void:
 	# canvas_items/expand changes the logical short side at extreme aspect ratios.
 	# Account for physical window pixels too: reducing a desktop window shouldn't
 	# shrink text below a readable size while there is still space to reflow it.
-	var stacked := bounds.size.x < bounds.size.y * 1.08
+	var stacked := bounds.size.x < bounds.size.y * 0.92
 	var reference := Vector2(430, 690) if stacked else Vector2(1000, 605)
 	var minimum := Vector2(310, 450) if stacked else Vector2(540, 306)
 	var fit := minf(bounds.size.x / reference.x, bounds.size.y / reference.y)
@@ -297,12 +423,12 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	if stacked:
 		card_size.x = minf(size_limit.x, 520.0)
 		card_size.y = minf(size_limit.y, card_size.x * 1.42 + 44.0)
-		var art_height := clampf(card_size.y * 0.39, 105.0, card_size.y - 228.0)
+		var art_height := clampf(card_size.y * 0.38, 105.0, card_size.y - (245.0 if _results else 265.0))
 		_place(_art, pad, pad, card_size.x - 2.0 * pad, art_height)
 		_copy.position = Vector2(pad + 3, pad + art_height + gap)
 		_copy_space = Vector2(card_size.x - 2.0 * pad - 6, card_size.y - 2.0 * pad - art_height - gap)
 	else:
-		card_size.x = minf(size_limit.x, maxf(580.0, minf(area.x * 0.79, area.y * 1.58)))
+		card_size.x = minf(size_limit.x, maxf(600.0, minf(area.x * 0.84, area.y * 1.68)))
 		card_size.y = minf(size_limit.y, clampf(area.y * 0.58, 240.0, 410.0))
 		var art_width := card_size.x * (0.32 if small else 0.37)
 		_place(_art, pad, pad, art_width, card_size.y - 2.0 * pad)
@@ -311,12 +437,16 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	_menu.size = card_size
 	_preferred_card_height = card_size.y
 	_menu.position = ((area - card_size) * 0.5).round()
-	_copy.add_theme_constant_override("separation", 5 if small else 10)
+	_copy.add_theme_constant_override("separation", 5 if small else 8)
 	_headline.add_theme_font_size_override("font_size", 29 if small or _headline.text.length() > 10 else 38)
 	_description.add_theme_font_size_override("font_size", 15 if small else 18)
 	_detail.add_theme_font_size_override("font_size", 13 if small else 15)
-	_button.size_flags_horizontal = Control.SIZE_FILL if stacked else Control.SIZE_SHRINK_BEGIN
-	_button.custom_minimum_size = Vector2(146 if small else 180, 40 if small else 48)
+	_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button.custom_minimum_size = Vector2(100, 40 if small else 46)
+	_change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_change.custom_minimum_size = Vector2(90, 40 if small else 46)
+	for option: Button in _levels.get_children():
+		option.custom_minimum_size.y = 36 if small else 42
 	_fit_copy()
 
 func _fit_copy() -> void:
@@ -337,18 +467,21 @@ func _layout_play(area: Vector2) -> void:
 	var bar_height := 52.0 if area.y < 420 or area.x < 450 else 60.0
 	var cell := (area.x - 2.0 * edge - 2.0 * gap) / 3.0
 	var brand_width := minf(cell, 150.0)
-	var rank_width := minf(cell, 148.0)
+	var rank_width := minf(cell, 155.0)
 	var clock_width := minf(cell, 134.0)
 	_place(_brand, edge, edge, brand_width, bar_height)
 	_place(_clock, (area.x - clock_width) * 0.5, edge, clock_width, bar_height)
-	_place(_ranking, area.x - edge - rank_width, edge, rank_width, bar_height)
-	var bottom := area.y - edge - 34.0
+	var rank_height := 105.0
+	_place(_ranking, area.x - edge - rank_width, edge, rank_width, rank_height)
+	var bottom := area.y - edge - 40.0
 	var compact := area.x < 620
-	_place(_hint_box, (area.x - 210.0) * 0.5, bottom, 210, 34)
+	_place(_hint_box, (area.x - 210.0) * 0.5, bottom - (40 if compact else 0), 210, 34)
 	_place(_combo_box, edge, bottom, minf(160.0, area.x * 0.36), 34)
-	_place(_items_box, area.x - edge - 174.0, edge + bar_height + gap, 174, 32)
-	var toast_y := edge + bar_height + gap + (40.0 if compact else 0.0)
-	_place(_pickup_box, (area.x - 120.0) * 0.5, toast_y, 120, 32)
+	var effect_width := 199.0
+	_place(_items_box, area.x - edge - effect_width, edge + rank_height + gap, effect_width, 32)
+	_place(_pickup_box, edge, edge + bar_height + gap, 115, 32)
+	_place(_pause, area.x - edge - 64, bottom, 64, 40)
+	_place(_count_box, (area.x - 90) * 0.5, (area.y - 72) * 0.5, 90, 72)
 
 func _panel(parent: Control, color: Color, radius: int = 14) -> Panel:
 	var panel := Panel.new()
