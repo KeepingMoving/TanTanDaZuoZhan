@@ -3,6 +3,8 @@ extends Button
 ## inside it moves independently of the touch target.
 const COVER_SHADER := preload("res://ui/sky/mode_cover.gdshader")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
+# Baseline of the letter bodies in source pixels, above the decorative strokes.
+const FACE_BASELINES := {"drum": 219.0, "paint": 201.0, "escape": 211.0}
 const COVERS := {
 	"drum": {"art": preload("res://ui/sky/modes/drum.webp"), "ink": Color("#852c22"), "motif": 0},
 	"paint": {"art": preload("res://ui/sky/modes/paint.webp"), "ink": Color("#552878"), "motif": 1},
@@ -51,8 +53,10 @@ func configure(id: String, title: String, group: ButtonGroup) -> void:
 
 func _layout() -> void:
 	_surface.set_shader_parameter("card_size", size)
-	_wordmark.position = Vector2(size.x * 0.045, size.y * 0.66)
-	_wordmark.size = size * Vector2(0.91, 0.30)
+	var source := _wordmark.texture.get_size()
+	var fit := minf(size.x * 0.91 / source.x, size.y * 0.32 / source.y)
+	_wordmark.size = source * fit
+	_wordmark.position = Vector2((size.x - _wordmark.size.x) * 0.5, size.y * 0.89 - FACE_BASELINES[str(name)] * fit)
 
 func _select(pressed_now: bool) -> void:
 	if _transition:

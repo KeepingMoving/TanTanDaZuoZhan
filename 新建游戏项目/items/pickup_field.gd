@@ -1,10 +1,14 @@
 extends Node2D
-## Owns the lifetime, placement and rendering of collectible bubbles.
+## Owns the lifetime, placement and rendering of collectible gems.
 
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
 const GROW: StringName = &"grow"
 const SPEED: StringName = &"speed"
 const RADIUS := 23.0
+const GROW_ICON := preload("res://items/art/grow.webp")
+const SPEED_ICON := preload("res://items/art/speed.webp")
+static var _setting := PackedVector2Array([
+	Vector2(0, -25), Vector2(25, 0), Vector2(0, 25), Vector2(-25, 0)])
 const OFFSETS := [
 	Vector2(-126, -104), Vector2(126, -104), Vector2(-126, 104), Vector2(126, 104),
 	Vector2(-211, -125), Vector2(211, -125), Vector2(-211, 125), Vector2(211, 125)
@@ -29,6 +33,10 @@ var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _next_spawn := 0.0
 var _label_font := SystemFont.new()
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 
 func reset(config: Tuning, seed_value: int) -> void:
@@ -129,29 +137,15 @@ func take(index: int) -> StringName:
 func _draw() -> void:
 	for drop in drops:
 		var grow := drop.kind == GROW
-		var dark := Color("#78386d") if grow else Color("#275391")
-		var light := Color("#faabdd") if grow else Color("#9adfff")
-		var bob := sin(_time * 3.2 + drop.position.x) * 2.0
-		draw_set_transform(drop.position + Vector2(0, 14), 0, Vector2(1, 0.27))
-		draw_circle(Vector2.ZERO, 23, Color(0.1, 0.26, 0.22, 0.22), true, -1, true)
+		var accent := Color("#752449") if grow else Color("#164875")
+		var bob := sin(_time * 3.2 + drop.position.x) * 1.8
+		draw_set_transform(drop.position + Vector2(0, 16), 0, Vector2(1, 0.25))
+		draw_circle(Vector2.ZERO, 18, Color("#2e3a4b47"), true, -1, true)
 		draw_set_transform(drop.position + Vector2(0, bob))
-		draw_circle(Vector2.ZERO, RADIUS + 3, Color("#fffbea"), true, -1, true)
-		draw_circle(Vector2.ZERO, RADIUS + 1, dark, true, -1, true)
-		draw_circle(Vector2.ZERO, RADIUS - 1.4, light, true, -1, true)
-		draw_arc(Vector2.ZERO, RADIUS - 4, 3.35, 4.8, 18, Color.WHITE, 2.4, true)
-		if grow:
-			draw_circle(Vector2.ZERO, 5, dark, false, 2.7, true)
-			for index in 4:
-				var axis := Vector2.from_angle(PI * 0.25 + index * PI * 0.5)
-				var tip := axis * 16.0
-				draw_line(axis * 8.0, tip, dark, 2.7, true)
-				draw_polyline(PackedVector2Array([tip - axis * 5 + axis.orthogonal() * 4,
-						tip, tip - axis * 5 - axis.orthogonal() * 4]), dark, 2.7, true)
-		else:
-			for x in [-7, 4]:
-				draw_polyline(PackedVector2Array([Vector2(x - 3, -9), Vector2(x + 5, 0),
-						Vector2(x - 3, 9)]), dark, 4.5, true)
+		draw_colored_polygon(_setting, Color("#fff8df"))
+		var icon := GROW_ICON if grow else SPEED_ICON
+		draw_texture_rect(icon, Rect2(-RADIUS, -RADIUS, RADIUS * 2, RADIUS * 2), false)
 		var label := "变大" if grow else "加速"
 		draw_set_transform(drop.position)
-		draw_string_outline(_label_font, Vector2(-28, 42), label, HORIZONTAL_ALIGNMENT_CENTER, 56, 16, 4, Color("#fffbea"))
-		draw_string(_label_font, Vector2(-28, 42), label, HORIZONTAL_ALIGNMENT_CENTER, 56, 16, dark)
+		draw_string_outline(_label_font, Vector2(-28, 40), label, HORIZONTAL_ALIGNMENT_CENTER, 56, 16, 4, Color("#fff9e9"))
+		draw_string(_label_font, Vector2(-28, 40), label, HORIZONTAL_ALIGNMENT_CENTER, 56, 16, accent)

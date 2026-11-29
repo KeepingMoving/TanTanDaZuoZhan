@@ -32,6 +32,7 @@ const FIXED_DRUMS := [
 var drum_positions := PackedVector2Array(FIXED_DRUMS)
 var drum_radius: float
 var ice := false
+var appearance_mode := "drum"
 var pickups := Pickups.new()
 
 # Player-facing camera, HUD and existing solo callers address seat zero.
@@ -77,6 +78,7 @@ func configure(tuning: Tuning) -> void:
 
 
 func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
+	set_appearance_mode("drum")
 	_active_balls.clear()
 	_shared_spawns = false
 	_spawn_origin = 0
@@ -184,6 +186,14 @@ func set_seat_name(seat: int, value: String) -> void:
 	if seat >= 0 and seat < _balls.size():
 		_balls[seat].view.display_name = value
 
+func set_appearance_mode(mode: String) -> void:
+	if appearance_mode == mode:
+		return
+	appearance_mode = mode
+	_surface.mode = mode
+	for drum in _drums:
+		drum.set_appearance(mode, ice)
+
 func set_seat_outfit(seat: int, skin_id: String, trail_id: String) -> void:
 	if seat >= 0 and seat < _balls.size():
 		_balls[seat].view.set_outfit(skin_id, trail_id)
@@ -287,7 +297,7 @@ func _replace_drums(positions: PackedVector2Array) -> void:
 	for index in positions.size():
 		var drum := _drums[index]
 		drum.position = positions[index]
-		drum.single_use = _single_use
+		drum.set_appearance(appearance_mode, ice)
 		drum.set_radius(drum_radius)
 		drum.reset()
 	drum_positions = positions.duplicate()
@@ -337,7 +347,7 @@ func _spawn_drum() -> void:
 		if near_pickup:
 			continue
 		var drum := Drum.new()
-		drum.single_use = true
+		drum.set_appearance(appearance_mode, ice)
 		drum.position = point
 		drum.set_radius(drum_radius)
 		drum_positions.append(point)
@@ -403,6 +413,7 @@ func set_ice(enabled: bool) -> void:
 	drum_radius = _config.drum_radius * (_config.drum_ice_scale if enabled else 1.0)
 	_surface.set_ice(enabled)
 	for drum in _drums:
+		drum.set_appearance(appearance_mode, enabled)
 		drum.set_radius(drum_radius)
 	for ball in _active_balls:
 		for index in drum_positions.size():

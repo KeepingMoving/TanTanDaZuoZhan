@@ -149,6 +149,10 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	var runners: Array[Client] = friends if first else public_team
 	var paint_id: String = painters[0].latest("match").id
 	var escape_id: String = runners[0].latest("match").id
+	var opening: Dictionary = runners[0].latest("match").snapshot.mode_state
+	if not _check(is_equal_approx(opening.radius, Vector2(opening["size"]).length() * 0.5)
+			and opening.stage == 1 and opening.next_radius < opening.radius, "full-map opening and first destination replicated"):
+		return false
 	if not await _until(func(): return _playing(painters[0], paint_id) and _playing(runners[0], escape_id), "game clocks began"):
 		return false
 	var human := painters[0]
@@ -175,6 +179,7 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	var saw_escape_loss := false
 	var saw_frenzy := false
 	var escape_resumed := false
+	var destinations := {}
 	var next_report := 1800
 	while Time.get_ticks_msec() < deadline:
 		if painters[0].latest("result").get("id") == paint_id and active_runners[0].latest("result").get("id") == escape_id:
@@ -188,6 +193,11 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 			var seat: int = info.seat
 			var tick: int = frame.tick
 			if id == escape_id:
+				var ring: Dictionary = frame.mode_state
+				if not _check(is_equal_approx(destinations.get(ring.stage, ring.next_radius), ring.next_radius)
+						and ring.next_radius <= ring.radius + 0.001, "one fixed advertised destination per shrinking stage on every peer"):
+					return false
+				destinations[ring.stage] = ring.next_radius
 				saw_escape_loss = saw_escape_loss or frame.mode_state.lives.count(3) < runners.size()
 			else:
 				saw_frenzy = saw_frenzy or frame.frenzy

@@ -12,6 +12,9 @@ const STAR := [Vector2(0,-1), Vector2(0.26,-0.38), Vector2(0.95,-0.31),
 	Vector2(-0.59,0.81), Vector2(-0.43,0.14), Vector2(-0.95,-0.31), Vector2(-0.26,-0.38)]
 static var _star_shape := PackedVector2Array(STAR)
 static var _arrow_tip := PackedVector2Array([Vector2(0, 0), Vector2(-16, 8), Vector2(-12, 0), Vector2(-16, -8)])
+static var _foot_arc := PackedVector2Array([
+	Vector2(-0.88, 0), Vector2(-0.68, 0.09), Vector2(-0.35, 0.15), Vector2(0, 0.17),
+	Vector2(0.35, 0.15), Vector2(0.68, 0.09), Vector2(0.88, 0)])
 const SIGHT_INK := Color("#163e50")
 const SIGHT_MINT := Color("#9af7dc")
 const SIGHT_GOLD := Color("#ffcd63")
@@ -210,8 +213,19 @@ func _draw() -> void:
 		_draw_arrow()
 	var native_size := _body.portrait.get_size()
 	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
-	draw_set_transform(Vector2(0, body_size.y * 0.47), 0.0, Vector2(1.0, 0.18))
-	draw_circle(Vector2.ZERO, body_size.x * 0.34, Color("#335e5842"), true, -1.0, true)
+	var field_player := not display_name.is_empty()
+	if field_player:
+		var foot := Vector2(0, body_size.y * 0.44)
+		draw_set_transform(foot + Vector2(0.7, 1.3), 0.0, Vector2(1.0, 0.23))
+		draw_circle(Vector2.ZERO, body_size.x * 0.40, Color("#26394c62"), true, -1.0, true)
+		if _mine():
+			# A low crescent stays below the toy, distinct from charge and shield rings.
+			draw_set_transform(foot, 0.0, Vector2.ONE * _radius)
+			draw_polyline(_foot_arc, Color("#163d50"), 3.8 / _radius, true)
+			draw_polyline(_foot_arc, Color("#9ae6ff"), 1.9 / _radius, true)
+	else:
+		draw_set_transform(Vector2(0, body_size.y * 0.47), 0.0, Vector2(1.0, 0.18))
+		draw_circle(Vector2.ZERO, body_size.x * 0.34, Color("#335e5842"), true, -1.0, true)
 	var axis := _aim_direction if _power > 0.0 else _kick_direction
 	var compression := (_power * 0.11 + _kick * 0.14) * _body.squash_multiplier
 	var side := axis.orthogonal()
@@ -223,7 +237,11 @@ func _draw() -> void:
 	if _body.rolling_tilt > 0.0:
 		pose = pose.rotated_local(sin(_roll) * _body.rolling_tilt)
 	draw_set_transform_matrix(pose)
-	draw_texture_rect(_body.portrait, Rect2(-body_size * 0.5, body_size), false)
+	var portrait_rect := Rect2(-body_size * 0.5, body_size)
+	if field_player:
+		# A narrow silhouette underprint follows the actual skin on wood, ink and ice.
+		draw_texture_rect(_body.portrait, portrait_rect.grow(1.7), false, Color("#1d343dba"))
+	draw_texture_rect(_body.portrait, portrait_rect, false)
 	draw_set_transform(Vector2.ZERO)
 	if _cooldown > 0.0:
 		if _mine():

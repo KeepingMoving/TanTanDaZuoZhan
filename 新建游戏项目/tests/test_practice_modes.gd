@@ -57,6 +57,13 @@ func _play(id: String, level: int) -> bool:
 		game._physics_process(STEP)
 		if level == 1 and step == 1100:
 			await _capture(id + "_practice")
+		if id == "escape" and level == 1:
+			if step == 26 * 60:
+				await _capture("escape_next_ring")
+			elif step == 50 * 60:
+				await _capture("escape_first_shrink")
+			elif step == 109 * 60:
+				await _capture("escape_cloud_bank")
 		if step == 119:
 			await _press_action("暂停")
 			var stamp := game.round_state.tick

@@ -97,12 +97,19 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		for line: Label in [hud._eyebrow, hud._headline, hud._detail, hud._description]:
 			if line.is_visible_in_tree():
 				errors.append("redundant lobby copy is visible at %s" % shape)
+		var first_baseline := -1.0
 		for tile: Button in hud._mode_buttons.get_children():
 			var bounds := tile.get_global_rect()
 			if not gallery.grow(1).encloses(bounds) or bounds.size.y < 76 or tile._image.texture == null:
 				errors.append("mode cover clipped, blank or too small at %s" % shape)
 			if tile._wordmark.texture == null or tile.accessibility_name != hud.Modes.title(str(tile.name)) or not bounds.grow(1).encloses(tile._wordmark.get_global_rect()):
 				errors.append("illustrated mode title missing, clipped or inaccessible at %s" % shape)
+			else:
+				var art_box: Rect2 = tile._wordmark.get_global_rect()
+				var baseline: float = art_box.position.y + art_box.size.y * float(tile.FACE_BASELINES[str(tile.name)]) / tile._wordmark.texture.get_height()
+				if first_baseline >= 0.0 and absf(first_baseline - baseline) > 1.0:
+					errors.append("illustrated titles have uneven baselines at %s" % shape)
+				first_baseline = baseline
 		for level in 3:
 			var option: Button = hud._levels.get_child(level)
 			option.button_pressed = true
@@ -132,6 +139,10 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if hud._count.text != "3" or not hud.blocks_input(Vector2.ONE):
 			errors.append("ready countdown allowed an early launch")
 		hud.show_countdown(0)
+		hud.update_status(150, 10, 1, 1, false)
+		var regular_clock_height := hud._clock.size.y
+		if hud._phase.visible or hud._time.text != "02:30":
+			errors.append("ordinary timer should show only the time")
 		hud.update_status(29, 12340, 3, 12, true)
 		hud.play_launch()
 		hud.update_items(7, 3)
@@ -147,15 +158,21 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			occupied.append(box)
 		if hud._grow_label.text != "变大 7 秒" or hud._speed_label.text != "加速 3 秒":
 			errors.append("concurrent pickup timers not visible")
-		if hud._points_label.text != "12340" or hud._mode_mark.texture == null or not hud._phase.text.contains("双倍"):
+		if hud._points_label.text != "12340" or hud._mode_mark.texture == null or not hud._phase.text.contains("双倍") or hud._clock.size.y <= regular_clock_height:
 			errors.append("personal points, illustrated match title or phase missing")
 		hud.set_playing_mode("escape")
+		hud.escape_status({"phase":"open", "lives":[3], "protected_left":[0.0]}, 0)
+		if hud._phase.visible or not hud._phase.text.is_empty() or hud._clock.size.y != regular_clock_height:
+			errors.append("safe phase should return to the time-only clock")
 		hud.escape_status({"phase":"warning", "lives":[2], "protected_left":[1.5]}, 0)
 		if hud._phase.text != "即将缩圈" or hud._points_label.text != "2" or not hud._combo.text.contains("保护  2 秒"):
 			errors.append("escape phase, lives or protection missing")
+		hud.show_respawn()
+		if not hud._pickup_box.visible:
+			errors.append("living seat should receive its respawn notice")
 		hud.escape_status({"phase":"shrink", "lives":[0], "protected_left":[0]}, 0)
-		if not hud._combo.text.contains("观战") or not hud._combo_box.visible:
-			errors.append("eliminated player lost spectator feedback")
+		if not hud._combo.text.contains("观战") or not hud._combo_box.visible or hud._pickup_box.visible or not hud._pickup_timer.is_stopped():
+			errors.append("eliminated player must see spectator status without a stale respawn notice")
 		hud.set_playing_mode("drum")
 		hud._pause.pressed.emit()
 		hud.show_paused()
@@ -171,6 +188,17 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.update_items(0, 0)
 		if hud._items_box.visible:
 			errors.append("expired pickup still displayed")
+		hud.set_playing_mode("drum")
+		var expanded := hud._ranking.get_global_rect()
+		var bottom_row := Vector2(expanded.position.x + expanded.size.x * 0.4, expanded.end.y - 10)
+		hud._rank_tab.button_pressed = true
+		hud._rank_tween.custom_step(0.20)
+		if hud._live_board.visible or hud._rank_tab.text != "第 5 名" or hud.blocks_input(bottom_row):
+			errors.append("folding the rankings lost personal rank or did not free aiming space at %s" % shape)
+		hud._rank_tab.button_pressed = false
+		hud._rank_tween.custom_step(0.20)
+		if not hud._live_board.visible or not hud.blocks_input(bottom_row) or hud._ranking.get_global_rect() != expanded:
+			errors.append("expanding the rankings failed to restore correct bounds at %s" % shape)
 	hud.show_intro(180, 30, 2, 0)
 	if hud._levels.is_visible_in_tree() or hud._eyebrow.is_visible_in_tree():
 		errors.append("zero-bot practice should hide bot difficulty and roster")

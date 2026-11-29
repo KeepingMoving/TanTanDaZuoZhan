@@ -1,15 +1,28 @@
 extends Node2D
 
-const INK := Color("#633e39")
-const CORAL := Color("#ed825d")
-const CREAM := Color("#ffe7b0")
-const SKIN := Color("#fbcba0")
+const FACES := {
+	"drum": preload("res://arena/art/props/maple_drum.webp"),
+	"paint": preload("res://arena/art/props/ink_drum.webp"),
+	"escape": preload("res://arena/art/props/cloud_drum.webp"),
+}
+const FROST := preload("res://arena/art/props/frost_drum.webp")
+var _face: Texture2D = FACES.drum
 var radius := 29.0
-var single_use := false
 var _impact := 0.0
 var _label_time := 0.0
 var _points := 0
 var _combo := 0
+
+
+func set_appearance(mode: String, on_ice: bool) -> void:
+	var next: Texture2D = FROST if on_ice and mode == "drum" else FACES[mode]
+	if next != _face:
+		_face = next
+		queue_redraw()
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 
 func reset() -> void:
@@ -46,35 +59,11 @@ func _draw() -> void:
 	if _impact > 0.0:
 		draw_arc(Vector2.ZERO, radius + (1.0 - _impact) * 20.0, 0, TAU, 64,
 			Color(1.0, 0.96, 0.74, _impact), 3.5 * _impact, true)
-	var scale_factor := radius / 29.0
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * scale_factor)
-	if single_use:
-		draw_arc(Vector2(0, 8), 31.0, 0.11 * PI, 0.89 * PI, 28, Color("#75a6a2"), 2.5, true)
-		for side in [-1, 1]:
-			var wing := Vector2(28.0 * side, -2.0)
-			draw_line(wing, wing + Vector2(9.0 * side, -7.0), CREAM, 4.0, true)
-	draw_circle(Vector2(1, 4), 30, Color("#406f614b"), true, -1.0, true)
-	# The bottom rim stays fixed while the leather head compresses on impact.
-	draw_circle(Vector2.ZERO, 29, INK, true, -1.0, true)
-	draw_circle(Vector2(0, 0.4), 26.8, Color("#d5714e"), true, -1.0, true)
-	for i in 10:
-		var rim := Vector2.from_angle(TAU * i / 10)
-		draw_line(rim * 24 + Vector2(-rim.y, rim.x) * 1.4, rim * 26.8, CREAM, 2.5, true)
-	var head := Vector2(0, -2.6 + 3.7 * _impact)
-	draw_circle(head, 24.9, INK, true, -1.0, true)
-	draw_circle(head, 23.6, CREAM, true, -1.0, true)
-	draw_circle(head, 20.9, CORAL, true, -1.0, true)
-	draw_circle(head, 19.3, SKIN.lerp(Color.WHITE, _impact * 0.5), true, -1.0, true)
-	draw_arc(head, 16.8, PI + 0.1, TAU - 0.55, 24, Color("#ffe1b9"), 1.4, true)
-	for i in 12:
-		var rivet := head + Vector2.from_angle(TAU * i / 12) * 22.1
-		draw_circle(rivet, 0.85, Color("#ad7155"), true, -1.0, true)
-	# Twin mallets distinguish a drum from a pickup even at the smallest zoom.
-	for side in [-1, 1]:
-		var tip := head + Vector2(side * 7.0, -6.0)
-		draw_line(head + Vector2(-side * 6.5, 7.0), tip, Color("#a75c43"), 2.4, true)
-		draw_circle(tip, 3.1, Color("#a75c43"), true, -1.0, true)
-	draw_set_transform(Vector2.ZERO)
+	# The outer edge stays at the physical collision radius even on the ice.
+	draw_circle(Vector2(0, radius * 0.08), radius + 1, Color("#4c354752"), true, -1.0, true)
+	draw_circle(Vector2.ZERO, radius + 0.7, Color("#fff3d9"), true, -1.0, true)
+	var half_size := Vector2(radius, radius * (1.0 - 0.075 * _impact))
+	draw_texture_rect(_face, Rect2(Vector2(0, _impact * radius * 0.04) - half_size, half_size * 2.0), false)
 	if _label_time > 0.0:
 		var caption := "+%d" % _points
 		var font := ThemeDB.fallback_font

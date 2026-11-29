@@ -54,58 +54,79 @@ func _check(ok: bool, message: String) -> void:
 
 func _ring_timeline() -> void:
 	_setup(10)
+	for corner: Vector2 in [Vector2.ZERO, Vector2(mode.size.x, 0), Vector2(0, mode.size.y), mode.size]:
+		_check(mode.center.distance_to(corner) <= mode.initial_radius + 0.001, "开局需要覆盖矩形场地四角")
 	_check(is_equal_approx(mode.radius_at(30.0), mode.initial_radius), "前三十秒应保持全圈")
-	_check(is_equal_approx(mode.radius_at(105.0), 0.5 * mode.initial_radius), "缩圈中点半径")
+	_check(is_equal_approx(mode.radius_at(45), 0.79 * mode.initial_radius), "第一轮应平滑缩到预告半径")
+	_check(is_equal_approx(mode.radius_at(60), mode.radius_at(70)), "第二轮收缩前应保持当前实线")
 	_check(is_zero_approx(mode.radius_at(180.0)), "终点归零")
 	for seat in court.seat_count():
 		_check(mode.center.distance_to(court.position_of(seat)) + court.radius_of(seat) <= mode.radius + 0.01,
 				"十人开局位置需能放下所有球")
 	var view := preload("res://modes/match_modes.gd").make_view("escape")
 	root.add_child(view)
+	court.respawn_seat(0, Vector2(66, 66), 0.0)
+	_tick(24.0)
 	view.apply_state(mode.snapshot())
+	_check(mode.lives[0] == 3 and mode.snapshot().phase == "open" and not view._surface.get_shader_parameter("show_preview"), "开局四角安全且不误画小圈")
+	var target := mode.radius_at(60)
+	for time: float in [25, 30, 45, 59.9]:
+		_tick(time)
+		var frame := mode.snapshot()
+		view.apply_state(frame)
+		_check(frame.phase == ("warning" if time < 30 else "shrinking") and frame.stage == 1
+				and is_equal_approx(frame.next_radius, target) and view._surface.get_shader_parameter("show_preview")
+				and is_equal_approx(view._surface.get_shader_parameter("preview_radius"), target), "首轮虚线应固定在该轮的真实终点")
+	_tick(60)
+	_check(is_equal_approx(mode.radius, target) and mode.snapshot().stage == 2, "第一轮实线应到达之前的虚线")
+	_tick(65)
+	_check(mode.snapshot().phase == "warning" and is_equal_approx(mode.snapshot().next_radius, mode.radius_at(90)), "新一轮预告要对准第二个缩圈终点")
 	view.free()
-	# An exactly touching center remains safe until the radius really shrinks.
+	# An exactly touching center remains safe throughout a hold.
 	court.respawn_seat(0, mode.center + Vector2.RIGHT * mode.radius, 0.0)
-	_tick(30.0)
-	_check(mode.lives[0] == 3, "球心在线上误扣")
-	_tick(30.0 + STEP)
-	_check(mode.lives[0] == 2, "静止球被缩圈越过时未扣命")
+	var previous_lives := mode.lives[0]
+	_tick(70.0)
+	_check(mode.lives[0] == previous_lives, "球心在线上误扣")
+	_tick(70.0 + STEP)
+	_check(mode.lives[0] == previous_lives - 1, "静止球被收缩的实线越过时应扣命")
 
 func _single_crossing_and_protection() -> void:
 	_setup(3)
+	_tick(60)
 	court.respawn_seat(0, mode.center + Vector2.RIGHT * (mode.radius - 2.0), 0.0)
 	court.launch_seat(0, Vector2.RIGHT, 1800.0)
-	_tick(STEP)
+	_tick(60 + STEP)
 	_check(mode.lives[0] == 2 and mode.respawns[0] == 1, "高速越界没有正确复活")
 	_check(court.velocity_of(0).is_zero_approx() and is_equal_approx(mode.protected_left[0], 2.0), "复活速度或保护不正确")
 	var respawn := court.position_of(0)
 	court.respawn_seat(1, respawn - Vector2(60, 0), 0.0)
 	court.launch_seat(1, Vector2.RIGHT, 850.0)
 	for tick in range(2, 8):
-		_tick(tick * STEP)
+		_tick(60 + tick * STEP)
 	_check(court.position_of(0).distance_to(respawn) < 0.05, "复活球受到对手击飞")
 	for tick in range(8, 123):
-		_tick(tick * STEP)
+		_tick(60 + tick * STEP)
 	_check(mode.protected_left[0] <= 0.0, "复活保护到期后仍在")
 	court.respawn_seat(0, mode.center, 0.0)
 	court.respawn_seat(1, mode.center - Vector2(50, 0), 0.0)
 	court.launch_seat(1, Vector2.RIGHT, 500.0)
 	for tick in range(123, 127):
-		_tick(tick * STEP)
+		_tick(60 + tick * STEP)
 	_check(court.velocity_of(0).length() > 5.0, "保护到期后未恢复球球碰撞")
 	court.respawn_seat(0, mode.center + Vector2.LEFT * (mode.radius - 2.0), 1.5)
 	court.launch_seat(0, Vector2.LEFT, 1800)
-	_tick(128 * STEP)
+	_tick(60 + 128 * STEP)
 	_check(mode.lives[0] == 1, "受保护的自行出圈仍应扣命")
 
 func _simultaneous(reverse: bool) -> void:
 	_setup(2)
+	_tick(60)
 	mode.lives.fill(1)
 	for seat in 2:
 		var dir := Vector2.LEFT if (seat == 0) == reverse else Vector2.RIGHT
 		court.respawn_seat(seat, mode.center + dir * (mode.radius - 2.0), 0.0)
 		court.launch_seat(seat, dir, 1400.0 if seat == 1 else 750.0)
-	_tick(STEP)
+	_tick(60 + STEP)
 	var rows := mode.standings()
 	_check(mode.reason == "all_out" and rows[0].rank == 1 and rows[1].rank == 1, "末帧同步出圈应并列")
 	_check(rows[0].survival == rows[1].survival and not mode.can_play(0) and not mode.can_play(1), "被淘汰者仍可出手")
@@ -113,7 +134,7 @@ func _simultaneous(reverse: bool) -> void:
 func _too_large() -> void:
 	_setup(2)
 	# Only the large ball needs a respawn when the circle is 45 px wide in radius.
-	var time := 180.0 - 45.0 * 150.0 / mode.initial_radius
+	var time := 180.0 - 45.0 * 20.0 / mode.radius_at(160.0)
 	court.respawn_seat(1, mode.center, 0.0)
 	court.present_ball(0, mode.center + Vector2(55, 0), Vector2.ZERO, 66, 0.0)
 	_tick(time)
@@ -133,7 +154,7 @@ func _global_clear_and_time_limit() -> void:
 	_setup(3)
 	mode.lives[2] = 1
 	court.present_transient_drums(PackedVector2Array([mode.center]))
-	_tick(180.0 - 20.0 * 150.0 / mode.initial_radius)
+	_tick(180.0 - 20.0 * 20.0 / mode.radius_at(160.0))
 	_check(mode.reason == "zone_closed" and mode.standings()[2].rank_lives == 1,
 			"整个剩余安全区域均被实心鼓覆盖时，应按清零前的快照结算")
 	_setup(3)
@@ -186,6 +207,7 @@ func _bot_match(level: int) -> void:
 
 func _escape_decisions() -> void:
 	_setup(3)
+	_tick(90)
 	var pos := mode.center + Vector2.RIGHT * mode.radius * 0.60
 	court.present_ball(1, pos, Vector2.RIGHT * 540.0, 22.0, 0)
 	court.present_transient_drums(PackedVector2Array())

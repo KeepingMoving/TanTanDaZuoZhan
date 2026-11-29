@@ -16,6 +16,7 @@ var survival := PackedFloat64Array()
 var reason := ""
 var elapsed := 0.0
 var duration: float
+var _radii := PackedFloat64Array()
 var _pending := PackedByteArray()
 var _pre_clear_lives := PackedInt32Array()
 
@@ -30,7 +31,13 @@ func _init(config: Resource, seat_count: int) -> void:
 func start(court: Node2D, seed_value: int) -> void:
 	size = court.court_size
 	center = size * 0.5
-	initial_radius = minf(size.x, size.y) * settings.initial_radius_ratio
+	initial_radius = size.length() * 0.5
+	_radii = PackedFloat64Array([initial_radius])
+	for fraction in settings.intermediate_radii:
+		var target := initial_radius * fraction
+		if target > 0.0 and target < _radii[-1]:
+			_radii.append(target)
+	_radii.append(0.0)
 	radius = initial_radius
 	elapsed = 0
 	reason = ""
@@ -53,10 +60,24 @@ func start(court: Node2D, seed_value: int) -> void:
 				lives[seat] = 0
 				court.withdraw_seat(seat)
 
-func radius_at(time: float) -> float:
+func _stage_seconds() -> float:
 	var opens := duration * settings.hold_fraction
 	var closes := maxf(opens + 0.001, duration * settings.close_fraction)
-	return initial_radius * (1.0 - clampf(inverse_lerp(opens, closes, time), 0.0, 1.0))
+	return (closes - opens) / (_radii.size() - 1)
+
+func _stage_at(time: float, period: float) -> int:
+	return clampi(floori((time - duration * settings.hold_fraction) / period), 0, _radii.size() - 2)
+
+func _moving_at(stage: int, period: float) -> float:
+	var stage_start := duration * settings.hold_fraction + stage * period
+	return stage_start + (0.0 if stage == 0 else period * settings.rest_fraction)
+
+func radius_at(time: float) -> float:
+	var period := _stage_seconds()
+	var stage := _stage_at(time, period)
+	var start := _moving_at(stage, period)
+	var end := duration * settings.hold_fraction + (stage + 1) * period
+	return lerpf(_radii[stage], _radii[stage + 1], clampf(inverse_lerp(start, end, time), 0.0, 1.0))
 
 func before_step(court: Node2D, _delta: float, time: float, _left: float) -> void:
 	if finished():
@@ -78,8 +99,8 @@ func before_step(court: Node2D, _delta: float, time: float, _left: float) -> voi
 	court.set_exit_circle(center, radius)
 
 func _zone_is_solid(court: Node2D) -> bool:
-	# The circle stays inside the arena and the solid bumpers do not overlap. A
-	# connected zone entirely covered by them must lie inside a single bumper.
+	# When the circle is small enough to fit inside a bumper it lies completely
+	# within the arena. Our solid bumpers never overlap.
 	if radius > court.drum_radius:
 		return false
 	for drum: Vector2 in court.drum_positions:
@@ -157,10 +178,14 @@ func standings() -> Array[Dictionary]:
 	return rows
 
 func snapshot(_full: bool = true) -> Dictionary:
-	var hold_time := settings.hold_fraction * duration
-	var phase := "shrinking" if elapsed >= hold_time else ("warning" if elapsed >= hold_time - settings.warning_seconds else "open")
+	var period := _stage_seconds()
+	var stage := _stage_at(elapsed, period)
+	var start := _moving_at(stage, period)
+	var hold := duration * settings.hold_fraction if stage == 0 else period * settings.rest_fraction
+	var warning := minf(settings.warning_seconds, hold * 0.5)
+	var phase := "shrinking" if elapsed >= start else ("warning" if elapsed >= start - warning else "open")
 	return {"center": center, "radius": radius, "size": size, "initial_radius": initial_radius,
-			"phase": phase, "next_radius": radius_at(elapsed + 2.0), "lives": lives.duplicate(),
+			"phase": phase, "stage": stage + 1, "next_radius": _radii[stage + 1], "lives": lives.duplicate(),
 			"respawns": respawns.duplicate(), "protected_left": protected_left.duplicate(),
 			"survival": survival.duplicate(), "reason": reason}
 

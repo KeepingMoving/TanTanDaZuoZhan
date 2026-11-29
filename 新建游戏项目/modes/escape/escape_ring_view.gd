@@ -1,6 +1,7 @@
 extends Node2D
 
 const Ring := preload("res://modes/escape/escape_ring.gdshader")
+const CloudBank := preload("res://modes/escape/cloud_bank.webp")
 var _surface := ShaderMaterial.new()
 var _area := Vector2.ZERO
 var _center := Vector2.ZERO
@@ -33,13 +34,14 @@ class CenterHint extends Node2D:
 		if not _point.is_finite():
 			return
 		draw_set_transform(_point, _heading.angle(), Vector2.ONE * _scale)
-		draw_circle(Vector2.ZERO, 16.0, Color("#265b53"), true, -1, true)
-		draw_circle(Vector2.ZERO, 16.0, Color("#fff0c2"), false, 2.0, true)
-		draw_colored_polygon(PackedVector2Array([Vector2(-6,-7), Vector2(9,0), Vector2(-6,7), Vector2(-2,0)]), Color("#ffe8a3"))
+		draw_circle(Vector2.ZERO, 16.0, Color("#fff2c9"), true, -1, true)
+		draw_circle(Vector2.ZERO, 16.0, Color("#4e938c"), false, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([Vector2(-6,-7), Vector2(9,0), Vector2(-6,7), Vector2(-2,0)]), Color("#226e69"))
 
 func _init() -> void:
 	z_index = -2
 	_surface.shader = Ring
+	_surface.set_shader_parameter("cloud_bank", CloudBank)
 	material = _surface
 	_hint.z_index = 6
 	add_child(_hint)
@@ -52,10 +54,11 @@ func apply_state(data: Dictionary) -> void:
 		_center = data.center
 		_hint.center = _center
 		_surface.set_shader_parameter("ring_center", _center)
+		_surface.set_shader_parameter("court_size", _area)
 		queue_redraw()
 	_surface.set_shader_parameter("ring_radius", float(data.radius))
 	_surface.set_shader_parameter("preview_radius", float(data.next_radius))
-	_surface.set_shader_parameter("warning", data.phase == "warning")
+	_surface.set_shader_parameter("show_preview", data.phase != "open" and data.radius > 0.0)
 
 func _draw() -> void:
 	if _area.x > 0.0:

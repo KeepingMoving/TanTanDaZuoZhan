@@ -1,12 +1,11 @@
 extends Control
 ## Renders only the leaders and local seat during play; the results scroll shows every entrant.
 const Ball := preload("res://ball/milk_ball.gd")
-const WHITE := Color("#fff8e6")
-const MUTED := Color("#b4d1d3")
-const BLUE := Color("#9ddeff")
-const GOLD := Color("#ffd780")
-const INK := Color("#183e49")
-const SEAT_MEDALS := [Color("#ffd780"), Color("#d2e2e3"), Color("#ecb38d")]
+const INK := Color("#47374a")
+const MUTED := Color("#695c62")
+const BLUE := Color("#185b8b")
+const GOLD := Color("#9a501d")
+const SEAT_MEDALS := [Color("#ffd173"), Color("#cee0de"), Color("#edb791")]
 const STATE_TEXT := {"withdrawn": "中退", "disconnected": "掉线", "eliminated": "淘汰"}
 const SWAP_SECONDS := 0.20
 const RESULT_ROW_HEIGHT := 25.0
@@ -95,36 +94,38 @@ func _finish_hidden_motion() -> void:
 		set_process(false)
 
 func _draw() -> void:
-	if not bold or size.x < 50 or size.y < 24:
+	if not bold or size.x < 50 or size.y < 12:
 		return
 	var pad := 8.0 if size.x < 170 else 11.0
-	var top := 30.0 if final_board else 24.0
+	var top := 33.0 if final_board else 0.0
 	var compact := size.x < 165
-	var heading := "最终排名" if final_board else "实时排名"
+	if final_board:
+		_draw_heading(pad, top)
+	var row_h := RESULT_ROW_HEIGHT if final_board else minf(23.0, (size.y - top - 3.0) / maxi(1, rows.size()))
+	if row_h <= 0:
+		return
+	for i in rows.size():
+		var row := rows[i]
+		var y := top + row_h * _lane(int(row.seat), i)
+		var is_moving := _starts.has(row.seat) and not is_equal_approx(float(_starts[row.seat]), float(i))
+		_draw_entry(row, Rect2(pad, y, size.x - pad * 2, row_h), compact, is_moving)
+
+func _draw_heading(pad: float, top: float) -> void:
 	var middle := top * 0.53
 	var crest := Vector2(pad, middle)
 	draw_rect(Rect2(crest.x, crest.y - 1, 3, 6), GOLD)
 	draw_rect(Rect2(crest.x + 4, crest.y - 6, 3, 11), GOLD)
 	draw_rect(Rect2(crest.x + 8, crest.y - 3, 3, 8), GOLD)
-	var heading_size := 15 if final_board else (12 if compact else 14)
 	var label_x := pad + 17.0
-	_draw_text(bold, heading, Rect2(label_x, 0, size.x - label_x - pad, top), heading_size, WHITE)
+	_draw_text(bold, "最终排名", Rect2(label_x, 0, size.x - label_x - pad, top), 15, INK)
 	_draw_text(regular, "生命" if unit == "命" else "得分", Rect2(pad, 0, size.x - pad * 2, top), 11, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 	if unit == "命":
 		var heart := Vector2(size.x - pad - regular.get_string_size("生命", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x - 8, middle)
-		var coral := Color("#ffaea6")
+		var coral := Color("#b9585e")
 		draw_circle(heart + Vector2(-2, -1.5), 2.6, coral, true, -1, true)
 		draw_circle(heart + Vector2(2, -1.5), 2.6, coral, true, -1, true)
 		draw_colored_polygon(PackedVector2Array([heart + Vector2(-4.5, -1), heart + Vector2(4.5, -1), heart + Vector2(0, 4.2)]), coral)
-	draw_line(Vector2(pad, top), Vector2(size.x - pad, top), Color("#b4e3d939"), 1)
-	var row_h := RESULT_ROW_HEIGHT if final_board else minf(23.0, (size.y - top - 5.0) / maxi(1, rows.size()))
-	if row_h <= 0:
-		return
-	for i in rows.size():
-		var row := rows[i]
-		var y := top + 2 + row_h * _lane(int(row.seat), i)
-		var is_moving := _starts.has(row.seat) and not is_equal_approx(float(_starts[row.seat]), float(i))
-		_draw_entry(row, Rect2(pad, y, size.x - pad * 2, row_h), compact, is_moving)
+	draw_line(Vector2(pad, top-2), Vector2(size.x - pad, top-2), Color("#d5b587"), 1)
 
 func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -> void:
 	var seat := int(row.seat)
@@ -133,10 +134,10 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 	var center := rect.get_center()
 	var status: String = STATE_TEXT.get(row.get("status", ""), "")
 	var text_size := 12 if compact or rect.size.y < 20 else 14
-	var name_color := BLUE if mine else (MUTED if not status.is_empty() else WHITE)
+	var name_color := BLUE if mine else (MUTED if not status.is_empty() else INK)
 	if mine or is_moving:
 		# A solid moving strip keeps names legible as two rows cross.
-		var strip_color := Color("#245a72") if mine else INK
+		var strip_color := Color("#cbe7e5") if mine else Color("#fff1d2")
 		_capsule(Rect2(rect.position.x - 3, rect.position.y + 1, rect.size.x + 6, rect.size.y - 2), strip_color)
 	var radius := minf(8.4, rect.size.y * 0.36)
 	var medal := Vector2(rect.position.x + radius, center.y)
@@ -152,13 +153,13 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 	var right := rect.end.x - 2
 	var score_width := ceilf(bold.get_string_size(points, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x)
 	_draw_text(bold, points, Rect2(right - score_width, rect.position.y, score_width, rect.size.y),
-			text_size, GOLD if rank == 1 else WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			text_size, GOLD if rank == 1 else INK, HORIZONTAL_ALIGNMENT_RIGHT)
 	right -= score_width + 5
 	if not status.is_empty():
 		var status_width := regular.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		var status_box := Rect2(right - status_width - 5, center.y - 7, status_width + 5, 14)
-		_capsule(status_box, Color("#344f58"))
-		_draw_text(regular, status, status_box, 10, Color("#ffdcc3"), HORIZONTAL_ALIGNMENT_CENTER)
+		_capsule(status_box, Color("#f0d5bd"))
+		_draw_text(regular, status, status_box, 10, Color("#763f3e"), HORIZONTAL_ALIGNMENT_CENTER)
 		right = status_box.position.x - 3
 	var name_x := dot.x + 7
 	var name_width := floori(right - name_x)

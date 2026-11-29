@@ -1,10 +1,12 @@
 extends RefCounted
 ## Owns the optional world overlay on a local or remote court.
 const Modes := preload("res://modes/match_modes.gd")
+const Court := preload("res://arena/drum_court.gd")
 var layer: Node2D
 
-func attach(court: Node2D, mode: String) -> void:
+func attach(court: Court, mode: String) -> void:
 	clear()
+	court.set_appearance_mode(mode)
 	layer = Modes.make_view(mode)
 	if layer != null:
 		court.add_child(layer)

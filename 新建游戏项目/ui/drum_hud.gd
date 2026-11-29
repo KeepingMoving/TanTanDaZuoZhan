@@ -82,12 +82,18 @@ var _available_card_height := 0.0
 var _brand: Instrument
 var _skin_icon := TextureRect.new()
 var _mode_mark := Lettering.new()
+var _score_line := HBoxContainer.new()
 var _points_label: Label
 var _points_unit: Label
 var _online_seat := -1
 var _own_loops := -1
 var _clock: Instrument
 var _ranking: Panel
+var _rank_tab := preload("res://ui/match/rank_tab.gd").new()
+var _rank_tween: Tween
+var _rank_reveal := 1.0
+var _rank_width := 0.0
+var _rank_right := 0.0
 var _combo_box: Instrument
 var _hint_box: Panel
 var _items_box: Panel
@@ -159,24 +165,31 @@ func _build_play_hud() -> void:
 	_skin_icon.texture = _postcard.portrait
 	_brand.add_child(_skin_icon)
 	_brand.add_child(_mode_mark)
-	_points_label = _label(_brand, "0", 26, Instrument.IVORY, true)
+	_score_line.alignment = BoxContainer.ALIGNMENT_CENTER
+	_score_line.add_theme_constant_override("separation", 3)
+	_score_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brand.add_child(_score_line)
+	_points_label = _label(_score_line, "0", 22, Instrument.INK, true)
 	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_points_unit = _label(_brand, "分", 12, Instrument.GOLD, true)
+	_points_unit = _label(_score_line, "分", 11, Instrument.GOLD, true)
 	_clock = _instrument(_play, "timer", 19)
-	_time = _label(_clock, "03:00", 27, Instrument.IVORY, true)
+	_time = _label(_clock, "03:00", 27, Instrument.INK, true)
 	_phase = _label(_clock, "", 12, Instrument.GOLD, true)
 	for line in [_time, _phase]:
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ranking = _instrument(_play, "ranking", 15)
+	_ranking.clip_contents = true
 	_live_board.configure(false, _font, _bold)
 	_ranking.add_child(_live_board)
-	_live_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rank_tab.configure(_bold)
+	_ranking.add_child(_rank_tab)
+	_rank_tab.toggled.connect(_fold_ranking)
 	_pause.text = "暂停"
 	_pause.tooltip_text = "暂停比赛"
 	_pause.accessibility_name = "暂停比赛"
 	_pause.add_theme_font_override("font", _bold)
 	_pause.add_theme_font_size_override("font_size", 14)
-	_button_palette(_pause, Instrument.BODY, Instrument.RIM, Instrument.IVORY)
+	_button_palette(_pause, Color("#ebf3d8"), Color("#80a89b"), Instrument.INK)
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
 		_pause.get_theme_stylebox(state).content_margin_right = 9
 	_pause.alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -187,13 +200,13 @@ func _build_play_hud() -> void:
 	_pause.add_child(_pause_glyph)
 	_pause.pressed.connect(func() -> void: pause_requested.emit())
 	_count_box = _instrument(_play, "count", 48)
-	_count = _pill_label(_count_box, "", PAPER, true)
+	_count = _pill_label(_count_box, "", Instrument.INK, true)
 	_count.add_theme_font_size_override("font_size", 42)
 	_count_box.hide()
 	_combo_box = _instrument(_play, "combo", 15)
 	_combo = _chip_label(_combo_box)
 	_hint_box = _instrument(_play, "guide", 15)
-	_pill_label(_hint_box, "反向拖动  ·  松手弹射", Instrument.IVORY)
+	_pill_label(_hint_box, "反向拖动  ·  松手弹射", Instrument.INK)
 	_items_box = Panel.new()
 	_items_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_items_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -214,7 +227,7 @@ func _instrument(parent: Control, kind: String, radius: int) -> Instrument:
 	return part
 
 func _chip_label(parent: Panel) -> Label:
-	var line := _pill_label(parent, "", Instrument.IVORY, true)
+	var line := _pill_label(parent, "", Instrument.INK, true)
 	line.offset_left = 26
 	line.offset_right = -6
 	line.add_theme_font_size_override("font_size", 13)
@@ -243,7 +256,7 @@ func _build_card() -> void:
 	_final_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_final_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var scrollbar := _final_scroll.get_v_scroll_bar()
-	var track := _surface(Color("#11313c"), 4)
+	var track := _surface(Color("#ecddc1"), 4)
 	track.content_margin_left = 4
 	track.content_margin_right = 4
 	scrollbar.add_theme_stylebox_override("scroll", track)
@@ -405,6 +418,7 @@ func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: i
 	_count_box.hide()
 	_standings.clear()
 	_live_board.set_standings(_standings)
+	_update_own_rank()
 	_levels.visible = bot_count > 0
 	_change.text = "在线对战"
 	_change.show()
@@ -424,6 +438,7 @@ func update_standings(rows: Array[Dictionary], live_update := false) -> void:
 	_standings.assign(rows)
 	var previous_count := _live_board.rows.size()
 	_live_board.set_standings(rows)
+	_update_own_rank()
 	if _live_board.rows.size() != previous_count:
 		_size_live_board()
 	if _playing_mode == "paint":
@@ -437,16 +452,24 @@ func update_standings(rows: Array[Dictionary], live_update := false) -> void:
 			_own_loops = count
 			break
 
+func _update_own_rank() -> void:
+	for row in _live_board.rows:
+		if row.seat == _live_board.my_seat:
+			_rank_tab.set_rank(row.rank)
+			return
+	_rank_tab.set_rank(0)
+
 func set_online_seat(seat: int) -> void:
 	_online_seat = seat
 	for board in [_live_board, _final_board]:
 		board.my_seat = maxi(0, seat)
 		board.set_standings(_standings)
+	_update_own_rank()
 	set_playing_mode(_playing_mode)
 	_pause.text = "菜单" if seat >= 0 else "暂停"
 	_pause.accessibility_name = "对局菜单" if seat >= 0 else "暂停比赛"
 	_pause.tooltip_text = _pause.accessibility_name
-	_pause_glyph.update_dial(1 if seat >= 0 else 0, Instrument.IVORY)
+	_pause_glyph.set_indicator(1 if seat >= 0 else 0, Instrument.MINT)
 
 func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "") -> void:
 	_set_home(false)
@@ -524,7 +547,7 @@ func _set_home(value: bool) -> void:
 	else:
 		_actions.vertical = false
 		_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true, Color.WHITE))
-		_art.add_theme_stylebox_override("panel", _surface(Instrument.BODY, 16, false, Instrument.RIM))
+		_art.add_theme_stylebox_override("panel", Instrument.paper_frame())
 	_style_button(_button, true)
 	_style_button(_change, false)
 	for action: Button in [_button, _change]:
@@ -549,6 +572,9 @@ func show_play() -> void:
 	_mode_buttons.hide()
 	_own_loops = -1
 	_phase.text = ""
+	_phase.hide()
+	_layout_timer()
+	_seconds_left = -1
 	_count.text = ""
 	_points_label.text = "0"
 	_results = false
@@ -571,7 +597,7 @@ func show_countdown(seconds: int) -> void:
 	if seconds <= 0 or _count.text == str(seconds):
 		return
 	_count.text = str(seconds)
-	_count_box.update_dial(seconds, _brand.accent)
+	_count_box.set_indicator(seconds, _brand.accent)
 	if _count_tween:
 		_count_tween.kill()
 	_count.pivot_offset = _count_box.size * 0.5
@@ -634,7 +660,7 @@ func _notice(message: String) -> void:
 
 func update_status(seconds_left: int, score: int, combo: int, best_combo: int, ice: bool) -> void:
 	var safe_seconds := maxi(0, seconds_left)
-	if _seconds_left != safe_seconds or _phase.text.is_empty():
+	if _seconds_left != safe_seconds:
 		@warning_ignore("integer_division")
 		_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
 	_seconds_left = safe_seconds
@@ -648,31 +674,38 @@ func update_status(seconds_left: int, score: int, combo: int, best_combo: int, i
 	if _playing_mode == "paint":
 		_combo.text = "闭环  %d 次" % maxi(_own_loops, 0)
 		_combo_box.visible = _own_loops > 0
-		caption = "新占双倍" if ice else "自由着色"
+		caption = "新占双倍" if ice else ""
 	else:
 		_combo.text = "%d 连击  ·  最高 %d" % [combo, best_combo]
 		_combo_box.visible = best_combo > 0
-		caption = "冰面 · " + _ice_caption if ice else "常规时间"
-	_set_phase(caption, Instrument.BLUE if ice else _brand.accent)
+		caption = "冰面 · " + _ice_caption if ice else ""
+	_set_phase(caption, Instrument.BLUE)
 
 func _set_phase(caption: String, color: Color) -> void:
-	if _phase.text != caption:
-		var transition := not _phase.text.is_empty() and _play.is_visible_in_tree() and not _paused and not _results
-		_phase.text = caption
-		_phase.add_theme_color_override("font_color", color)
-		if transition:
-			_notice(caption)
-	_clock.update_dial(_seconds_left, color)
+	if _phase.text == caption:
+		return
+	_phase.text = caption
+	_phase.visible = not caption.is_empty()
+	_phase.add_theme_color_override("font_color", color)
+	_layout_timer()
 
 func escape_status(state: Dictionary, seat: int) -> void:
 	if _playing_mode != "escape":
 		return
 	match state.phase:
-		"open": _set_phase("安全时间", Instrument.MINT)
+		"open": _set_phase("", Instrument.MINT)
 		"warning": _set_phase("即将缩圈", Instrument.GOLD)
 		_: _set_phase("最后缩圈" if _seconds_left <= 30 else "安全圈收缩", Instrument.PINK)
 	var health: int = state.lives[seat]
 	var grace := ceili(float(state.protected_left[seat]))
+	if health == 0:
+		_hint_box.hide()
+		if _pickup_box.visible:
+			# The local seat can lose its last life before its previous pickup or respawn toast expires.
+			_pickup_timer.stop()
+			if _notice_tween:
+				_notice_tween.kill()
+			_pickup_box.hide()
 	_points_label.text = str(health)
 	_combo_box.visible = grace > 0 or health == 0
 	_combo.text = "复活保护  %d 秒" % grace if health > 0 else "已淘汰 · 观战中"
@@ -875,26 +908,25 @@ func _layout_play(area: Vector2) -> void:
 	var h := 52.0 if compact else 63.0
 	var player_w := 155.0 if compact else 185.0
 	var board_w := 148.0 if compact else 188.0
-	var clock_w := 117.0 if compact else 148.0
+	var clock_w := 99.0 if compact else 114.0
 	var clock_x := area.x - edge - clock_w if narrow else (area.x - clock_w) * 0.5
 	var board_y := edge + h + 9.0 if narrow else edge
 	_place(_brand, edge, edge, player_w, h)
-	var face_x := h * 0.47
-	var icon_size := h * 0.58
+	var face_x := player_w * 0.185
+	var icon_size := h * 0.65
 	_place(_skin_icon, face_x - icon_size * 0.5, (h - icon_size) * 0.5, icon_size, icon_size)
-	var text_left := h * 0.90
-	var text_w := player_w - text_left - 8
-	_place(_mode_mark, text_left, 4, text_w, h * 0.45)
-	var score_top := h * 0.46
-	_points_label.add_theme_font_size_override("font_size", 20 if compact else 24)
-	_place(_points_label, text_left, score_top, text_w - 16, h - score_top - 2)
-	_place(_points_unit, player_w - 24, score_top + 1, 18, h - score_top - 2)
-	_place(_clock, clock_x, edge, clock_w, h)
-	var dial_w := h * 0.78
-	_time.add_theme_font_size_override("font_size", 21 if compact else 27)
-	_place(_time, dial_w, 1, clock_w - dial_w - 6, h * 0.60)
-	_place(_phase, dial_w - 2, h * 0.57, clock_w - dial_w - 2, h * 0.35)
-	_place(_ranking, area.x - edge - board_w, board_y, board_w, _ranking.size.y)
+	var text_left := player_w * 0.35
+	var text_w := player_w * 0.56
+	_place(_mode_mark, text_left, h * 0.14, text_w, h * 0.38)
+	_points_label.add_theme_font_size_override("font_size", 18 if compact else 21)
+	_place(_score_line, player_w * 0.35, h * 0.45, player_w * 0.50, h * 0.36)
+	_clock.position = Vector2(clock_x, edge)
+	_clock.size.x = clock_w
+	_time.add_theme_font_size_override("font_size", 24 if compact else 28)
+	_layout_timer()
+	_rank_width = board_w
+	_rank_right = area.x - edge
+	_ranking.position.y = board_y
 	_size_live_board()
 	_place(_pickup_box, edge, edge + h + 8, 121, 29)
 	_place(_combo_box, edge, area.y - edge - 33, 148, 33)
@@ -906,9 +938,37 @@ func _layout_play(area: Vector2) -> void:
 	var count_w := 68 if compact else 84
 	_place(_count_box, (area.x - count_w) * 0.5, area.y * 0.43 - count_w * 0.5, count_w, count_w)
 
+func _layout_timer() -> void:
+	if not _clock or _clock.size.x <= 0:
+		return
+	var base := 36.0 if _clock.size.x < 105.0 else 41.0
+	_clock.size.y = base + (16.0 if _phase.visible else 0.0)
+	_place(_time, 2, 0, _clock.size.x - 4, base)
+	_place(_phase, 2, base - 4, _clock.size.x - 4, 18)
+
+func _fold_ranking(folded: bool) -> void:
+	if _rank_tween:
+		_rank_tween.kill()
+	var target := 0.0 if folded else 1.0
+	_rank_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_rank_tween.tween_method(_set_rank_reveal, _rank_reveal, target, 0.16)
+
+func _set_rank_reveal(value: float) -> void:
+	_rank_reveal = value
+	_size_live_board()
+
 func _size_live_board() -> void:
-	var row_height := 20.0 if _ranking.size.x < 170 else 23.5
-	_ranking.size.y = 30.0 + row_height * maxi(1, _live_board.rows.size())
+	if _rank_width <= 0.0:
+		return
+	var row_height := 20.0 if _rank_width < 170 else 23.5
+	var rows_height := row_height * maxi(1, _live_board.rows.size()) + 3.0
+	var width := lerpf(111.0, _rank_width, _rank_reveal)
+	var header := 44.0
+	_ranking.position.x = _rank_right - width
+	_ranking.size = Vector2(width, header + (rows_height + 9) * _rank_reveal)
+	_place(_rank_tab, 0, 0, width, header)
+	_place(_live_board, 4, header - 1, width - 8, rows_height)
+	_live_board.visible = _rank_reveal > 0.01
 	_layout_effects()
 
 func _layout_effects() -> void:

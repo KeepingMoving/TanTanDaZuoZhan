@@ -4,12 +4,14 @@ const Court := preload("res://arena/drum_court.gd")
 const Config := preload("res://modes/drum/drum_tuning.tres")
 const Space := preload("res://arena/respawn_space.gd")
 const Items := preload("res://items/pickup_field.gd")
+const ModeWorld := preload("res://modes/mode_world.gd")
 const DT := 1.0 / 60.0
 var errors := PackedStringArray()
 
 func _initialize() -> void:
 	var court := Court.new()
 	court.configure(Config)
+	_test_court_themes(court)
 	_test_schedule(court)
 	_test_shared_bounce(court)
 	_test_zone(court)
@@ -28,6 +30,23 @@ func _initialize() -> void:
 func _check(ok: bool, message: String) -> void:
 	if not ok:
 		errors.append(message)
+
+func _test_court_themes(court: Court) -> void:
+	var world := ModeWorld.new()
+	for id: String in ["paint", "escape", "drum"]:
+		world.attach(court, id)
+		_check(court._surface.mode == id and court._drums[0]._face == court._drums[0].FACES[id],
+				"切换模式应同时更换画面地板与现有鼓")
+		court.start_transient_drums(17)
+		_check(court._drums[0]._face == court._drums[0].FACES[id], "新刷出的鼓应使用当前模式外观")
+	world.clear()
+	court.set_ice(true)
+	_check(court._surface.ice and court._drums[0]._face == court._drums[0].FROST, "冰面与鼓应在同一步切换")
+	world.attach(court, "paint")
+	world.clear()
+	court.reset_court(17)
+	_check(court._surface.mode == "drum" and not court._surface.ice and court._drums[0]._face == court._drums[0].FACES.drum,
+			"重开应恢复普通击鼓地面和鼓皮")
 
 func _test_schedule(court: Court) -> void:
 	court.reset_court(17, 6)

@@ -2,9 +2,11 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform vec2 ring_center = vec2(740.0, 420.0);
+uniform vec2 court_size = vec2(1480.0, 840.0);
 uniform float ring_radius = 400.0;
 uniform float preview_radius = 400.0;
-uniform bool warning = false;
+uniform bool show_preview = false;
+uniform sampler2D cloud_bank : source_color, repeat_enable, filter_linear_mipmap;
 varying vec2 world_point;
 
 void vertex() {
@@ -14,17 +16,46 @@ void vertex() {
 void fragment() {
 	vec2 offset = world_point - ring_center;
 	float dist = length(offset);
-	float outside = smoothstep(ring_radius - 1.0, ring_radius + 1.0, dist);
-	float stripe = smoothstep(0.70, 0.81, fract((world_point.x - world_point.y) / 31.0));
-	vec4 shade = vec4(mix(vec3(0.49, 0.21, 0.22), vec3(0.58, 0.28, 0.25), stripe), outside * (0.36 + 0.08 * stripe));
-	float border = 1.0 - smoothstep(2.8, 4.1, abs(dist - ring_radius));
-	float angle = atan(offset.y, offset.x + 0.0001);
-	float dash = step(0.36, fract(angle * 6.3662));
-	vec3 line = mix(vec3(0.99, 0.92, 0.73), vec3(0.92, 0.44, 0.23), dash);
-	if (warning) {
-		line = mix(line, vec3(1.0, 0.92, 0.50), (sin(TIME * 5.0) + 1.0) * 0.25);
+	float px = max(0.5, max(fwidth(world_point.x), fwidth(world_point.y)));
+	float beyond = dist - ring_radius;
+	vec4 zone = vec4(0.0);
+	if (beyond > 0.0) {
+		// One baked texture for moving cloud banks. Keep the clear side untouched;
+		// brighter puff tops reach the rim before the shaded hollows behind them.
+		vec3 cloud = texture(cloud_bank, world_point / 610.0 + TIME * vec2(0.003, -0.001)).rgb;
+		float lightness = dot(cloud, vec3(0.25, 0.55, 0.20));
+		float leading = smoothstep(0.0, 32.0, beyond + (lightness - 0.72) * 36.0);
+		float veil = smoothstep(0.0, 4.0 * px, beyond);
+		zone = vec4(cloud, veil * mix(0.26, 0.96, leading));
 	}
-	float edge = (1.0 - smoothstep(4.0, 5.8, abs(dist - ring_radius))) * 0.85;
-	float guide = (1.0 - smoothstep(0.8, 1.9, abs(dist - preview_radius))) * dash * step(6.0, ring_radius - preview_radius);
-	COLOR = mix(mix(mix(shade, vec4(0.18, 0.32, 0.30, 0.64), guide), vec4(0.49, 0.27, 0.19, 1.0), edge), vec4(line, 1.0), border);
+
+	// The full rectangular court is safe at first. Draw its rim until the circle
+	// moves inside each wall, then draw the arc that really governs life loss.
+	vec2 wall_dist = abs(world_point - 0.5 * court_size) - 0.5 * court_size;
+	float rim_dist = abs(max(dist - ring_radius, max(wall_dist.x, wall_dist.y) + 2.5 * px)) / px;
+	float edge = 1.0 - smoothstep(2.4, 3.4, rim_dist);
+	float light = 1.0 - smoothstep(1.1, 1.9, rim_dist);
+	zone = mix(zone, vec4(0.10, 0.35, 0.41, 1.0), edge);
+	zone = mix(zone, vec4(0.88, 1.0, 0.86, 1.0), light);
+
+	if (show_preview && preview_radius > 0.0 && ring_radius - preview_radius > 4.0 * px) {
+		float guide_dist = abs(dist - preview_radius) / px;
+		if (guide_dist < 3.4) {
+			float angle = atan(offset.y, offset.x);
+			// Anchor dash positions to the world so a zooming follow camera cannot
+			// change their count and make a stationary destination shimmer.
+			float segments = max(8.0, floor(6.283185 * preview_radius / 20.0));
+			float dash = fract(angle * segments / 6.283185 + 0.5);
+			float mask = smoothstep(0.0, 0.06, dash) * (1.0 - smoothstep(0.57, 0.63, dash));
+			zone = mix(zone, vec4(0.34, 0.18, 0.24, 0.96), mask * (1.0 - smoothstep(2.1, 3.1, guide_dist)));
+			zone = mix(zone, vec4(1.0, 0.84, 0.48, 1.0), mask * (1.0 - smoothstep(0.7, 1.7, guide_dist)));
+		}
+	} else if (show_preview && preview_radius == 0.0 && ring_radius > 9.0 * px) {
+		// A zero-radius destination has no perimeter. Four strokes mark its center.
+		vec2 p = abs(offset) / px;
+		float cross = max(max(p.x, p.y) - 8.0, max(2.5 - max(p.x, p.y), min(p.x, p.y) - 1.0));
+		zone = mix(zone, vec4(0.34, 0.18, 0.24, 0.95), 1.0 - smoothstep(0.8, 1.9, cross));
+		zone = mix(zone, vec4(1.0, 0.84, 0.48, 1.0), 1.0 - smoothstep(-0.4, 0.6, cross));
+	}
+	COLOR = zone;
 }

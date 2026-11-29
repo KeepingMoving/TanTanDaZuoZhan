@@ -118,6 +118,16 @@ func _run() -> void:
 	_check(is_equal_approx(board._lane(1, 1), halfway), "another lead change starts from the visible position")
 	board._process(board.SWAP_SECONDS)
 	_check(not board.is_processing() and is_equal_approx(board._lane(1, 1), 1.0), "stationary rankings stop animating")
+	hud._rank_tab.button_pressed = true
+	hud._rank_tween.custom_step(0.20)
+	_check(hud._rank_tab.text == "第 4 名", "folded ranking uses this network player's seat")
+	var climbed: Array[Dictionary] = ordered.duplicate(true)
+	climbed[3].rank = 1
+	hud.update_standings(climbed)
+	_check(hud._rank_tab.text == "第 1 名" and not board.visible, "folded rank still receives authoritative updates")
+	hud._rank_tab.button_pressed = false
+	hud._rank_tween.custom_step(0.20)
+	hud.update_standings(ordered)
 	hud.show_result(300,8)
 	_check(hud._headline.text.contains("第 4 名") and hud._eyebrow.text.contains("在线") and hud._change.text == "返回大厅", "online personal result")
 	hud.show_paused()
