@@ -1,41 +1,76 @@
 extends RefCounted
-## One authoritative round. The lobby owns participants, reconnects and RPC transport.
+## Shared fixed-step authority for local practice and hosted matches.
+signal drum_scored(seat: int, drum: int, combo: int, points: int)
 const Court := preload("res://arena/drum_court.gd")
 const Rules := preload("res://modes/drum/drum_round.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
+const Modes := preload("res://modes/match_modes.gd")
+const DrumBot := preload("res://bots/drum_bot.gd")
 
-var court := Court.new()
+var court: Court
+var mode: String
+var variant_rules: RefCounted
+var _owns_court: bool
 var rules: Rules
 var ready_ticks: int
 var tuning: Tuning
 var _recent_hits: Array[Dictionary] = []
 var _event_serial := 0
 
-func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60) -> void:
+func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
+		mode_id: String = "drum", existing_court: Court = null) -> void:
 	tuning = config
-	court.configure(config)
+	mode = mode_id
+	_owns_court = existing_court == null
+	court = Court.new() if _owns_court else existing_court
+	if _owns_court:
+		court.configure(config)
 	court.reset_court(seed_value, seats - 1)
-	court.distribute_online_pickups(seed_value)
+	if _owns_court:
+		court.distribute_online_pickups(seed_value)
 	rules = Rules.new(config, tick_rate, seats)
 	ready_ticks = config.ready_seconds * tick_rate
-	court.seat_drum_hit.connect(_on_hit)
-	if rules.is_ice():
-		court.set_ice(true)
+	variant_rules = Modes.make_rules(mode, config, seats)
+	if variant_rules != null:
+		variant_rules.start(court, seed_value)
+		court.transient_drum_hit.connect(_on_transient_hit)
+	else:
+		court.seat_drum_hit.connect(_on_hit)
+		if rules.is_ice():
+			court.set_ice(true)
 
-func advance(delta: float) -> void:
+func make_bot(seat: int, difficulty: int, seed_value: int) -> RefCounted:
+	if variant_rules != null:
+		return variant_rules.make_bot(seat, difficulty, seed_value, tuning)
+	var bot := DrumBot.new()
+	bot.configure(seat, difficulty, seed_value, tuning)
+	return bot
+
+func can_launch(seat: int) -> bool:
+	return ready_ticks == 0 and not finished() and rules.can_launch(seat) and court.is_seat_active(seat) and (variant_rules == null or variant_rules.can_play(seat))
+
+func advance(delta: float, handle_controls: Callable = Callable()) -> void:
 	if ready_ticks > 0:
 		ready_ticks -= 1
 		return
 	if finished():
 		return
 	rules.advance_tick()
-	if not finished():
-		if court.ice != rules.is_ice():
+	var elapsed := float(rules.tick) / rules.ticks_per_second
+	var left := maxf(0.0, tuning.round_seconds - elapsed)
+	if variant_rules != null:
+		variant_rules.before_step(court, delta, elapsed, left)
+	if not rules.finished():
+		if mode == "drum" and court.ice != rules.is_ice():
 			court.set_ice(rules.is_ice())
+		if handle_controls.is_valid():
+			handle_controls.call(delta)
 		court.step(delta)
+	if variant_rules != null:
+		variant_rules.after_step(court, delta, elapsed, left)
 
 func submit_shot(seat: int, dir: Vector2, power: float, charge: float) -> bool:
-	if not court.is_seat_active(seat) or ready_ticks > 0 or not dir.is_finite() or dir.is_zero_approx() or not is_finite(power) or not is_finite(charge):
+	if not can_launch(seat) or not dir.is_finite() or dir.is_zero_approx() or not is_finite(power) or not is_finite(charge):
 		return false
 	if power <= 0.0 or power > 1.0 or charge < 0.0 or charge > 1.0 or not rules.begin_launch(seat):
 		return false
@@ -46,7 +81,29 @@ func submit_shot(seat: int, dir: Vector2, power: float, charge: float) -> bool:
 	return true
 
 func finished() -> bool:
-	return rules.finished()
+	return rules.finished() or (variant_rules != null and variant_rules.finished())
+
+func withdraw(seat: int) -> void:
+	court.withdraw_seat(seat)
+	if variant_rules != null:
+		variant_rules.withdraw_seat(seat)
+
+func standings() -> Array[Dictionary]:
+	if variant_rules == null:
+		return rules.standings()
+	var rows: Array[Dictionary] = variant_rules.standings()
+	for row in rows:
+		if not _owns_court:
+			row.name = "奶蛙" if row.seat == 0 else "人机 %d" % row.seat
+		if row.get("eliminated", false) and (not finished() or row.get("rank_lives", 0) == 0):
+			row.status = "eliminated"
+	return rows
+
+func _on_transient_hit(seat: int, point: Vector2) -> void:
+	_event_serial += 1
+	_recent_hits.append({"serial": _event_serial, "tick": rules.tick, "seat": seat, "pos": point})
+	if _recent_hits.size() > 12:
+		_recent_hits.pop_front()
 
 func _on_hit(seat: int, drum: int) -> void:
 	if not court.is_seat_active(seat):
@@ -54,12 +111,13 @@ func _on_hit(seat: int, drum: int) -> void:
 	var points := rules.record_hit(seat)
 	if points > 0:
 		_event_serial += 1
+		drum_scored.emit(seat, drum, rules.seats[seat].combo, points)
 		_recent_hits.append({"serial": _event_serial, "tick": rules.tick, "seat": seat, "drum": drum,
 				"combo": rules.seats[seat].combo, "points": points})
 		if _recent_hits.size() > 12:
 			_recent_hits.pop_front()
 
-func snapshot() -> Dictionary:
+func snapshot(full: bool = true) -> Dictionary:
 	while not _recent_hits.is_empty() and rules.tick - int(_recent_hits[0].tick) > rules.ticks_per_second:
 		_recent_hits.pop_front()
 	var seats: Array[Dictionary] = []
@@ -72,13 +130,25 @@ func snapshot() -> Dictionary:
 	var drops: Array = []
 	for drop in court.pickups.drops:
 		drops.append([drop.position, String(drop.kind)])
-	var table := rules.standings()
+	var table := standings()
 	for row in table:
 		row.name = "选手 %d" % (int(row.seat) + 1)
-	return {"tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
+		seats[row.seat].score = row.score
+	var frame := {"mode": mode, "tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
 			"left": rules.seconds_left(), "ice": court.ice, "finished": finished(), "seats": seats,
 			"standings": table, "drops": drops, "hits": _recent_hits.duplicate()}
+	if variant_rules != null:
+		frame["drums"] = court.drum_positions.duplicate()
+		if mode == "escape" or full:
+			frame["mode_state"] = variant_rules.snapshot(true)
+		frame["frenzy"] = mode == "paint" and rules.is_ice()
+	return frame
 
 func dispose() -> void:
-	if is_instance_valid(court):
+	if is_instance_valid(court) and court.transient_drum_hit.is_connected(_on_transient_hit):
+		court.transient_drum_hit.disconnect(_on_transient_hit)
+	if is_instance_valid(court) and court.seat_drum_hit.is_connected(_on_hit):
+		court.seat_drum_hit.disconnect(_on_hit)
+	variant_rules = null
+	if _owns_court and is_instance_valid(court):
 		court.free()

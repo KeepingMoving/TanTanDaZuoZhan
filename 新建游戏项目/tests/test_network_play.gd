@@ -3,8 +3,10 @@ extends "res://tests/test_network_integration.gd"
 ## -- --capture-dir=... saves the lobby, full room, match and results with a renderer.
 
 const Game := preload("res://app/drum_game.gd")
+const Modes := preload("res://modes/match_modes.gd")
 var game: Game
 var capture_dir := ""
+var mode := "drum"
 
 
 func _run() -> void:
@@ -13,6 +15,8 @@ func _run() -> void:
 			capture_dir = argument.trim_prefix("--capture-dir=")
 		if argument.begins_with("--port="):
 			port = int(argument.trim_prefix("--port="))
+		if argument.begins_with("--mode="):
+			mode = argument.trim_prefix("--mode=")
 	if not capture_dir.is_empty():
 		if not _check(DisplayServer.get_name() != "headless" and DirAccess.make_dir_recursive_absolute(capture_dir) == OK,
 				"capture directory and active renderer"):
@@ -34,6 +38,8 @@ func _run() -> void:
 
 
 func _exercise() -> void:
+	if mode == "escape" and not await _press(Modes.title(mode)):
+		return
 	if not await _press("在线对战"):
 		return
 	if not _check(game.screen == Game.Screen.NET_LOBBY, "main scene opened online lobby"):
@@ -42,6 +48,8 @@ func _exercise() -> void:
 	if not await _type_in("Endpoint", dest) or not await _press("连接服务器"):
 		return
 	if not await _until(func(): return _button("创建房间") != null, "connected game lobby buttons"):
+		return
+	if mode == "paint" and not await _press(Modes.title(mode)):
 		return
 	await _capture("online_lobby")
 	if not await _press("创建房间") or not await _until(func(): return _button("准备") != null, "created room panel"):
@@ -110,12 +118,18 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	if not _check(game.remote_play.seat == seat and game.hud._live_board.my_seat == seat, "viewer and scoreboard use assigned seat"):
 		return ""
 	var id: String = game.remote_play.match_id
+	if not _check(game.remote_play.mode == mode and game.hud._playing_mode == mode, "selected mode on HUD and authority"):
+		return ""
 	if not _check(game.court._balls[seat].view._mine() and (seat == 0 or not game.court._balls[0].view._mine()), "frog badge marks the local seat"):
 		return ""
 	var origin: Vector2 = game.remote_play.latest.seats[seat].pos
 	if seat > 0 and not _check(game.camera.position.distance_to(origin) < game.camera.position.distance_to(game.court.position_of(0)), "camera follows the actual assigned ball"):
 		return ""
-	var direction := origin.direction_to(game.court.drum_positions[1 if seat == 0 else 3])
+	var direction := Vector2.RIGHT
+	if mode == "drum":
+		direction = origin.direction_to(game.court.drum_positions[1 if seat == 0 else 3])
+	elif mode == "escape" and origin.distance_to(game.court.court_size * 0.5) > 1.0:
+		direction = origin.direction_to(game.court.court_size * 0.5)
 	var size := root.get_visible_rect().size
 	var anchor := size * Vector2(0.46, 0.62)
 	_touch_at(anchor, true)
@@ -125,6 +139,12 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	if not await _until(func(): return int(witness.frames[id].seats[seat].score) > 0 and int(game.remote_play.latest.seats[seat].score) > 0,
 			"local and remote players see the same scoring seat"):
 		return ""
+	if mode == "paint":
+		if not await _until(func(): return game.remote_play.world.layer.version > 0, "reliable painted board reaches normal main scene"):
+			return ""
+	elif mode == "escape":
+		if not _check(game.remote_play.latest.mode_state.radius > 0 and game.hud._live_board.unit == "命", "circle and lives visible in escape"):
+			return ""
 	if capture:
 		await _capture("online_play_seat_4")
 	if leaver:
@@ -213,4 +233,4 @@ func _capture(label: String) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
-	_check(image.save_png(capture_dir.path_join(label + ".png")) == OK, "capture " + label)
+	_check(image.save_png(capture_dir.path_join(mode + "_" + label + ".png")) == OK, "capture " + label)

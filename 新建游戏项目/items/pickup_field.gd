@@ -45,18 +45,18 @@ func reset(config: Tuning, seed_value: int) -> void:
 	queue_redraw()
 
 
-func advance(delta: float, player: Vector2, can_spawn: Callable) -> void:
+func advance(delta: float, player: Vector2, can_spawn: Callable, fallback_area := Rect2()) -> void:
 	_time += delta
 	for index in range(drops.size() - 1, -1, -1):
 		if _time + 0.000001 >= drops[index].expires_at:
 			drops.remove_at(index)
 	if _time + 0.000001 >= _next_spawn:
 		_next_spawn += _config.pickup_interval
-		spawn_near(player, can_spawn)
+		spawn_near(player, can_spawn, fallback_area)
 	queue_redraw()
 
 
-func spawn_near(player: Vector2, can_spawn: Callable) -> void:
+func spawn_near(player: Vector2, can_spawn: Callable, fallback_area := Rect2()) -> void:
 	if drops.size() >= _config.pickup_capacity:
 		return
 	# Start near the player. Along walls and in corners, try a wider ring too.
@@ -64,15 +64,26 @@ func spawn_near(player: Vector2, can_spawn: Callable) -> void:
 		var first := _rng.randi_range(0, offsets.size() - 1)
 		for offset_index in offsets.size():
 			var point: Vector2 = player + offsets[(first + offset_index) % offsets.size()]
-			if not can_spawn.call(point) or not _clear_of_drops(point):
-				continue
-			var drop := Drop.new()
-			drop.position = point
-			drop.kind = GROW if _rng.randf() < _config.grow_probability else SPEED
-			drop.expires_at = _time + _config.pickup_lifetime
-			drops.append(drop)
-			queue_redraw()
-			return
+			if _try_spawn(point, can_spawn):
+				return
+	# Near the end of escape every regular offset can lie outside the safe zone.
+	if fallback_area.has_area():
+		for trial in 32:
+			var point := Vector2(_rng.randf_range(fallback_area.position.x, fallback_area.end.x),
+					_rng.randf_range(fallback_area.position.y, fallback_area.end.y))
+			if _try_spawn(point, can_spawn):
+				return
+
+func _try_spawn(point: Vector2, can_spawn: Callable) -> bool:
+	if not can_spawn.call(point) or not _clear_of_drops(point):
+		return false
+	var drop := Drop.new()
+	drop.position = point
+	drop.kind = GROW if _rng.randf() < _config.grow_probability else SPEED
+	drop.expires_at = _time + _config.pickup_lifetime
+	drops.append(drop)
+	queue_redraw()
+	return true
 
 
 func _clear_of_drops(point: Vector2) -> bool:

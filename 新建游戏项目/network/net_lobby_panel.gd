@@ -1,4 +1,5 @@
 extends Control
+const Modes := preload("res://modes/match_modes.gd")
 ## A scrollable lobby sheet. All actions go through its controller.
 
 signal action(name: String)
@@ -42,6 +43,8 @@ func _ready() -> void:
 	_layout()
 
 func present(page: String, data: Dictionary) -> void:
+	var mode: String = data.get("mode", "drum")
+	var title := Modes.title(mode)
 	var old_scroll := _scroll.scroll_vertical if page == _last_page else 0
 	_last_page = page
 	for child in _body.get_children():
@@ -49,29 +52,31 @@ func present(page: String, data: Dictionary) -> void:
 		child.queue_free()
 	match page:
 		"address":
-			_header("在线击鼓", "连接服务器")
-			_label(_body, "输入击鼓服务器的主机地址和端口。", 15, MUTED)
+			_header("在线对战", "连接服务器")
+			_label(_body, "输入游戏服务器的主机地址和端口。", 15, MUTED)
 			_edit("Endpoint", "主机名或 IP:端口", data.endpoint, endpoint_changed, "connect")
 			_row([["连接服务器", "connect"], ["返回离线练习", "back"]])
 		"connecting":
-			_header("在线击鼓", "正在恢复对局" if data.recovering else "正在连接")
+			_header("在线对战", "正在恢复对局" if data.recovering else "正在连接")
 			_label(_body, data.endpoint, 16, INK)
 			_row([["取消连接", "disconnect"]])
 		"home":
-			_header("在线击鼓", "对战大厅")
-			_label(_body, "快速匹配", 16, INK, true)
-			_row([["匹配击鼓对局", "queue"]])
+			_header("在线对战", "对战大厅")
+			_mode_row(mode)
+			_row([["匹配%s对局" % title, "queue"]])
 			_label(_body, "好友房", 16, INK, true)
 			_edit("RoomCode", "输入房间码", data.code_input, code_changed, "join")
 			_row([["加入房间", "join"], ["创建房间", "create"]])
 			_row([["更换服务器", "disconnect"], ["返回离线练习", "back"]], false)
 		"queue":
-			_header("在线匹配", "正在寻找对手")
+			_header(title + "匹配", "正在寻找对手")
 			_label(_body, "已就位  %d / %d 人" % [data.queued, data.target], 22, INK, true)
 			_row([["取消匹配", "cancel"]])
 		"room":
 			var room: Dictionary = data.room
-			_header("好友房   /   房间码", str(room.code))
+			_header(title + "好友房   /   房间码", str(room.code))
+			if room.host == room.self:
+				_mode_row(mode)
 			var members: Array = room.members
 			var own_ready := false
 			var all_ready := true
@@ -99,7 +104,7 @@ func present(page: String, data: Dictionary) -> void:
 			_row(options)
 			_row([["复制房间码", "copy"], ["离开房间", "leave"]], false)
 		"interrupted":
-			_header("在线击鼓", "连接中断")
+			_header("在线对战", "连接中断")
 			_label(_body, "正在尝试恢复原席位。", 17, INK)
 			_row([["立即重试", "retry"], ["返回连接页", "disconnect"]])
 	if not str(data.message).is_empty():
@@ -114,6 +119,12 @@ func present(page: String, data: Dictionary) -> void:
 func _header(section: String, title: String) -> void:
 	_label(_body, section, 14, CORAL, true)
 	_label(_body, title, 29, INK, true)
+
+func _mode_row(current: String) -> void:
+	var options := []
+	for id: String in Modes.ENTRIES:
+		options.append([Modes.title(id), "mode_" + id, id == current])
+	_row(options, false)
 
 func _label(parent: Control, value: String, font_size: int, color: Color, heavy := false) -> Label:
 	var label := Label.new()

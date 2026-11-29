@@ -6,6 +6,8 @@ signal restart_requested
 signal setup_requested
 signal pause_requested
 signal resume_requested
+signal mode_selected
+const Modes := preload("res://modes/match_modes.gd")
 
 const Sound = preload("res://ui/drum_sound.gd")
 const Postcard = preload("res://ui/drum_postcard.gd")
@@ -31,6 +33,9 @@ var start_button: Button:
 var modal_card: Panel:
 	get: return _menu
 var selected_difficulty := 1
+var selected_mode := "drum"
+var _playing_mode := "drum"
+var _mode_buttons := HBoxContainer.new()
 var _levels := HBoxContainer.new()
 var _level_group := ButtonGroup.new()
 var _actions := HBoxContainer.new()
@@ -53,6 +58,7 @@ var _available_card_height := 0.0
 var _brand: Panel
 var _brand_value: Label
 var _online_seat := -1
+var _own_loops := -1
 var _clock: Panel
 var _ranking: Panel
 var _combo_box: Panel
@@ -74,6 +80,7 @@ var _detail: Label
 var _combo_tween: Tween
 var _results := false
 var _in_ice := false
+var _seconds_left := 0
 var _ice_caption := "双倍"
 
 func _ready() -> void:
@@ -166,6 +173,25 @@ func _build_card() -> void:
 	_final_scroll.add_child(_final_board)
 	_final_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_final_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art.add_child(_mode_buttons)
+	_mode_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_mode_buttons.offset_left = 5
+	_mode_buttons.offset_right = -5
+	_mode_buttons.offset_top = -39
+	_mode_buttons.offset_bottom = -5
+	_mode_buttons.add_theme_constant_override("separation", 2)
+	var modes_group := ButtonGroup.new()
+	for id: String in Modes.ENTRIES:
+		var tab := Button.new()
+		tab.name = id
+		tab.text = Modes.title(id)
+		tab.toggle_mode = true
+		tab.button_group = modes_group
+		tab.button_pressed = id == selected_mode
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_button(tab, false)
+		tab.pressed.connect(_select_mode.bind(id))
+		_mode_buttons.add_child(tab)
 	_copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_copy.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu.add_child(_copy)
@@ -220,6 +246,18 @@ func _style_button(button: Button, primary: bool) -> void:
 func _select_difficulty(level: int) -> void:
 	selected_difficulty = level
 
+func _select_mode(id: String) -> void:
+	selected_mode = id
+	mode_selected.emit()
+
+func set_playing_mode(id: String) -> void:
+	_playing_mode = id
+	_postcard.mode = id
+	_postcard.queue_redraw()
+	for board in [_live_board, _final_board]:
+		board.unit = "命" if id == "escape" else "分"
+	_brand_value.text = ("在线" if _online_seat >= 0 else "离线") + Modes.title(id)
+
 func _activate_card() -> void:
 	if _paused:
 		resume_requested.emit()
@@ -229,6 +267,9 @@ func _activate_card() -> void:
 		start_requested.emit()
 
 func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+	set_playing_mode(selected_mode)
+	_mode_buttons.show()
+	_mode_buttons.get_node(NodePath(selected_mode)).set_pressed_no_signal(true)
 	_paused = false
 	_results = false
 	_count_box.hide()
@@ -247,11 +288,30 @@ func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int
 	var description := "空白处反向拖动，拉满后按住蓄力。\n松手击鼓，一次弹射可连续得分。"
 	var detail := "%s一局   ·   最后 %d 秒冰面%s" % [duration, mini(ice_seconds, round_seconds), _ice_caption]
 	var roster := "1 位玩家 + %d 名人机" % bot_count if bot_count > 0 else "单人练习"
-	_show_card("离线练习   /   " + roster, "小鼓游乐场", description, detail, "开始击鼓")
+	var title := "小鼓游乐场"
+	if selected_mode == "paint":
+		title = "涂色游乐场"
+		description = "滚过地面留下自己的颜色。接回自己的笔迹围成一圈，就能占领里面的地块。"
+		detail = "%s一局   ·   最后 %d 秒新占地双倍" % [duration, mini(ice_seconds, round_seconds)]
+	elif selected_mode == "escape":
+		title = "逃生游乐场"
+		description = "留在安全圈里，把对手弹出去。出圈扣一条命，活到最后获胜。"
+		detail = "%s上限   ·   复活后短暂防击飞" % duration
+	_show_card("离线练习   /   " + roster, title, description, detail, "开始" + Modes.title(selected_mode))
 
-func update_standings(rows: Array[Dictionary]) -> void:
+func update_standings(rows: Array[Dictionary], live_update := false) -> void:
 	_standings.assign(rows)
 	_live_board.set_standings(rows)
+	if _playing_mode == "paint":
+		for row in rows:
+			if row.seat != maxi(0, _online_seat):
+				continue
+			var count := int(row.loops)
+			if live_update and _own_loops >= 0 and count > _own_loops and not _paused and not _results:
+				_sound.paint_capture()
+				_notice("围地成功")
+			_own_loops = count
+			break
 
 func set_online_seat(seat: int) -> void:
 	_online_seat = seat
@@ -259,14 +319,15 @@ func set_online_seat(seat: int) -> void:
 		board.my_seat = maxi(0, seat)
 		board.online = seat >= 0
 		board.set_standings(_standings)
-	_brand_value.text = "在线击鼓" if seat >= 0 else "离线击鼓"
+	set_playing_mode(_playing_mode)
 	_pause.text = "菜单" if seat >= 0 else "暂停"
 
-func show_result(score: int, best_combo: int) -> void:
+func show_result(score: int, best_combo: int, end_reason := "") -> void:
 	_paused = false
 	_results = true
 	_count_box.hide()
 	_levels.hide()
+	_mode_buttons.hide()
 	_change.text = "返回大厅" if _online_seat >= 0 else "更换难度"
 	_change.show()
 	_postcard.hide()
@@ -283,8 +344,21 @@ func show_result(score: int, best_combo: int) -> void:
 		if row.seat == maxi(0, _online_seat):
 			my_rank = int(row.rank)
 	var winner := "%d 位选手并列第一" % winners if winners > 1 else "%s夺冠" % _standings[0].name
-	var title := "在线击鼓" if _online_seat >= 0 else "离线击鼓"
-	_show_card(title + "   /   本局结算", "你获得第 %d 名" % my_rank, "%d 分   ·   最长 %d 连击" % [score, best_combo], winner, "再来一局")
+	var summary := "%d 分   ·   最长 %d 连击" % [score, best_combo]
+	if _playing_mode == "paint":
+		for row in _standings:
+			if row.seat == maxi(0, _online_seat):
+				summary = "持地 %d 格   ·   终场 %d 分" % [row.get("held", 0), score]
+	elif _playing_mode == "escape":
+		var cause: String = {"last_survivor": "最后一名存活者", "all_out": "全员淘汰",
+				"zone_closed": "安全圈关闭", "time_up": "时间到"}.get(end_reason, "")
+		if not cause.is_empty():
+			winner = cause + "   ·   " + winner
+		for row in _standings:
+			if row.seat == maxi(0, _online_seat):
+				var life_text := "清圈前剩余" if end_reason == "zone_closed" else "剩余"
+				summary = "%s %d 条命   ·   存活 %.1f 秒" % [life_text, row.get("rank_lives", score), row.get("survival", 0.0)]
+	_show_card(_brand_value.text + "   /   本局结算", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
 	_eyebrow.text = eyebrow
@@ -299,6 +373,8 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 	_button.grab_focus()
 
 func show_play() -> void:
+	_mode_buttons.hide()
+	_own_loops = -1
 	_results = false
 	_paused = false
 	_count_box.hide()
@@ -319,6 +395,7 @@ func show_countdown(seconds: int) -> void:
 	_count.text = str(seconds)
 
 func show_paused() -> void:
+	_mode_buttons.hide()
 	_paused = true
 	_results = false
 	_pickup_timer.paused = true
@@ -328,9 +405,9 @@ func show_paused() -> void:
 	_change.text = "离开比赛" if _online_seat >= 0 else "返回设置"
 	_change.show()
 	if _online_seat >= 0:
-		_show_card("在线击鼓", "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
+		_show_card(_brand_value.text, "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
 	else:
-		_show_card("离线击鼓", "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择人机难度并开局。", "继续对局")
+		_show_card(_brand_value.text, "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择模式和难度。", "继续对局")
 
 func hide_paused() -> void:
 	_paused = false
@@ -357,20 +434,51 @@ func update_items(big_remaining: float, speed_remaining: float) -> void:
 
 func show_pickup(kind: StringName) -> void:
 	_sound.pickup(kind)
-	_pickup.text = "拾取变大" if kind == &"grow" else "拾取加速"
+	_notice("拾取变大" if kind == &"grow" else "拾取加速")
+
+func _notice(message: String) -> void:
+	_pickup.text = message
 	_pickup_box.show()
 	_pickup_timer.start(1.2)
 
 func update_status(seconds_left: int, _score: int, combo: int, best_combo: int, ice: bool) -> void:
+	_seconds_left = seconds_left
 	var safe_seconds := maxi(0, seconds_left)
 	@warning_ignore("integer_division")
 	_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
 	_combo.text = "%d 连击   ·   最高 %d" % [combo, best_combo]
 	_combo_box.visible = best_combo > 0
-	if _in_ice != ice:
+	if _playing_mode != "drum":
+		_combo_box.show()
+		if _playing_mode == "paint":
+			_combo.text = "我的持地  %d 分" % _score
+			_phase.text = "新占双倍" if ice else "涂色时间"
+		else:
+			_combo.text = "剩余  %d  条命" % _score if _score > 0 else "已淘汰 · 观战中"
+			if _score == 0:
+				_hint_box.hide()
+	if _in_ice != ice or _playing_mode == "drum" and _phase.text not in ["常规时间", "冰面  ·  " + _ice_caption]:
 		_in_ice = ice
 		_clock.add_theme_stylebox_override("panel", _surface(ICE if ice else PAPER, 14))
-		_phase.text = "冰面  ·  %s" % _ice_caption if ice else "常规时间"
+		if _playing_mode == "drum":
+			_phase.text = "冰面  ·  %s" % _ice_caption if ice else "常规时间"
+
+func escape_status(state: Dictionary, seat: int) -> void:
+	if _playing_mode != "escape":
+		return
+	match state.phase:
+		"open": _phase.text = "安全时间"
+		"warning": _phase.text = "即将缩圈"
+		_: _phase.text = "最后缩圈" if _seconds_left <= 30 else "安全圈收缩"
+	var health: int = state.lives[seat]
+	var grace := ceili(float(state.protected_left[seat]))
+	if grace > 0 and health > 0:
+		_combo.text = "%d 命   ·   保护 %d 秒" % [health, grace]
+	else:
+		_combo.text = "剩余  %d  条命" % health if health > 0 else "已淘汰 · 观战中"
+
+func show_respawn() -> void:
+	_notice("出圈 · 已复活")
 
 func hit_feedback(combo: int, _points: int) -> void:
 	_sound.hit(combo)

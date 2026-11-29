@@ -5,6 +5,7 @@ const CORAL := Color("#ed825d")
 const CREAM := Color("#ffe7b0")
 const SKIN := Color("#fbcba0")
 var radius := 29.0
+var single_use := false
 var _impact := 0.0
 var _label_time := 0.0
 var _points := 0
@@ -47,6 +48,11 @@ func _draw() -> void:
 			Color(1.0, 0.96, 0.74, _impact), 3.5 * _impact, true)
 	var scale_factor := radius / 29.0
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * scale_factor)
+	if single_use:
+		draw_arc(Vector2(0, 8), 31.0, 0.11 * PI, 0.89 * PI, 28, Color("#75a6a2"), 2.5, true)
+		for side in [-1, 1]:
+			var wing := Vector2(28.0 * side, -2.0)
+			draw_line(wing, wing + Vector2(9.0 * side, -7.0), CREAM, 4.0, true)
 	draw_circle(Vector2(1, 4), 30, Color("#406f614b"), true, -1.0, true)
 	# The bottom rim stays fixed while the leather head compresses on impact.
 	draw_circle(Vector2.ZERO, 29, INK, true, -1.0, true)

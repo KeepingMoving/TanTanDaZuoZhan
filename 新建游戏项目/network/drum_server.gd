@@ -3,6 +3,7 @@ extends Node
 
 const State := preload("res://network/drum_server_state.gd")
 const Hosted := preload("res://network/hosted_drum_match.gd")
+const Modes := preload("res://modes/match_modes.gd")
 
 var _wire: Node
 var _tuning: Resource
@@ -50,10 +51,17 @@ func _physics_process(delta: float) -> void:
 		if game.sim.finished():
 			_finish(game)
 		elif game.frame_tick % _frame_stride == 0:
-			var frame := game.status_snapshot()
+			var frame := game.status_snapshot(false)
 			for member in game.seats:
 				if member.match_id == game.id and member.peer > 0:
 					_wire.send_frame(member.peer, frame)
+		if game.mode == "paint" and _games.has(id) and game.frame_tick % maxi(1, roundi(_ticks_per_second / 10.0)) == 0:
+			var board: Dictionary = game.sim.variant_rules.snapshot(false)
+			if board.revision > game.sent_paint_revision:
+				game.sent_paint_revision = board.revision
+				for member in game.seats:
+					if member.match_id == id and member.peer > 0:
+						_event(member.peer, "board", {"id": id, "data": board})
 
 
 func _exit_tree() -> void:
@@ -77,10 +85,10 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 	var member := _peers.get(peer) as State.Player
 	match verb:
 		"queue_join":
-			if data.get("mode", "drum") != "drum":
-				_error(peer, "unknown_mode", "当前开放击鼓模式。")
+			if not Modes.valid(data.get("mode", "drum")):
+				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
 			else:
-				_queue_join(peer, member)
+				_queue_join(peer, member, data.get("mode", "drum"))
 		"queue_cancel":
 			if member == null or _queue.has(member):
 				if member != null:
@@ -91,6 +99,9 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 			else:
 				_error(peer, "not_queued", "当前没有待取消的匹配。")
 		"room_create":
+			if not Modes.valid(data.get("mode", "drum")):
+				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
+				return
 			if member != null and member.code != "":
 				if member.match_id != "":
 					_send_match(member)
@@ -98,6 +109,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 					_send_room(_rooms[member.code], member)
 			elif _can_enter(peer, member):
 				var room := State.Room.new()
+				room.mode = data.get("mode", "drum")
 				room.code = _new_code()
 				_rooms[room.code] = room
 				_join_room(peer, room)
@@ -112,8 +124,12 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 					_send_room(_rooms[code], member)
 			elif _can_enter(peer, member):
 				_join_room(peer, _rooms[code])
-		"room_ready", "room_start", "room_return":
+		"room_ready", "room_start", "room_return", "room_mode":
 			_room_action(peer, member, verb, data)
+		"board_sync":
+			if member != null and member.match_id != "" and member.match_id == data.get("id") and member.mode == "paint":
+				var game := _games[member.match_id]
+				_event(peer, "board", {"id": game.id, "data": game.sim.variant_rules.snapshot(true)})
 		"reconnect":
 			_reconnect(peer, member, data.get("token", ""))
 		"leave":
@@ -150,23 +166,31 @@ func _issue_token(member: State.Player) -> void:
 	_event(member.peer, "session", {"token": member.token})
 
 
-func _queue_join(peer: int, member: State.Player) -> void:
+func _queue_join(peer: int, member: State.Player, mode: String) -> void:
 	if member != null and _queue.has(member):
-		_event(peer, "queued", {"count": _queue.size(), "target": _match_size})
+		_service_queue(member.mode)
 		return
 	if not _can_enter(peer, member):
 		return
-	_queue.append(_new_player(peer))
-	if _queue.size() >= _match_size:
-		var batch: Array[State.Player] = _queue.slice(0, _match_size)
-		_queue = _queue.slice(_match_size)
-		_start(batch, "")
-	_notify_queue()
+	var joining := _new_player(peer)
+	joining.mode = mode
+	_queue.append(joining)
+	_service_queue(mode)
 
 
-func _notify_queue() -> void:
+func _service_queue(mode: String) -> void:
+	var waiting: Array[State.Player] = []
 	for member in _queue:
-		_event(member.peer, "queued", {"count": _queue.size(), "target": _match_size})
+		if member.mode == mode:
+			waiting.append(member)
+	while waiting.size() >= _match_size:
+		var batch: Array[State.Player] = waiting.slice(0, _match_size)
+		for member in batch:
+			_queue.erase(member)
+		_start(batch, "", mode)
+		waiting = waiting.slice(_match_size)
+	for member in waiting:
+		_event(member.peer, "queued", {"mode": mode, "count": waiting.size(), "target": _match_size})
 
 
 func _new_code() -> String:
@@ -185,6 +209,7 @@ func _join_room(peer: int, room: State.Room) -> void:
 		return
 	var member := _new_player(peer)
 	member.code = room.code
+	member.mode = room.mode
 	member.lobby_seat = room.free_seat()
 	room.members.append(member)
 	if room.host == null:
@@ -202,7 +227,18 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 	if not room.match_id.is_empty():
 		_error(peer, "room_started", "房间已经开赛。")
 		return
-	if verb == "room_return":
+	if verb == "room_mode":
+		if room.host != member or not Modes.valid(data.get("mode")):
+			_error(peer, "invalid_mode_change", "只有房主可以选择有效的模式。")
+			return
+		if room.mode != data.mode:
+			room.mode = data.mode
+			for other in room.members:
+				other.mode = room.mode
+				other.ready = false
+			room.roster_changed()
+		_broadcast_room(room)
+	elif verb == "room_return":
 		member.result = {}
 		_send_room(room, member)
 	elif verb == "room_ready":
@@ -231,7 +267,7 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 			if not other.ready or other.peer == 0:
 				_error(peer, "not_ready", "请等待所有成员在线并准备。")
 				return
-		_start(room.members, room.code)
+		_start(room.members, room.code, room.mode)
 
 
 func _room_rows(room: State.Room) -> Array:
@@ -242,7 +278,7 @@ func _room_rows(room: State.Room) -> Array:
 
 
 func _send_room(room: State.Room, member: State.Player, rows: Array = []) -> void:
-	_event(member.peer, "room", {"code": room.code, "self": member.lobby_seat,
+	_event(member.peer, "room", {"code": room.code, "mode": room.mode, "self": member.lobby_seat,
 			"host": room.host.lobby_seat, "members": _room_rows(room) if rows.is_empty() else rows,
 			"min": _room_min, "max": _room_max, "version": room.version})
 
@@ -256,13 +292,14 @@ func _broadcast_room(room: State.Room) -> void:
 			_send_room(room, member, rows)
 
 
-func _start(members: Array[State.Player], code: String) -> void:
+func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	var game := State.Game.new()
-	game.id = "drum-%d" % _next_id
+	game.id = "%s-%d" % [mode, _next_id]
+	game.mode = mode
 	_next_id += 1
 	game.code = code
 	game.seats.assign(members)
-	game.sim = Hosted.new(_tuning, members.size(), randi(), _ticks_per_second)
+	game.sim = Hosted.new(_tuning, members.size(), randi(), _ticks_per_second, mode)
 	_games[game.id] = game
 	if not code.is_empty():
 		_rooms[code].match_id = game.id
@@ -282,7 +319,7 @@ func _start(members: Array[State.Player], code: String) -> void:
 
 func _send_match(member: State.Player) -> void:
 	var game := _games[member.match_id]
-	_event(member.peer, "match", {"id": game.id, "seat": member.match_seat,
+	_event(member.peer, "match", {"id": game.id, "mode": game.mode, "seat": member.match_seat,
 			"count": game.seats.size(), "code": game.code, "token": member.token,
 			"last_seq": member.last_seq, "snapshot": game.status_snapshot()})
 
@@ -368,7 +405,7 @@ func _remove(member: State.Player) -> void:
 	_away.erase(member.token)
 	if _queue.has(member):
 		_queue.erase(member)
-		_notify_queue()
+		_service_queue(member.mode)
 	var old_id := member.match_id
 	member.peer = 0
 	member.match_id = ""
@@ -389,7 +426,7 @@ func _remove(member: State.Player) -> void:
 		member.code = ""
 	if old_id != "" and _games.has(old_id):
 		var game := _games[old_id]
-		game.sim.court.withdraw_seat(member.match_seat)
+		game.sim.withdraw(member.match_seat)
 		for other in game.seats:
 			if other.match_id == old_id:
 				return
@@ -417,15 +454,11 @@ func _requeue_group(leaver: State.Player) -> void:
 	_games.erase(game.id)
 	returning.append_array(_queue)
 	_queue = returning
-	while _queue.size() >= _match_size:
-		var batch: Array[State.Player] = _queue.slice(0, _match_size)
-		_queue = _queue.slice(_match_size)
-		_start(batch, "")
-	_notify_queue()
+	_service_queue(game.mode)
 
 
 func _finish(game: State.Game) -> void:
-	var result := {"id": game.id, "snapshot": game.status_snapshot(), "code": game.code}
+	var result := {"id": game.id, "mode": game.mode, "snapshot": game.status_snapshot(), "code": game.code}
 	if _rooms.has(game.code):
 		_rooms[game.code].match_id = ""
 		_rooms[game.code].roster_changed()

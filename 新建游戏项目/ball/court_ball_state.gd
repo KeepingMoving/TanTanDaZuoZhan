@@ -5,6 +5,8 @@ const View := preload("res://ball/milk_ball.gd")
 
 var seat: int
 var active := true
+var exited := false
+var protection := 0.0
 var center: Vector2
 var velocity := Vector2.ZERO
 var radius: float
@@ -17,6 +19,8 @@ var view := View.new()
 func reset(id: int, spawn: Vector2, base_radius: float, drum_count: int) -> void:
 	seat = id
 	active = true
+	exited = false
+	protection = 0.0
 	center = spawn
 	velocity = Vector2.ZERO
 	radius = base_radius
@@ -25,5 +29,6 @@ func reset(id: int, spawn: Vector2, base_radius: float, drum_count: int) -> void
 	touching.resize(drum_count)
 	touching.fill(0)
 	view.seat = id
+	view.identity_color = Color.TRANSPARENT
 	view.show()
 	view.reset(spawn, radius)

@@ -37,3 +37,8 @@ extends Resource
 @export_range(1.0, 5.0, 0.1) var grow_mass_scale: float = 2.0
 @export_range(0.1, 1.0, 0.05) var grow_launch_scale: float = 0.9
 @export_range(1.0, 3.0, 0.05) var speed_launch_scale: float = 1.25
+
+@export_group("Transient drums")
+@export_range(0, 24) var initial_transient_drums := 3
+@export_range(0.5, 60.0, 0.5) var transient_drum_interval := 4.0
+@export_range(0, 24) var transient_drum_capacity := 5

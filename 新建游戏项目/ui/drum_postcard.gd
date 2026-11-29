@@ -4,14 +4,19 @@ extends Control
 const INK := Color("#294b48")
 const CREAM := Color("#fff5d9")
 const FROG: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres")
+var mode := "drum"
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 func _draw() -> void:
-	var factor := minf(size.x / 252.0, size.y / 244.0)
-	var origin := (size - Vector2(252, 244) * factor) * 0.5
+	var space := Vector2(size.x, maxf(60.0, size.y - 38.0))
+	var factor := minf(space.x / 252.0, space.y / 244.0)
+	var origin := (space - Vector2(252, 244) * factor) * 0.5
 	draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+	if mode != "drum":
+		_draw_arena_card()
+		return
 	_ellipse(Vector2(139, 211), Vector2(85, 10), Color("#94bfae"))
 	# Bouncing arc connects the mascot and the drumhead.
 	for i in range(10):
@@ -48,6 +53,22 @@ func _ellipse(center: Vector2, radii: Vector2, color: Color) -> void:
 		var angle := TAU * i / 64.0
 		outline.append(center + Vector2(cos(angle), sin(angle)) * radii)
 	draw_colored_polygon(outline, color)
+
+func _draw_arena_card() -> void:
+	var center := Vector2(126, 140)
+	if mode == "paint":
+		var polygon := PackedVector2Array([Vector2(36, 139), Vector2(121, 74), Vector2(215, 131), Vector2(145, 196), Vector2(81, 185)])
+		draw_colored_polygon(polygon, Color("#80b6d6"))
+		polygon.append(polygon[0])
+		draw_polyline(polygon, Color("#377d9e"), 10, true)
+		draw_polyline(PackedVector2Array([Vector2(24, 197), Vector2(73, 204), Vector2(116, 163)]), Color("#d87779"), 13, true)
+	else:
+		_ellipse(center, Vector2(104, 64), Color("#d59783"))
+		_ellipse(center, Vector2(81, 50), Color("#fff1ba"))
+		_ellipse(center, Vector2(76, 46), Color("#5ea696"))
+		_ellipse(center, Vector2(46, 28), Color("#8abfaf"))
+	var body := FROG.get_size() * (105.0 / FROG.get_size().y)
+	draw_texture_rect(FROG, Rect2(center - Vector2(body.x * 0.52, body.y * 0.84), body), false)
 
 func _spark(center: Vector2, length: float) -> void:
 	var shape := PackedVector2Array()

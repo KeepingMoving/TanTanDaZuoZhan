@@ -7,11 +7,13 @@ signal match_ended(info: Dictionary)
 signal match_interrupted
 
 const Wire = preload("res://network/drum_wire.gd")
+const Modes = preload("res://modes/match_modes.gd")
 const LobbyPanel = preload("res://network/net_lobby_panel.gd")
 const DEFAULT_ENDPOINT := "127.0.0.1:24680"
 const RECONNECT_WINDOW_MS := 30000
 
 var endpoint := DEFAULT_ENDPOINT
+var selected_mode := "drum"
 var _wire: Wire
 var _panel := LobbyPanel.new()
 var _page := "address"
@@ -61,6 +63,15 @@ func is_open() -> bool:
 	return visible
 
 func _on_action(verb: String) -> void:
+	if verb.begins_with("mode_"):
+		var id := verb.trim_prefix("mode_")
+		if Modes.valid(id):
+			if _page == "room":
+				_request("room_mode", {"mode": id})
+			else:
+				selected_mode = id
+				_render()
+		return
 	match verb:
 		"connect", "retry":
 			_attempt()
@@ -73,11 +84,11 @@ func _on_action(verb: String) -> void:
 			_disconnect()
 			_show_page("address")
 		"queue":
-			_request("queue_join", {"mode": "drum"})
+			_request("queue_join", {"mode": selected_mode})
 		"cancel":
 			_request("queue_cancel")
 		"create":
-			_request("room_create")
+			_request("room_create", {"mode": selected_mode})
 		"join":
 			var code := _room_input.strip_edges().to_upper()
 			if code.is_empty():
@@ -219,6 +230,8 @@ func _on_event(verb: String, info: Dictionary) -> void:
 		return
 	if verb not in ["queued", "idle", "room", "match", "result", "error"]:
 		return
+	if Modes.valid(info.get("mode")):
+		selected_mode = info.mode
 	var previous_request := _pending
 	_pending = ""
 	_timeout.stop()
@@ -296,7 +309,7 @@ func _navigate_result() -> void:
 	if str(_match.get("code", "")).is_empty():
 		_show_page("home")
 		if replay:
-			_request("queue_join", {"mode": "drum"})
+			_request("queue_join", {"mode": selected_mode})
 		else:
 			_request("leave")
 	else:
@@ -330,6 +343,6 @@ func _show_page(page: String, message: String = "") -> void:
 
 func _render() -> void:
 	if visible:
-		_panel.present(_page, {"endpoint": endpoint, "code_input": _room_input, "room": _room,
+		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "code_input": _room_input, "room": _room,
 				"queued": _queue_count, "target": _queue_target, "message": _message,
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})

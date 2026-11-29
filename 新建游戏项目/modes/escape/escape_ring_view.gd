@@ -1,0 +1,62 @@
+extends Node2D
+
+const Ring := preload("res://modes/escape/escape_ring.gdshader")
+var _surface := ShaderMaterial.new()
+var _area := Vector2.ZERO
+var _center := Vector2.ZERO
+var _hint := CenterHint.new()
+
+class CenterHint extends Node2D:
+	var center := Vector2.ZERO
+	var _point := Vector2.INF
+	var _heading := Vector2.ZERO
+	var _scale := 1.0
+
+	func _process(_delta: float) -> void:
+		var canvas := get_global_transform_with_canvas()
+		var screen := get_viewport_rect()
+		var target := canvas * center
+		if screen.grow(-22).has_point(target):
+			if _point.is_finite():
+				_point = Vector2.INF
+				queue_redraw()
+			return
+		var direction := screen.get_center().direction_to(target)
+		var half := (screen.size * 0.5 - Vector2(50, 105)).max(Vector2.ONE)
+		var edge := minf(half.x / maxf(0.00001, absf(direction.x)), half.y / maxf(0.00001, absf(direction.y)))
+		_point = canvas.affine_inverse() * (screen.get_center() + direction * edge)
+		_heading = direction
+		_scale = 1.0 / maxf(canvas.x.length(), 0.01)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not _point.is_finite():
+			return
+		draw_set_transform(_point, _heading.angle(), Vector2.ONE * _scale)
+		draw_circle(Vector2.ZERO, 16.0, Color("#265b53"), true, -1, true)
+		draw_circle(Vector2.ZERO, 16.0, Color("#fff0c2"), false, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([Vector2(-6,-7), Vector2(9,0), Vector2(-6,7), Vector2(-2,0)]), Color("#ffe8a3"))
+
+func _init() -> void:
+	z_index = -2
+	_surface.shader = Ring
+	material = _surface
+	_hint.z_index = 6
+	add_child(_hint)
+
+func apply_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	if _area != data["size"] or _center != data.center:
+		_area = data["size"]
+		_center = data.center
+		_hint.center = _center
+		_surface.set_shader_parameter("ring_center", _center)
+		queue_redraw()
+	_surface.set_shader_parameter("ring_radius", float(data.radius))
+	_surface.set_shader_parameter("preview_radius", float(data.next_radius))
+	_surface.set_shader_parameter("warning", data.phase == "warning")
+
+func _draw() -> void:
+	if _area.x > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, _area), Color.WHITE)

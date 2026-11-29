@@ -6,13 +6,16 @@ var _drum: AudioStreamPlayer
 var _rival: AudioStreamPlayer
 var _launch: AudioStreamPlayer
 var _pickup: AudioStreamPlayer
+var _capture: AudioStreamPlayer
 
 func _ready() -> void:
 	_drum = _make_player(_make_sample(0.25, true), -7.0)
 	_rival = _make_player(_drum.stream as AudioStreamWAV, -19.0)
 	_rival.max_polyphony = 2
 	_launch = _make_player(_make_sample(0.13, false), -12.0)
-	_pickup = _make_player(_pickup_chime(), -12.0)
+	_pickup = _make_player(_chime([590.0, 885.0]), -12.0)
+	_capture = _make_player(_chime([440.0, 554.4, 740.0]), -13.0)
+	_capture.max_polyphony = 1
 
 func hit(combo: int) -> void:
 	_drum.pitch_scale = 1.0 + 0.045 * mini(maxi(combo - 1, 0), 7)
@@ -36,15 +39,18 @@ func pickup(kind: StringName) -> void:
 	_pickup.play()
 
 
-func _pickup_chime() -> AudioStreamWAV:
+func paint_capture() -> void:
+	_capture.play()
+
+func _chime(notes: Array[float]) -> AudioStreamWAV:
 	var note_length := 0.085
-	var frames := roundi(2.0 * note_length * MIX_RATE)
+	var frames := roundi(notes.size() * note_length * MIX_RATE)
 	var bytes := PackedByteArray()
 	bytes.resize(frames * 2)
 	for index in frames:
 		var t := float(index) / MIX_RATE
 		var note_time := fmod(t, note_length)
-		var hz := 590.0 if t < note_length else 885.0
+		var hz := notes[floori(t / note_length)]
 		var wave := sin(TAU * hz * note_time) * sin(PI * note_time / note_length)
 		bytes.encode_s16(index * 2, roundi(23500.0 * wave))
 	return _wav(bytes)

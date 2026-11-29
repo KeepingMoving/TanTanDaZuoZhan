@@ -5,7 +5,8 @@ const DrumRound := preload("res://modes/drum/drum_round.gd")
 const DrumCourt := preload("res://arena/drum_court.gd")
 const SlingInput := preload("res://input/sling_input.gd")
 const DrumHud := preload("res://ui/drum_hud.gd")
-const DrumBot := preload("res://bots/drum_bot.gd")
+const Match := preload("res://network/hosted_drum_match.gd")
+const ModeWorld := preload("res://modes/mode_world.gd")
 const NetWire := preload("res://network/drum_wire.gd")
 const NetLobby := preload("res://network/net_lobby.gd")
 const RemotePlay := preload("res://network/remote_drum_play.gd")
@@ -22,7 +23,12 @@ var screen := Screen.INTRO
 var round_state: DrumRound
 var suspended := false
 var charge_complete := false
-var bots: Array[DrumBot] = []
+var bots: Array[RefCounted] = []
+var simulation: Match
+var world := ModeWorld.new()
+var focus_seat := 0
+var own_respawns := 0
+var own_alive := true
 var countdown_ticks := 0
 var manual_pause := false
 var standings_dirty := false
@@ -36,10 +42,11 @@ func _ready() -> void:
 	sling.configure(tuning)
 	sling.released.connect(_on_release)
 	sling.aim_changed.connect(_on_aim_changed)
-	court.seat_drum_hit.connect(_on_drum_hit)
+	court.transient_drum_hit.connect(_on_bumper)
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
 	hud.start_requested.connect(start_round)
+	hud.mode_selected.connect(_show_intro)
 	hud.restart_requested.connect(_restart)
 	hud.setup_requested.connect(_return_to_menu)
 	hud.online_requested.connect(_open_network)
@@ -47,6 +54,9 @@ func _ready() -> void:
 	hud.resume_requested.connect(_resume_match)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_frame_court(0.0, true)
+	_show_intro()
+
+func _show_intro() -> void:
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
 
 func _open_network() -> void:
@@ -58,11 +68,14 @@ func _open_network() -> void:
 		add_child(lobby)
 		lobby.configure(wire)
 		remote_play = RemotePlay.new(wire, court, hud)
+		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
 		lobby.match_started.connect(_start_network_match)
 		lobby.match_ended.connect(_end_network_match)
 		lobby.match_interrupted.connect(_display_lobby)
 		wire.frame_received.connect(_accept_network_frame)
+		wire.event_received.connect(_accept_board_event)
+	lobby.selected_mode = hud.selected_mode
 	_display_lobby()
 	lobby.open_lobby()
 
@@ -79,6 +92,10 @@ func _start_network_match(info: Dictionary) -> void:
 	remote_play.begin(info)
 	_frame_court(0.0, true)
 
+func _accept_board_event(verb: String, payload: Dictionary) -> void:
+	if verb == "board" and screen == Screen.NET_MATCH and payload.id == remote_play.match_id:
+		remote_play.accept_board(payload.data)
+
 func _accept_network_frame(frame: Dictionary) -> void:
 	if screen == Screen.NET_MATCH:
 		remote_play.accept(frame)
@@ -86,7 +103,7 @@ func _accept_network_frame(frame: Dictionary) -> void:
 func _end_network_match(info: Dictionary) -> void:
 	# The reliable final snapshot can also arrive on reconnect after the clock ended.
 	if remote_play.match_id != str(info.id) and info.has("seat"):
-		_start_network_match({"id": info.id, "seat": info.seat, "count": info.snapshot.seats.size()})
+		_start_network_match({"id": info.id, "mode": info.get("mode","drum"), "seat": info.seat, "count": info.snapshot.seats.size()})
 	if remote_play.match_id != str(info.id) or not remote_play.accept(info.snapshot):
 		return
 	screen = Screen.NET_RESULT
@@ -94,7 +111,7 @@ func _end_network_match(info: Dictionary) -> void:
 	manual_pause = false
 	hud.show()
 	var mine: Dictionary = info.snapshot.seats[remote_play.seat]
-	hud.show_result(mine.score, mine.best_combo)
+	hud.show_result(mine.score, mine.best_combo, info.snapshot.get("mode_state", {}).get("reason", ""))
 
 func _restart() -> void:
 	if screen == Screen.NET_RESULT:
@@ -113,36 +130,50 @@ func _return_to_menu() -> void:
 		_show_setup()
 
 func _exit_tree() -> void:
+	_clear_practice()
 	if is_instance_valid(wire):
 		wire.close_connection()
 		wire.queue_free()
+
+func _clear_practice() -> void:
+	bots.clear()
+	world.clear()
+	if simulation:
+		simulation.dispose()
+		simulation = null
 
 func start_round() -> void:
 	if screen != Screen.INTRO and screen != Screen.RESULT:
 		return
 	sling.cancel()
 	var match_seed := tuning.practice_seed if tuning.practice_seed >= 0 else randi()
-	court.reset_court(match_seed, tuning.practice_bot_count)
-	round_state = DrumRound.new(tuning, Engine.physics_ticks_per_second, court.seat_count())
-	bots.clear()
+	_clear_practice()
+	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
+	simulation.drum_scored.connect(_on_drum_hit)
+	round_state = simulation.rules
+	focus_seat = 0
+	own_respawns = 0
+	own_alive = true
+	world.attach(court, simulation.mode)
+	if simulation.variant_rules:
+		world.apply(simulation.variant_rules.snapshot(true))
 	for seat in range(1, court.seat_count()):
-		var bot := DrumBot.new()
-		bot.configure(seat, hud.selected_difficulty, match_seed + 104729 * seat, tuning)
+		var bot := simulation.make_bot(seat, hud.selected_difficulty, match_seed + 104729 * seat)
 		bot.aim_changed.connect(_bot_aim.bind(seat))
 		bot.released.connect(_submit_launch.bind(seat))
 		bots.append(bot)
-	if round_state.is_ice():
-		court.set_ice(true)
 	_frame_court(0.0, true)
 	manual_pause = false
-	countdown_ticks = tuning.ready_seconds * Engine.physics_ticks_per_second
+	countdown_ticks = simulation.ready_ticks
 	screen = Screen.COUNTDOWN if countdown_ticks > 0 else Screen.PLAY
 	standings_dirty = false
 	hud.hide_paused()
 	hud.show_play()
 	hud.show_countdown(tuning.ready_seconds)
-	hud.update_standings(round_state.standings())
+	hud.update_standings(simulation.standings())
 	_update_status()
+	if simulation.mode == "escape":
+		hud.escape_status(simulation.variant_rules.snapshot(true), 0)
 
 
 func _physics_process(delta: float) -> void:
@@ -155,7 +186,8 @@ func _physics_process(delta: float) -> void:
 	if suspended or manual_pause:
 		return
 	if screen == Screen.COUNTDOWN:
-		countdown_ticks -= 1
+		simulation.advance(delta)
+		countdown_ticks = simulation.ready_ticks
 		if countdown_ticks % Engine.physics_ticks_per_second == 0:
 			hud.show_countdown(ceili(float(countdown_ticks) / Engine.physics_ticks_per_second))
 		if countdown_ticks == 0:
@@ -165,23 +197,35 @@ func _physics_process(delta: float) -> void:
 		return
 	var was_ice := round_state.is_ice()
 	var old_seconds := round_state.seconds_left()
-	round_state.advance_tick()
-	if round_state.finished():
+	simulation.advance(delta, _step_controls)
+	var now_finished := simulation.finished()
+	var state: Dictionary = {}
+	if simulation.mode == "escape":
+		state = simulation.variant_rules.snapshot(true)
+		world.apply(state)
+		var alive: bool = state.lives[0] > 0
+		if own_respawns != state.respawns[0] or own_alive != alive:
+			if own_respawns != state.respawns[0] and alive:
+				hud.show_respawn()
+			own_respawns = state.respawns[0]
+			own_alive = alive
+			sling.cancel()
+			_frame_court(0.0, true)
+		if not alive and not simulation.variant_rules.can_play(focus_seat):
+			for index in court.seat_count():
+				if simulation.variant_rules.can_play(index):
+					focus_seat = index
+					break
+	elif simulation.mode == "paint" and (now_finished or round_state.tick % 3 == 0):
+		world.apply(simulation.variant_rules.snapshot(false))
+	if now_finished:
 		screen = Screen.RESULT
 		sling.cancel()
 		_update_status()
-		hud.update_standings(round_state.standings())
-		hud.show_result(round_state.score, round_state.best_combo)
+		var table := simulation.standings()
+		hud.update_standings(table)
+		hud.show_result(_my_score(table), round_state.best_combo, state.get("reason", ""))
 		return
-	if was_ice != round_state.is_ice():
-		court.set_ice(round_state.is_ice())
-	sling.advance(delta)
-	var view_size := get_viewport_rect().size
-	for i in bots.size():
-		var seat := i + 1
-		var visible_size := view_size / _zoom_for_speed(view_size, court.velocity_of(seat).length())
-		bots[i].step(delta, court, round_state.can_launch(seat), round_state.seats[seat].combo, visible_size)
-	court.step(delta)
 	if round_state.has_launched and round_state.tick <= round_state.next_launch_tick:
 		var duration := maxf(1.0, ceili(tuning.cooldown_seconds * Engine.physics_ticks_per_second))
 		court.show_cooldown((round_state.next_launch_tick - round_state.tick) / duration)
@@ -189,9 +233,28 @@ func _physics_process(delta: float) -> void:
 	if old_seconds != round_state.seconds_left() or was_ice != round_state.is_ice():
 		_update_status()
 	# Group simultaneous and near-simultaneous hits into one small HUD update.
-	if standings_dirty and round_state.tick % 6 == 0:
-		hud.update_standings(round_state.standings())
+	if (standings_dirty or simulation.variant_rules != null) and round_state.tick % 6 == 0:
+		var table := simulation.standings()
+		hud.update_standings(table, true)
+		if simulation.variant_rules:
+			hud.update_status(round_state.seconds_left(), _my_score(table), 0, 0, simulation.mode == "paint" and round_state.is_ice())
 		standings_dirty = false
+	if not state.is_empty():
+		hud.escape_status(state, 0)
+
+func _step_controls(delta: float) -> void:
+	sling.advance(delta)
+	var view_size := get_viewport_rect().size
+	for i in bots.size():
+		var seat := i + 1
+		var visible_size := view_size / _zoom_for_speed(view_size, court.velocity_of(seat).length())
+		bots[i].step(delta, court, simulation.can_launch(seat), round_state.seats[seat].combo, visible_size)
+
+func _my_score(table: Array[Dictionary]) -> int:
+	for row in table:
+		if row.seat == 0:
+			return row.score
+	return 0
 
 
 func _pause_match() -> void:
@@ -210,7 +273,10 @@ func _show_setup() -> void:
 	screen = Screen.INTRO
 	manual_pause = false
 	sling.cancel()
-	bots.clear()
+	_clear_practice()
+	if remote_play:
+		remote_play.world.clear()
+	focus_seat = 0
 	round_state = null
 	court.reset_court()
 	_frame_court(0.0, true)
@@ -233,7 +299,7 @@ func _frame_court(delta: float, snap: bool) -> void:
 		return
 	# Allow some space outside the rail so balls near the edges stay clear of the HUD.
 	var margin := Vector2(70, 110)
-	var viewer := remote_play.seat if screen == Screen.NET_MATCH or screen == Screen.NET_RESULT else 0
+	var viewer := remote_play.focus_seat if screen == Screen.NET_MATCH or screen == Screen.NET_RESULT else focus_seat
 	var zoom_factor := _zoom_for_speed(view_size, court.velocity_of(viewer).length())
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 if snap else 1.0 - exp(-4.0 * delta))
 	var half_view := view_size / (2.0 * camera.zoom)
@@ -268,7 +334,7 @@ func _input(event: InputEvent) -> void:
 		point = event.position
 	else:
 		return
-	var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else round_state.can_launch()
+	var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_launch(0)
 	var can_begin := ready and not hud.blocks_input(point)
 	sling.handle_event(event, get_viewport_rect().size, can_begin)
 
@@ -296,11 +362,8 @@ func _bot_aim(direction: Vector2, power: float, charge: float, seat: int) -> voi
 func _submit_launch(direction: Vector2, power: float, charge: float, seat: int) -> void:
 	if screen != Screen.PLAY or suspended or manual_pause or direction.is_zero_approx() or power <= 0.0:
 		return
-	if not round_state.begin_launch(seat):
+	if not simulation.submit_shot(seat, direction, power, charge):
 		return
-	var speed := tuning.max_speed * clampf(power, 0.0, 1.0)
-	speed *= 1.0 + tuning.charge_bonus * clampf(charge, 0.0, 1.0)
-	court.launch_seat(seat, direction.normalized(), speed)
 	if seat == 0:
 		hud.play_launch()
 		_update_status()
@@ -317,12 +380,15 @@ func _on_aim_changed(direction: Vector2, power: float, charge: float) -> void:
 	charge_complete = full
 
 
-func _on_drum_hit(seat: int, drum_index: int) -> void:
+func _on_bumper(_seat: int, point: Vector2) -> void:
+	var proximity := 1.0 - court.ball_position.distance_to(point) / 580.0
+	if proximity > 0.0:
+		hud.other_drum_hit(1, proximity)
+
+func _on_drum_hit(seat: int, drum_index: int, combo: int, points: int) -> void:
 	if screen != Screen.PLAY:
 		return
-	var points := round_state.record_hit(seat)
 	if points > 0:
-		var combo := round_state.seats[seat].combo
 		court.show_hit(drum_index, combo, points)
 		standings_dirty = true
 		if seat == 0:
@@ -335,5 +401,6 @@ func _on_drum_hit(seat: int, drum_index: int) -> void:
 
 
 func _update_status() -> void:
-	hud.update_status(round_state.seconds_left(), round_state.score, round_state.combo,
-			round_state.best_combo, round_state.is_ice())
+	var score := round_state.score if simulation.mode == "drum" else _my_score(simulation.standings())
+	hud.update_status(round_state.seconds_left(), score, round_state.combo,
+			round_state.best_combo, simulation.mode != "escape" and round_state.is_ice())

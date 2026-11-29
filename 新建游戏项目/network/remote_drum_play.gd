@@ -3,12 +3,18 @@ extends RefCounted
 const Court := preload("res://arena/drum_court.gd")
 const Hud := preload("res://ui/drum_hud.gd")
 const Wire := preload("res://network/drum_wire.gd")
+const ModeWorld := preload("res://modes/mode_world.gd")
+signal seat_reset
 
 var wire: Wire
 var court: Court
 var hud: Hud
 var match_id := ""
 var seat := 0
+var mode := "drum"
+var world := ModeWorld.new()
+var focus_seat := 0
+var _awaiting_board := false
 var latest: Dictionary = {}
 var _from := PackedVector2Array()
 var _elapsed := 0.0
@@ -27,6 +33,9 @@ func _init(endpoint: Wire, field: Court, overlay: Hud) -> void:
 func begin(info: Dictionary) -> void:
 	match_id = info.id
 	seat = info.seat
+	mode = info.get("mode", "drum")
+	focus_seat = seat
+	_awaiting_board = false
 	_next_seq = int(info.get("last_seq", 0)) + 1
 	_seen_hit = 0
 	_full_pull = false
@@ -35,8 +44,10 @@ func begin(info: Dictionary) -> void:
 	_from.clear()
 	court.reset_court(0, int(info.count) - 1)
 	court.set_viewer(seat)
+	world.attach(court, mode)
 	court.present_drops([])
 	hud.set_online_seat(seat)
+	hud.set_playing_mode(mode)
 	hud.show_play()
 	hud.update_standings([])
 	hud.show_countdown(3)
@@ -50,11 +61,37 @@ func accept(frame: Dictionary) -> bool:
 	if players.size() != court.seat_count() or (not latest.is_empty() and frame.tick < latest.tick):
 		return false
 	var first := latest.is_empty()
+	if frame.has("drums"):
+		court.present_transient_drums(frame.drums)
+	var state: Dictionary = frame.get("mode_state", {})
+	if mode == "paint" and not state.is_empty():
+		accept_board(state)
+	elif mode == "escape":
+		world.apply(state)
+		focus_seat = seat
+		if state.lives[seat] <= 0:
+			for index in players.size():
+				if state.lives[index] > 0:
+					focus_seat = index
+					break
 	for departed: int in frame.get("withdrawn", []):
 		court.withdraw_seat(departed)
 	_from.resize(players.size())
 	for index in players.size():
 		_from[index] = players[index].pos if first else court.position_of(index)
+		if mode == "escape":
+			var alive: bool = state.lives[index] > 0
+			if not alive:
+				court.withdraw_seat(index)
+			court.present_protection(index, state.protected_left[index])
+			if not first and (state.respawns[index] != latest.mode_state.respawns[index] or alive != (latest.mode_state.lives[index] > 0)):
+				_from[index] = players[index].pos
+				if alive:
+					court.respawn_seat(index, players[index].pos, state.protected_left[index])
+				if index == seat:
+					seat_reset.emit()
+					if alive:
+						hud.show_respawn()
 	if not first:
 		_interval = clampf((int(frame.tick) - int(latest.tick)) / float(Engine.physics_ticks_per_second), 1.0 / 60.0, 0.15)
 	var mine: Dictionary = players[seat]
@@ -69,8 +106,10 @@ func accept(frame: Dictionary) -> bool:
 	court.present_drops(frame.drops)
 	var rows: Array[Dictionary] = []
 	rows.assign(frame.standings)
-	hud.update_standings(rows)
-	hud.update_status(frame.left, mine.score, mine.combo, mine.best_combo, frame.ice)
+	hud.update_standings(rows, not first and not frame.get("finished", false) and not state.get("full", false))
+	hud.update_status(frame.left, mine.score, mine.combo, mine.best_combo, frame.ice or frame.get("frenzy", false))
+	if mode == "escape":
+		hud.escape_status(state, seat)
 	hud.update_items(mine.grow, mine.speed)
 	hud.show_countdown(frame.ready)
 	for hit: Dictionary in frame.hits:
@@ -78,6 +117,11 @@ func accept(frame: Dictionary) -> bool:
 			continue
 		_seen_hit = hit.serial
 		if first or int(frame.tick) - int(hit.tick) > 20:
+			continue
+		if hit.has("pos"):
+			var proximity := clampf(1.0 - Vector2(mine.pos).distance_to(hit.pos) / 580.0, 0.0, 1.0)
+			if proximity > 0.0:
+				hud.other_drum_hit(1, proximity)
 			continue
 		court.present_hit(hit.drum, hit.combo, hit.points)
 		if hit.seat == seat:
@@ -91,6 +135,16 @@ func accept(frame: Dictionary) -> bool:
 	if first:
 		advance(0.0)
 	return true
+
+func accept_board(data: Dictionary) -> void:
+	if mode != "paint" or world.layer == null:
+		return
+	if data.get("full", false):
+		court.set_seat_colors(data.colors)
+		_awaiting_board = false
+	if not world.apply(data) and not _awaiting_board:
+		_awaiting_board = true
+		wire.send_request("board_sync", {"id": match_id})
 
 func advance(delta: float) -> void:
 	_local_wait = maxf(0.0, _local_wait - delta)
@@ -106,7 +160,7 @@ func advance(delta: float) -> void:
 	court.animate_drums(delta)
 
 func can_aim() -> bool:
-	return not latest.is_empty() and latest.ready == 0 and not latest.finished and _local_wait <= 0.0 and latest.tick >= latest.seats[seat].next
+	return not latest.is_empty() and court.is_seat_active(seat) and latest.ready == 0 and not latest.finished and _local_wait <= 0.0 and latest.tick >= latest.seats[seat].next
 
 func aim(direction: Vector2, power: float, charge: float) -> void:
 	court.aim_seat(seat, direction, power, charge)

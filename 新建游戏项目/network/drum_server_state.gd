@@ -2,6 +2,7 @@ extends RefCounted
 ## Connection identity, room membership and the frozen order of one drum match.
 
 class Player:
+	var mode := "drum"
 	var peer := 0
 	var token := ""
 	var code := ""
@@ -16,6 +17,7 @@ class Player:
 	var result := {}
 
 class Room:
+	var mode := "drum"
 	var code := ""
 	var host: Player
 	var members: Array[Player] = []
@@ -37,14 +39,16 @@ class Room:
 		return seat
 
 class Game:
+	var mode := "drum"
 	var id := ""
 	var code := ""
 	var seats: Array[Player] = []
 	var sim: RefCounted
 	var frame_tick := 0
+	var sent_paint_revision := 0
 
-	func status_snapshot() -> Dictionary:
-		var frame: Dictionary = sim.snapshot()
+	func status_snapshot(full: bool = true) -> Dictionary:
+		var frame: Dictionary = sim.snapshot(full)
 		frame["id"] = id
 		var disconnected := PackedInt32Array()
 		var withdrawn := PackedInt32Array()

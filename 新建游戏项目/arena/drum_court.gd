@@ -6,6 +6,9 @@ signal seat_item_collected(seat: int, kind: StringName)
 signal drum_hit(drum_index: int)
 signal item_collected(kind: StringName)
 signal effects_changed(grow_seconds: int, speed_seconds: int)
+signal motion_segment(seat: int, origin: Vector2, destination: Vector2, radius: float)
+signal seat_exited(seat: int)
+signal transient_drum_hit(seat: int, point: Vector2)
 
 const Surface := preload("res://arena/court_surface.gd")
 const Drum := preload("res://arena/drum_token.gd")
@@ -13,6 +16,7 @@ const Ball := preload("res://ball/court_ball_state.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
 const Pickups := preload("res://items/pickup_field.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
+const RespawnSpace := preload("res://arena/respawn_space.gd")
 const SEPARATION := 0.02
 const RELEASE_GAP := 0.35
 const MAX_CONTACTS_PER_SEAT := 8
@@ -20,11 +24,12 @@ const OPENING_OFFSETS := [Vector2(-320, -190), Vector2(320, 190), Vector2(0, -14
 		Vector2(-320, 190), Vector2(320, -190), Vector2(0, 145)]
 
 var court_size := Vector2(1480, 840)
-var drum_positions := PackedVector2Array([
+const FIXED_DRUMS := [
 	Vector2(548, 420), Vector2(932, 420),
 	Vector2(255, 195), Vector2(740, 155), Vector2(1225, 195),
 	Vector2(255, 645), Vector2(740, 685), Vector2(1225, 645)
-])
+]
+var drum_positions := PackedVector2Array(FIXED_DRUMS)
 var drum_radius: float
 var ice := false
 var pickups := Pickups.new()
@@ -54,18 +59,19 @@ var _contact := Contact.new()
 var _shared_spawns := false
 var _spawn_clock := 0.0
 var _spawn_origin := 0
+var _single_use := false
+var _drum_clock := 0.0
+var _drum_rng := RandomNumberGenerator.new()
+var _zone_center := Vector2.ZERO
+var _zone_radius := -1.0
 
 
 func configure(tuning: Tuning) -> void:
 	_config = tuning
 	if _surface.get_parent() == null:
 		_surface.size = court_size
+		_surface.z_index = -4
 		add_child(_surface)
-		for center in drum_positions:
-			var drum := Drum.new()
-			drum.position = center
-			_drums.append(drum)
-			add_child(drum)
 		add_child(pickups)
 	reset_court()
 
@@ -75,11 +81,14 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 	_shared_spawns = false
 	_spawn_origin = 0
 	_spawn_clock = 0.0
+	_zone_radius = -1.0
+	_single_use = false
+	drum_radius = _config.drum_radius
+	_replace_drums(PackedVector2Array(FIXED_DRUMS))
 	var count := maxi(1, 1 + bot_count)
 	while _balls.size() > count:
 		var removed: Ball = _balls.pop_back()
 		removed.view.free()
-	drum_radius = _config.drum_radius
 	for seat in count:
 		var spawn := _spawn_for(seat)
 		if not spawn.is_finite():
@@ -164,6 +173,55 @@ func radius_of(seat: int) -> float:
 func effects_of(seat: int) -> Vector2:
 	return Vector2(_balls[seat].grow_left, _balls[seat].speed_left)
 
+func set_seat_colors(colors: PackedColorArray) -> void:
+	for seat in _balls.size():
+		_balls[seat].view.identity_color = colors[seat] if seat < colors.size() else Color.TRANSPARENT
+		_balls[seat].view.queue_redraw()
+
+func set_exit_circle(center: Vector2, radius: float) -> void:
+	_zone_center = center
+	_zone_radius = maxf(0.0, radius)
+	if _single_use:
+		for i in range(drum_positions.size() - 1, -1, -1):
+			if not _in_zone(drum_positions[i], 0.0):
+				_remove_drum(i)
+		for i in range(pickups.drops.size() - 1, -1, -1):
+			if not _in_zone(pickups.drops[i].position, 0.0):
+				pickups.take(i)
+
+func find_respawn(seat: int, center: Vector2, radius: float) -> Vector2:
+	var own_radius := radius_of(seat)
+	var obstacles: Array[Vector3] = []
+	for point in drum_positions:
+		obstacles.append(Vector3(point.x, point.y, drum_radius + own_radius))
+	var others: Array[Vector3] = []
+	for ball in _active_balls:
+		if ball.seat != seat and not ball.exited:
+			others.append(Vector3(ball.center.x, ball.center.y, ball.radius + own_radius))
+	return RespawnSpace.choose(court_size, own_radius, center, radius, obstacles, others, seat, seat_count())
+
+func respawn_seat(seat: int, point: Vector2, protection_seconds: float) -> void:
+	var ball := _balls[seat]
+	if not ball.active or not point.is_finite():
+		return
+	ball.exited = false
+	ball.center = point
+	ball.velocity = Vector2.ZERO
+	ball.touching.fill(0)
+	ball.view.reset(point, ball.radius)
+	present_protection(seat, protection_seconds)
+
+func protection_of(seat: int) -> float:
+	return _balls[seat].protection
+
+func present_protection(seat: int, seconds: float) -> void:
+	var ball := _balls[seat]
+	var visible_before := ball.protection > 0.0
+	ball.protection = maxf(0.0, seconds)
+	ball.view.protection = ball.protection
+	if visible_before != (ball.protection > 0.0):
+		ball.view.queue_redraw()
+
 func set_viewer(seat: int) -> void:
 	for ball in _balls:
 		ball.view.online_seat = seat
@@ -194,12 +252,97 @@ func animate_drums(delta: float) -> void:
 	for drum in _drums:
 		drum.advance(delta)
 
+func start_transient_drums(seed_value: int) -> void:
+	_single_use = true
+	_replace_drums(PackedVector2Array())
+	_drum_clock = 0.0
+	_drum_rng.seed = seed_value
+	distribute_online_pickups(seed_value)
+	for i in mini(_config.initial_transient_drums, _config.transient_drum_capacity):
+		_spawn_drum()
+
+func present_transient_drums(positions: PackedVector2Array) -> void:
+	if not _single_use or drum_positions != positions:
+		_single_use = true
+		_replace_drums(positions)
+
+func _replace_drums(positions: PackedVector2Array) -> void:
+	while _drums.size() > positions.size():
+		var removed: Drum = _drums.pop_back()
+		removed.free()
+	while _drums.size() < positions.size():
+		var drum := Drum.new()
+		_drums.append(drum)
+		add_child(drum)
+	for index in positions.size():
+		var drum := _drums[index]
+		drum.position = positions[index]
+		drum.single_use = _single_use
+		drum.set_radius(drum_radius)
+		drum.reset()
+	drum_positions = positions.duplicate()
+	for ball in _balls:
+		ball.touching.resize(positions.size())
+		ball.touching.fill(0)
+
+func _remove_drum(index: int) -> void:
+	_drums[index].free()
+	_drums.remove_at(index)
+	drum_positions.remove_at(index)
+	for ball in _balls:
+		ball.touching.remove_at(index)
+
+func _in_zone(point: Vector2, radius: float) -> bool:
+	return _zone_radius < 0.0 or (radius <= _zone_radius and point.distance_squared_to(_zone_center) <= (_zone_radius - radius + Contact.ZONE_EPSILON) ** 2)
+
+func _pickup_fallback_area() -> Rect2:
+	if _zone_radius <= Pickups.RADIUS:
+		return Rect2()
+	var span := Vector2.ONE * (_zone_radius - Pickups.RADIUS)
+	return Rect2(_zone_center - span, span * 2.0).intersection(Rect2(Vector2.ZERO, court_size))
+
+func _spawn_drum() -> void:
+	if drum_positions.size() >= _config.transient_drum_capacity:
+		return
+	var padding := drum_radius + 8.0
+	var lo := Vector2.ONE * padding
+	var hi := court_size - lo
+	if _zone_radius >= 0.0:
+		if _zone_radius <= padding:
+			return
+		var span := Vector2.ONE * (_zone_radius - padding)
+		lo = lo.max(_zone_center - span)
+		hi = hi.min(_zone_center + span)
+	for attempt in 36:
+		var point := Vector2(_drum_rng.randf_range(lo.x, hi.x), _drum_rng.randf_range(lo.y, hi.y))
+		if not _in_zone(point, padding) or not _fits(point, padding, drum_radius):
+			continue
+		if not _clear_of_balls(point, padding + 5.0, null, 0.0):
+			continue
+		var near_pickup := false
+		for drop in pickups.drops:
+			if point.distance_squared_to(drop.position) < (Pickups.RADIUS + padding + 5.0) ** 2:
+				near_pickup = true
+				break
+		if near_pickup:
+			continue
+		var drum := Drum.new()
+		drum.single_use = true
+		drum.position = point
+		drum.set_radius(drum_radius)
+		drum_positions.append(point)
+		_drums.append(drum)
+		add_child(drum)
+		for ball in _balls:
+			ball.touching.append(0)
+		return
+
 func distribute_online_pickups(seed_value: int) -> void:
 	# Use different player neighborhoods instead of always favoring the first seat.
 	_shared_spawns = true
 	_spawn_origin = posmod(seed_value, seat_count())
 	pickups.reset(_config, seed_value)
-	pickups.spawn_near(position_of(_spawn_origin), _can_spawn_pickup)
+	pickups.spawn_near(position_of(_spawn_origin), _can_spawn_pickup, _pickup_fallback_area())
 
 func present_hit(index: int, combo: int, points: int) -> void:
 	_drums[index].strike()
@@ -271,6 +414,8 @@ func step(delta: float) -> void:
 		return
 	var half_drag := (_config.ice_drag if ice else _config.floor_drag) * delta * 0.5
 	for ball in _active_balls:
+		if _zone_radius >= 0.0 and not ball.exited and not _in_zone(ball.center, 0.0):
+			_exit_ball(ball)
 		_advance_effects(ball, delta)
 		ball.velocity = ball.velocity.move_toward(Vector2.ZERO, half_drag)
 	if _shared_spawns:
@@ -278,10 +423,18 @@ func step(delta: float) -> void:
 		if _spawn_clock + 0.000001 >= _config.pickup_interval:
 			_spawn_clock -= _config.pickup_interval
 			_advance_spawn_origin()
-	pickups.advance(delta, position_of(_spawn_origin), _can_spawn_pickup)
+	pickups.advance(delta, position_of(_spawn_origin), _can_spawn_pickup, _pickup_fallback_area())
+	if _single_use:
+		_drum_clock += delta
+		if _drum_clock + 0.000001 >= _config.transient_drum_interval:
+			_drum_clock -= _config.transient_drum_interval
+			_spawn_drum()
 	_sweep(delta)
 	for ball in _active_balls:
 		ball.velocity = ball.velocity.move_toward(Vector2.ZERO, half_drag)
+		if ball.protection > 0.0:
+			var left := ball.protection - delta
+			present_protection(ball.seat, left if left > 0.000001 else 0.0)
 		ball.view.advance(ball.center, ball.velocity, delta)
 	for drum in _drums:
 		drum.advance(delta)
@@ -292,14 +445,20 @@ func _sweep(duration: float) -> void:
 	for iteration in MAX_CONTACTS_PER_SEAT * _active_balls.size():
 		_contact.reset(remaining)
 		for ball in _active_balls:
-			_find_contacts(ball)
+			if not ball.exited:
+				_find_contacts(ball)
 		for ball in _active_balls:
+			var origin := ball.center
 			ball.center += ball.velocity * _contact.time
+			if _single_use and origin != ball.center:
+				motion_segment.emit(ball.seat, origin, ball.center, ball.radius)
 		if _contact.kind == Contact.Kind.NONE:
 			return
 		remaining -= _contact.time
 		var actor := _balls[_contact.seat]
 		match _contact.kind:
+			Contact.Kind.EXIT:
+				_exit_ball(actor)
 			Contact.Kind.BALL:
 				_bounce_pair(actor, _balls[_contact.target], _contact.normal)
 			Contact.Kind.PICKUP:
@@ -309,6 +468,11 @@ func _sweep(duration: float) -> void:
 				actor.velocity = actor.velocity.bounce(_contact.normal) * _config.bounce_retention
 				actor.view.kick(_contact.normal)
 				if _contact.kind == Contact.Kind.DRUM and actor.touching[_contact.target] == 0:
+					if _single_use:
+						var point := drum_positions[_contact.target]
+						_remove_drum(_contact.target)
+						transient_drum_hit.emit(actor.seat, point)
+						continue
 					actor.touching[_contact.target] = 1
 					_drums[_contact.target].strike()
 					seat_drum_hit.emit(actor.seat, _contact.target)
@@ -317,8 +481,14 @@ func _sweep(duration: float) -> void:
 		# A second seat may reach a different target at this exact tick boundary.
 		# At zero remaining time the next search only accepts simultaneous contacts.
 
+func _exit_ball(ball: Ball) -> void:
+	ball.exited = true
+	ball.velocity = Vector2.ZERO
+	seat_exited.emit(ball.seat)
 
 func _find_contacts(ball: Ball) -> void:
+	if _zone_radius >= 0.0:
+		_contact.exit_circle(ball.center - _zone_center, ball.velocity, _zone_radius, ball.seat)
 	for axis in 2:
 		var component := ball.velocity[axis]
 		if is_zero_approx(component):
@@ -336,7 +506,7 @@ func _find_contacts(ball: Ball) -> void:
 		_contact.circle(offset, ball.velocity, clearance, Contact.Kind.DRUM, ball.seat, index)
 	for other_seat in range(ball.seat + 1, _balls.size()):
 		var other := _balls[other_seat]
-		if not other.active:
+		if not other.active or other.exited or (ball.protection > 0.0 and other.protection > 0.0):
 			continue
 		_contact.circle(ball.center - other.center, ball.velocity - other.velocity,
 				ball.radius + other.radius, Contact.Kind.BALL, ball.seat, other_seat)
@@ -352,12 +522,19 @@ func _find_contacts(ball: Ball) -> void:
 
 
 func _bounce_pair(a: Ball, b: Ball, normal: Vector2) -> void:
-	var inv_a := 1.0 / mass_of(a.seat)
-	var inv_b := 1.0 / mass_of(b.seat)
-	var closing := (a.velocity - b.velocity).dot(normal)
-	var impulse := -(1.0 + _config.bounce_retention) * minf(closing, 0.0) / (inv_a + inv_b)
-	a.velocity += impulse * inv_a * normal
-	b.velocity -= impulse * inv_b * normal
+	var bounce := 1.0 + _config.bounce_retention
+	if a.protection > 0.0 or b.protection > 0.0:
+		# Reflect each approaching body's own movement. A resting protected body
+		# stays put; a moving shield can rebound even if its target is against a wall.
+		a.velocity -= minf(a.velocity.dot(normal), 0.0) * bounce * normal
+		b.velocity -= maxf(b.velocity.dot(normal), 0.0) * bounce * normal
+	else:
+		var inv_a := 1.0 / mass_of(a.seat)
+		var inv_b := 1.0 / mass_of(b.seat)
+		var closing := (a.velocity - b.velocity).dot(normal)
+		var impulse := -bounce * minf(closing, 0.0) / (inv_a + inv_b)
+		a.velocity += impulse * inv_a * normal
+		b.velocity -= impulse * inv_b * normal
 	# At the instant of contact velocities point apart. Avoid a positional
 	# nudge here: a resting ball may be pressed against a wall or drum.
 	a.view.kick(normal)
@@ -379,10 +556,13 @@ func _advance_effects(ball: Ball, delta: float) -> void:
 
 
 func _can_spawn_pickup(point: Vector2) -> bool:
+	if not _in_zone(point, Pickups.RADIUS):
+		return false
 	for ball in _active_balls:
-		if point.distance_squared_to(ball.center) <= (ball.radius + Pickups.RADIUS) ** 2:
+		if not ball.exited and point.distance_squared_to(ball.center) <= (ball.radius + Pickups.RADIUS) ** 2:
 			return false
-	return _fits(point, Pickups.RADIUS + 5.0, _config.drum_radius * _config.drum_ice_scale)
+	var obstacle_radius := drum_radius if _single_use else _config.drum_radius * _config.drum_ice_scale
+	return _fits(point, Pickups.RADIUS + 5.0, obstacle_radius)
 
 
 func _can_take_pickup(kind: StringName, point: Vector2, ball: Ball, speed: float) -> bool:
@@ -395,7 +575,7 @@ func _can_take_pickup(kind: StringName, point: Vector2, ball: Ball, speed: float
 
 func _clear_of_balls(point: Vector2, radius: float, own: Ball, at: float) -> bool:
 	for other in _active_balls:
-		if other != own and point.distance_squared_to(other.center + other.velocity * at) < (radius + other.radius + SEPARATION) ** 2:
+		if other != own and not other.exited and point.distance_squared_to(other.center + other.velocity * at) < (radius + other.radius + SEPARATION) ** 2:
 			return false
 	return true
 

@@ -8,6 +8,8 @@ const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 static var _badge_font := SystemFont.new()
 var seat := 0
 var online_seat := -1
+var identity_color := Color.TRANSPARENT
+var protection := 0.0
 var _radius := 22.0
 var _aim_direction := Vector2.ZERO
 var _power := 0.0
@@ -32,6 +34,7 @@ func reset(spawn: Vector2, radius: float) -> void:
 	_cooldown = 0.0
 	_aim_direction = Vector2.ZERO
 	_kick = 0.0
+	protection = 0.0
 	queue_redraw()
 
 
@@ -77,7 +80,7 @@ func advance(center: Vector2, velocity: Vector2, delta: float) -> void:
 
 
 func _draw() -> void:
-	var tint := seat_color(seat)
+	var tint := _tint()
 	for i in _trail.size():
 		var fraction := float(i + 1) / 8.0
 		draw_circle(_trail[i] - position, _radius * (0.13 + 0.51 * fraction),
@@ -109,13 +112,16 @@ func _draw() -> void:
 	if _charge > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 6.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _charge, 48, Color("#ffcb58"), 3.4, true)
+	if protection > 0.0:
+		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#1b596e"), 5.0, true)
+		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#bcffff"), 2.8, true)
 
 
 func _draw_arrow() -> void:
 	var reach := _radius + 24.0 + _power * (88.0 if _mine() else 38.0)
 	var head := _aim_direction * reach
 	var normal := _aim_direction.orthogonal()
-	var accent := Color("#ed9759") if _charge >= 1.0 else seat_color(seat)
+	var accent := Color("#ed9759") if _charge >= 1.0 else _tint()
 	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, CREAM, 8.0, true)
 	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, accent, 4.4, true)
 	var shoulder := head - _aim_direction * 16.0
@@ -129,3 +135,6 @@ static func seat_color(id: int) -> Color:
 
 func _mine() -> bool:
 	return seat == maxi(0, online_seat)
+
+func _tint() -> Color:
+	return identity_color if identity_color.a > 0.0 else seat_color(seat)
