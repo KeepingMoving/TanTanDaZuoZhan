@@ -13,6 +13,8 @@ const SUN := Color("#876127")
 const FOCUS := Color("#dc8955")
 const DEFAULTS := {"skin": "milk_frog", "trail": "basic"}
 const SLOT_NAMES := {"skin": "球体皮肤", "trail": "滚动特效"}
+const MIN_CARD_WIDTH := 98.0
+const CARD_GAP := 5
 const POSES := {"still": "静止", "roll": "滚动", "aim": "拉弓", "bounce": "反弹"}
 
 var _profile := {}
@@ -94,8 +96,8 @@ func _ready() -> void:
 	_label(_equipped, 15, MUTED)
 	_details.add_child(_equipped)
 	_details.add_child(_items)
-	_items.add_theme_constant_override("h_separation", 5)
-	_items.add_theme_constant_override("v_separation", 5)
+	_items.add_theme_constant_override("h_separation", CARD_GAP)
+	_items.add_theme_constant_override("v_separation", CARD_GAP)
 	_label(_hint, 15, SUN)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -449,8 +451,14 @@ func _layout() -> void:
 		var tile: Button = entry[0]
 		tile.custom_minimum_size.y = 51 if compact else 62
 	var stage_width := width if portrait else floorf(width * 0.49)
+	# A fourth column keeps the last shop row and the action buttons together on short landscapes.
+	var four_columns_width := 4 * MIN_CARD_WIDTH + 3 * CARD_GAP
+	if not portrait and _tiles.size() > 9 and width - gap - four_columns_width >= 238.0:
+		stage_width = minf(stage_width, width - gap - four_columns_width)
 	var list_width := width if portrait else width - stage_width - gap
-	_items.columns = clampi(_tiles.size(), 1, 3 if list_width >= 319.0 else 2)
+	var max_columns := 4 if _tiles.size() > 9 else 3
+	var columns_that_fit := floori((list_width + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))
+	_items.columns = clampi(columns_that_fit, 1, maxi(1, mini(_tiles.size(), max_columns)))
 	var pose_h := 38.0
 	var height := _scroll.size.y
 	var stage_height := clampf(width * 0.51, 150.0, 244.0) if portrait else maxf(195.0, height - gap - pose_h)

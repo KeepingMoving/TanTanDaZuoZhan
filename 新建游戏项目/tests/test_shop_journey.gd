@@ -1,11 +1,12 @@
 extends "res://tests/test_network_play.gd"
 ## Actual client, dedicated UDP server and five peers. Earn every coin through matches.
+const PAID_SKINS := ["whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"]
 var peers: Array[Client] = []
 var client_files: String
 var address: String
 
 func _initialize() -> void:
-	create_timer(240).timeout.connect(func(): _check(false, "shop journey deadline"); _finish())
+	create_timer(300).timeout.connect(func(): _check(false, "shop journey deadline"); _finish())
 	_run.call_deferred()
 
 func _run() -> void:
@@ -21,7 +22,7 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1152, 648)
 	_new_game()
-	if await _try_once("mimi", "stars") and await _connect_from_shop(true) and await _equip_starters():
+	if await _try_unowned_skins() and await _connect_from_shop(true) and await _equip_starters():
 		for n in 5:
 			peers.append(_make_client())
 		if await _until(func(): return peers.all(func(c: Client): return c.online), "five network opponents"):
@@ -31,10 +32,13 @@ func _run() -> void:
 	await process_frame
 	if failures.is_empty():
 		_new_game()
-		_check(game.account.profile.coins == 20 and game.account.profile.owned.size() == 11, "restarted client's offline wardrobe")
+		var owned: Array = game.account.profile.owned
+		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars"]
+		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
+				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
 		if await _try_once("chubby", "basic"):
 			await _connect_from_shop()
-			_check(game.account.profile.coins == 20 and game.account.profile.equipped == {"skin":"mimi","trail":"stars"}, "device recovered same account after restart")
+			_check(game.account.profile.coins == 20 and game.account.profile.equipped == {"skin":"milk_mouse","trail":"stars"}, "device recovered same account after restart")
 		game.queue_free()
 		await process_frame
 	print("SHOP_JOURNEY_ERRORS=", failures.size())
@@ -46,8 +50,17 @@ func _new_game() -> void:
 	root.add_child(game)
 	current_scene = game
 
+func _try_unowned_skins() -> bool:
+	for skin: String in ["mimi", "wawa", "milk_mouse"]:
+		if not _check(skin not in game.account.profile.owned, "locked before practice: " + skin):
+			return false
+		if not await _try_once(skin, "stars"):
+			return false
+	return true
+
 func _try_once(skin: String, trail: String) -> bool:
 	var official: Dictionary = game.account.profile.equipped.duplicate()
+	var inventory: Array = game.account.profile.owned.duplicate()
 	var coins := int(game.account.profile.coins)
 	if not await _press("商店与衣柜"):
 		return false
@@ -59,7 +72,8 @@ func _try_once(skin: String, trail: String) -> bool:
 	_check(actor.skin_id == skin and actor.trail_id == trail, "practice applies both trial slots")
 	game._return_to_menu()
 	actor = game.court._balls[0].view
-	return _check(actor.skin_id == official.skin and actor.trail_id == official.trail and game.account.profile.coins == coins, "leaving practice restored both slots and balance")
+	return _check(actor.skin_id == official.skin and actor.trail_id == official.trail and game.account.profile.coins == coins
+			and game.account.profile.owned == inventory, "leaving practice restored both slots, inventory and balance")
 
 func _connect_from_shop(leave_open := false) -> bool:
 	if not await _press("商店与衣柜") or not await _shop_click("Slot_trail") or not await _shop_click("Item_stars") or not await _shop_click("Wallet"):
@@ -79,6 +93,9 @@ func _shop_click(control_name: String) -> bool:
 	var button := game.wardrobe.find_child(control_name, true, false) as Button
 	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "wardrobe action " + control_name):
 		return false
+	if game.wardrobe._scroll.is_ancestor_of(button):
+		game.wardrobe._scroll.ensure_control_visible(button)
+		await process_frame
 	var center := button.get_global_rect().get_center()
 	_touch_at(center, true)
 	_touch_at(center, false)
@@ -103,17 +120,21 @@ func _earn_and_buy() -> void:
 	game.account.changed.emit()
 	_check(root.gui_get_focus_owner() == field and field.text == "123" and field.caret_column == 2,
 			"wallet refresh preserves active room-code editor")
-	var unlocks := ["whale_girl", "doudou", "baobao", "haha", "jiji", "mimi"]
-	for number in range(1, 42):
-		if not await _one_match(number):
+	# Buy stars after four completions and a skin after each further six.
+	# One last match shows the opponent the final purchase and leaves 20 coins.
+	var final_match := 4 + 6 * PAID_SKINS.size() + 1
+	var unlocks := PAID_SKINS.duplicate()
+	for number in range(1, final_match + 1):
+		if not await _one_match(number, number == final_match):
 			return
 		if number == 4:
 			if not await _pay("trail", "stars", 80): return
 		elif number >= 10 and (number - 10) % 6 == 0:
 			if not await _pay("skin", unlocks.pop_front(), 120): return
-	_check(unlocks.is_empty() and game.account.profile.coins == 20, "41 completions less all seven catalog prices")
+	if _check(unlocks.is_empty() and game.account.profile.coins == 20, "all catalog purchases paid from match rewards"):
+		print("Completed ", final_match, " matches, owned ", game.account.profile.owned.size(), " cosmetics, balance ", game.account.profile.coins)
 
-func _one_match(number: int) -> bool:
+func _one_match(number: int, final_match: bool) -> bool:
 	var prior := int(game.account.profile.coins)
 	var outfit: Dictionary = game.account.profile.equipped.duplicate()
 	var public_game := number % 2 == 1
@@ -151,7 +172,7 @@ func _one_match(number: int) -> bool:
 	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT and game.account.profile.coins == prior + 20, "result and exactly one reward for " + id):
 		return false
 	_check(game.hud._detail.text.contains("+20"), "reward visible on result")
-	if number == 41:
+	if final_match:
 		await _capture("reward")
 	game.lobby.return_from_match()
 	if not public_game:
@@ -198,7 +219,7 @@ func _pay(slot: String, id: String, price: int) -> bool:
 		return false
 	if not await _shop_click("Primary") or not await _until(func(): return game.account.profile.equipped[slot] == id and game.account.pending.is_empty(), "equipped through closet"):
 		return false
-	if id == "mimi":
+	if id == PAID_SKINS.back():
 		await _capture("complete_closet")
 	print("Purchased and equipped ", id, " for ", price, " through completed online matches")
 	return await _shop_click("Back")

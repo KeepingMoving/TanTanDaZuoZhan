@@ -24,7 +24,7 @@ func _run() -> void:
 	for index in 22:
 		await _key(KEY_TAB)
 		_check(page.is_ancestor_of(root.gui_get_focus_owner()), "tab escaped the shop")
-	_check(page._stage_name.text == "鲸鱼娘" and page._tiles.size() == 9, "shop should list nine skins and preview the first locked one")
+	_check(page._stage_name.text == "鲸鱼娘" and page._tiles.size() == 11, "shop should list eleven skins and preview the first locked one")
 	await _tap("Page_closet")
 	_check(page._tiles.keys() == ["milk_frog", "chubby", "bean_bun"], "offline closet should include starters with legacy cache")
 	await _tap("Page_shop")
@@ -100,13 +100,14 @@ func _run() -> void:
 		var bounds := root.get_visible_rect().grow(2)
 		_check(bounds.encloses(page._sheet.get_global_rect()), "sheet clipped at %s" % extent)
 		_check(page._sheet.get_global_rect().grow(2).encloses(page._header.get_global_rect()), "header clipped at %s" % extent)
-		await _tap("Item_mimi")
-		_check(page._stage_name.text == "米米", "could not select last catalog entry after resize %s" % extent)
-		await _tap("Trial")
-		_check(actions.back().verb == "try" and actions.back().payload.skin == "mimi", "trial unavailable at %s" % extent)
+		for entry: Array in [["wawa", "娃娃"], ["milk_mouse", "奶鼠"]]:
+			await _tap("Item_" + entry[0])
+			_check(page._stage_name.text == entry[1], "%s could not be selected at %s" % [entry[1], extent])
+			await _tap("Trial")
+			_check(actions.back().verb == "try" and actions.back().payload.skin == entry[0], "%s trial unavailable at %s" % [entry[1], extent])
 		page._scroll.scroll_vertical = 0
 		if not captures.is_empty() and DisplayServer.get_name() != "headless":
-			await _tap("Item_chubby")
+			await _tap("Item_wawa" if extent.x > 960 else "Item_milk_mouse")
 			await _capture("shop_%dx%d" % [extent.x, extent.y])
 	await _key(KEY_ESCAPE)
 	_check(actions.back().verb == "back", "Escape should return to the previous screen")

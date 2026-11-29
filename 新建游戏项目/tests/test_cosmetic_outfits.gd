@@ -28,7 +28,7 @@ func check(ok: bool, description: String) -> void:
 		failures.append(description)
 
 func _catalog() -> void:
-	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi"])
+	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"])
 	check(Catalog.ids("skin") == skins, "skin display order")
 	check(Catalog.ids("trail") == PackedStringArray(["basic", "stars"]), "trail display order")
 	check(Catalog.item("missing") == null, "missing product")
@@ -37,6 +37,9 @@ func _catalog() -> void:
 	var atlas_paths := {}
 	for id in skins:
 		var product := Catalog.item(id)
+		if product == null:
+			check(false, "missing skin %s" % id)
+			continue
 		check(product.price == (0 if product.starter else 120) and not product.label.is_empty(), "product %s" % id)
 		var portrait := product.portrait as AtlasTexture
 		if portrait == null or portrait.atlas == null:
@@ -74,10 +77,12 @@ func _equivalent_rounds(mode: String) -> void:
 	var bare := Match.new(Tuning, 3, 4179, 60, mode)
 	var dressed := Match.new(Tuning, 3, 4179, 60, mode)
 	var skins := Catalog.ids("skin")
-	for i in 540:
+	var outfit_groups := ceili(skins.size() / 3.0)
+	for i in 180 * outfit_groups:
 		if i % 180 == 0:
 			for seat in 3:
-				dressed.court.set_seat_outfit(seat, skins[floori(i / 180.0) * 3 + seat], "stars")
+				var index := floori(i / 180.0) * 3 + seat
+				dressed.court.set_seat_outfit(seat, skins[index % skins.size()], "stars")
 		for game in [bare, dressed]:
 			if i % 91 == 0:
 				for seat in 3:
@@ -94,8 +99,12 @@ func _equivalent_rounds(mode: String) -> void:
 	dressed.dispose()
 
 func _capture(path: String) -> void:
+	var skins := Catalog.ids("skin")
+	var columns := ceili(sqrt(skins.size()))
+	var rows := ceili(float(skins.size()) / columns)
+	var card_size := Vector2i(250, 220)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
-	root.size = Vector2i(750, 660)
+	root.size = card_size * Vector2i(columns, rows)
 	var gallery := Node2D.new()
 	root.add_child(gallery)
 	var background := ColorRect.new()
@@ -105,12 +114,14 @@ func _capture(path: String) -> void:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "Noto Sans CJK SC", "Droid Sans Fallback"])
 	font.font_weight = 700
-	var skins := Catalog.ids("skin")
 	for i in skins.size():
 		var product := Catalog.item(skins[i])
 		var card := ColorRect.new()
-		card.position = Vector2(250 * (i % 3), 220 * floori(i / 3.0))
-		card.size = Vector2(250, 220)
+		var row := floori(float(i) / columns)
+		var row_count := mini(columns, skins.size() - row * columns)
+		var offset_x := 0.5 * (columns - row_count)
+		card.position = Vector2(card_size) * Vector2((i % columns) + offset_x, row)
+		card.size = Vector2(card_size)
 		card.color = product.preview_color
 		gallery.add_child(card)
 		var ball := BallView.new()

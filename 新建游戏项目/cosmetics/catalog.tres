@@ -11,6 +11,8 @@
 [ext_resource type="Texture2D" path="res://cosmetics/haha/portrait.tres" id="haha"]
 [ext_resource type="Texture2D" path="res://cosmetics/jiji/portrait.tres" id="jiji"]
 [ext_resource type="Texture2D" path="res://cosmetics/mimi/portrait.tres" id="mimi"]
+[ext_resource type="Texture2D" path="res://cosmetics/wawa/portrait.tres" id="wawa"]
+[ext_resource type="Texture2D" path="res://cosmetics/milk_mouse/portrait.tres" id="milk_mouse"]
 
 [sub_resource type="Resource" id="Frog"]
 script = ExtResource("product")
@@ -86,6 +88,22 @@ price = 120
 portrait = ExtResource("mimi")
 preview_color = Color(0.831, 0.898, 0.902, 1)
 
+[sub_resource type="Resource" id="Wawa"]
+script = ExtResource("product")
+id = "wawa"
+label = "娃娃"
+price = 120
+portrait = ExtResource("wawa")
+preview_color = Color(0.878, 0.839, 0.902, 1)
+
+[sub_resource type="Resource" id="MilkMouse"]
+script = ExtResource("product")
+id = "milk_mouse"
+label = "奶鼠"
+price = 120
+portrait = ExtResource("milk_mouse")
+preview_color = Color(0.773, 0.890, 0.890, 1)
+
 [sub_resource type="Resource" id="Basic"]
 script = ExtResource("product")
 id = "basic"
@@ -103,4 +121,4 @@ trail_style = "stars"
 
 [resource]
 script = ExtResource("catalog")
-products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Basic"), SubResource("Stars")])
+products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars")])
