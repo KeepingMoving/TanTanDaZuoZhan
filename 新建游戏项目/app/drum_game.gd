@@ -11,6 +11,7 @@ const NetWire := preload("res://network/drum_wire.gd")
 const NetLobby := preload("res://network/net_lobby.gd")
 const RemotePlay := preload("res://network/remote_drum_play.gd")
 const Account := preload("res://profile/client_account.gd")
+const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 
 enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
@@ -42,7 +43,9 @@ var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _resume_shop := false
 var _practice_trial := {}
+var _bot_name_rng := RandomNumberGenerator.new()
 var _bot_skin_rng := RandomNumberGenerator.new()
+var _bot_trail_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -56,6 +59,7 @@ func _ready() -> void:
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
 	hud.start_requested.connect(start_round)
+	hud.nickname_submitted.connect(_rename_player)
 	hud.mode_selected.connect(_show_intro)
 	hud.restart_requested.connect(_restart)
 	hud.setup_requested.connect(_return_to_menu)
@@ -69,9 +73,16 @@ func _ready() -> void:
 
 func _show_intro() -> void:
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
+	hud.set_nickname(account.nickname)
+	court.set_seat_name(0, account.nickname)
 	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
 	court.set_seat_outfit(0, outfit.skin, outfit.trail)
 	hud.set_outfit(outfit.skin, outfit.trail, not _practice_trial.is_empty())
+
+func _rename_player(value: String) -> void:
+	var saved := account.set_nickname(value)
+	hud.set_nickname(account.nickname, not saved and not Names.clean(value).is_empty())
+	court.set_seat_name(0, account.nickname)
 
 func _open_network(for_shop := false) -> void:
 	if screen != Screen.INTRO and not (screen == Screen.WARDROBE and for_shop):
@@ -230,12 +241,15 @@ func start_round() -> void:
 	var match_seed := tuning.practice_seed if tuning.practice_seed >= 0 else randi()
 	_clear_practice()
 	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
+	simulation.set_roster(Names.practice_roster(account.nickname, court.seat_count() - 1, _bot_name_rng))
 	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
 	court.set_seat_outfit(0, outfit.skin, outfit.trail)
 	hud.set_outfit(outfit.skin, outfit.trail)
 	var bot_skins := Catalog.draw_bot_skins(court.seat_count() - 1, outfit.skin, _bot_skin_rng)
+	var bot_trails := Catalog.draw_bot_trails(bot_skins.size(), _bot_trail_rng)
 	for index in bot_skins.size():
-		court.set_seat_outfit(index + 1, bot_skins[index], Catalog.DEFAULT_TRAIL)
+		var trail := bot_trails[index] if index < bot_trails.size() else Catalog.DEFAULT_TRAIL
+		court.set_seat_outfit(index + 1, bot_skins[index], trail)
 	_practice_trial.clear()
 	simulation.drum_scored.connect(_on_drum_hit)
 	round_state = simulation.rules

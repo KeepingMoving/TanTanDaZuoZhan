@@ -16,6 +16,7 @@ var ready_ticks: int
 var tuning: Tuning
 var _recent_hits: Array[Dictionary] = []
 var _event_serial := 0
+var _roster := PackedStringArray()
 
 func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 		mode_id: String = "drum", existing_court: Court = null) -> void:
@@ -88,13 +89,16 @@ func withdraw(seat: int) -> void:
 	if variant_rules != null:
 		variant_rules.withdraw_seat(seat)
 
+func set_roster(names: PackedStringArray) -> void:
+	_roster = names.duplicate()
+	for seat in _roster.size():
+		court.set_seat_name(seat, _roster[seat])
+
 func standings() -> Array[Dictionary]:
-	if variant_rules == null:
-		return rules.standings()
-	var rows: Array[Dictionary] = variant_rules.standings()
+	var rows: Array[Dictionary] = rules.standings() if variant_rules == null else variant_rules.standings()
 	for row in rows:
-		if not _owns_court:
-			row.name = "奶蛙" if row.seat == 0 else "人机 %d" % row.seat
+		if row.seat < _roster.size():
+			row.name = _roster[row.seat]
 		if row.get("eliminated", false) and (not finished() or row.get("rank_lives", 0) == 0):
 			row.status = "eliminated"
 	return rows
@@ -132,7 +136,6 @@ func snapshot(full: bool = true) -> Dictionary:
 		drops.append([drop.position, String(drop.kind)])
 	var table := standings()
 	for row in table:
-		row.name = "选手 %d" % (int(row.seat) + 1)
 		seats[row.seat].score = row.score
 	var frame := {"mode": mode, "tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
 			"left": rules.seconds_left(), "ice": court.ice, "finished": finished(), "seats": seats,

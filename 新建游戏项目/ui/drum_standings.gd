@@ -3,12 +3,12 @@ extends Control
 const Ball = preload("res://ball/milk_ball.gd")
 const INK := Color("#234943")
 const MUTED := Color("#45665e")
-const PAPER := Color("#fff9e9")
+const SELF_INK := Color("#1167a4")
+const STATE_TEXT := {"withdrawn": "中退", "disconnected": "掉线", "eliminated": "淘汰"}
 
 var rows: Array[Dictionary] = []
 var final_board := false
 var my_seat := 0
-var online := false
 var unit := "分"
 var regular: Font
 var bold: Font
@@ -45,33 +45,33 @@ func _draw() -> void:
 		var seat := int(row.seat)
 		var ink: Color = row.get("color", Ball.seat_color(seat))
 		var status: String = row.get("status", "")
-		if status == "withdrawn":
-			ink = MUTED
 		var center_y := y + row_h * 0.5
 		var font_size := 12 if size.x < 143 or row_h < 20 else 15
 		var base_y := center_y + (regular.get_ascent(font_size) - regular.get_descent(font_size)) * 0.5
 		if seat == my_seat:
-			draw_rect(Rect2(2, y, size.x - 4, row_h), Color(0.10, 0.40, 0.35, 0.11))
+			draw_rect(Rect2(2, y, size.x - 4, row_h), Color("#5abeff25"))
 		draw_string(bold, Vector2(pad, base_y), str(row.rank), HORIZONTAL_ALIGNMENT_LEFT, 20, font_size, INK)
-		var badge_x := pad + (26 if final_board else 21)
-		draw_circle(Vector2(badge_x, center_y), minf(row_h / 2 - 1, 10), ink, true, -1, true)
-		var marker := str(seat + 1) if online else ("我" if seat == my_seat else str(seat))
-		draw_string(bold, Vector2(badge_x - 12, center_y + (bold.get_ascent(11) - bold.get_descent(11)) * 0.5),
-				marker, HORIZONTAL_ALIGNMENT_CENTER, 24, 11, PAPER)
+		var dot_x := pad + 20
+		draw_circle(Vector2(dot_x, center_y), 3.5, ink, true, -1, true)
 		var score := str(row.get("rank_lives", row.score)) if final_board else str(row.score)
 		var score_w := ceilf(bold.get_string_size(score, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-		var name_x := badge_x + 14
+		var name_x := dot_x + 8
 		var name_width := size.x - pad - score_w - 5 - name_x
-		if name_width >= regular.get_string_size("人机", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x:
-			var display_name := "我" if online and seat == my_seat else str(row.name)
-			if seat != my_seat:
-				display_name = display_name.trim_suffix(str(seat + 1 if online else seat)).strip_edges()
-			if status == "withdrawn":
-				display_name = "中退"
-			elif status == "disconnected":
-				display_name = "掉线"
-			elif status == "eliminated":
-				display_name = "淘汰"
-			draw_string(regular, Vector2(name_x, base_y), display_name, HORIZONTAL_ALIGNMENT_LEFT, name_width, font_size, INK)
+		var display_name := str(row.name)
+		if STATE_TEXT.has(status):
+			var state_font_size := mini(font_size, 11)
+			var state_text: String = STATE_TEXT[status]
+			var state_width := regular.get_string_size(state_text, HORIZONTAL_ALIGNMENT_LEFT, -1, state_font_size).x
+			draw_string(regular, Vector2(name_x, base_y), state_text, HORIZONTAL_ALIGNMENT_RIGHT,
+					name_width, state_font_size, MUTED)
+			name_width -= state_width + 3
+		var text_color := SELF_INK if seat == my_seat else (MUTED if not status.is_empty() else INK)
+		if name_width > 0:
+			if regular.get_string_size(display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > name_width:
+				while not display_name.is_empty() and regular.get_string_size(display_name + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > name_width:
+					display_name = display_name.left(-1)
+				display_name += "…"
+			draw_string(regular, Vector2(name_x, base_y), display_name, HORIZONTAL_ALIGNMENT_LEFT,
+					name_width, font_size, text_color)
 		draw_string(bold, Vector2(pad, base_y), score, HORIZONTAL_ALIGNMENT_RIGHT, available, font_size, INK)
 		y += row_h

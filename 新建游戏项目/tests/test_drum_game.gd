@@ -172,6 +172,7 @@ func _test_competitions() -> void:
 	game.tuning.practice_bot_count = Settings.practice_bot_count
 	game.tuning.practice_seed = 24371
 	game._bot_skin_rng.seed = 40097
+	game._bot_trail_rng.seed = 3951
 	var saved_profile := game.account.profile.duplicate(true)
 	await _press_action("暂停")
 	await _press_action("返回设置")
@@ -196,7 +197,7 @@ func _test_competitions() -> void:
 		if game.screen != Game.Screen.PLAY:
 			return
 		_check(game.bots.size() == 6 and game.court.seat_count() == 7, "wrong default roster")
-		var skins := _check_practice_skins(player_outfit)
+		var outfits := _check_practice_outfits(player_outfit)
 		# Exercise a real human shot while the six brains control their own seats.
 		var finger := root.get_visible_rect().size * Vector2(0.47, 0.61)
 		_touch(finger, true)
@@ -224,7 +225,7 @@ func _test_competitions() -> void:
 		if game.screen != Game.Screen.RESULT:
 			errors.append("match did not finish at three minutes on " + label)
 			return
-		_check(_check_practice_skins(player_outfit) == skins, "bot skins changed during drum practice")
+		_check(_check_practice_outfits(player_outfit) == outfits, "bot outfits changed during drum practice")
 		_check(game.account.profile == saved_profile, "practice or trial altered the saved account")
 		var rows := game.round_state.standings()
 		var scores := PackedInt32Array()
@@ -248,26 +249,38 @@ func _test_competitions() -> void:
 		else:
 			await _press_action("再来一局")
 			_check(game.hud.selected_difficulty == level and game.bots.size() == 6, "rematch changed roster or level")
-			_check(_check_practice_skins(saved_profile.equipped) != skins, "seeded rematch kept the same six bot skins in seat order")
+			_check(_check_practice_outfits(saved_profile.equipped) != outfits, "seeded rematch kept the same six bot outfits in seat order")
 			_finish_countdown()
 			for player in game.round_state.seats:
 				_check(player.score == 0 and player.launches == 0, "rematch carried previous results")
 
-func _check_practice_skins(player_outfit: Dictionary) -> PackedStringArray:
+func _check_practice_outfits(player_outfit: Dictionary) -> Array:
 	var player := game.court._balls[0].view
 	_check(player.skin_id == player_outfit.skin and player.trail_id == player_outfit.trail, "bot draw replaced player's equipped or trial outfit")
 	var unlocked_only := true
 	var skins := PackedStringArray()
+	var outfits := []
+	var seen_trails := {}
+	var catalog_trails := Catalog.ids("trail")
 	for seat in range(1, game.court.seat_count()):
 		var view := game.court._balls[seat].view
 		var product := Catalog.item(view.skin_id)
-		_check(product != null and product.slot == "skin" and view.trail_id == Catalog.DEFAULT_TRAIL, "bot got invalid skin or non-default trail")
+		_check(product != null and product.slot == "skin" and catalog_trails.has(view.trail_id), "bot got an invalid skin or trail")
 		_check(view.skin_id != player.skin_id and not skins.has(view.skin_id), "avoidable duplicate practice skin")
 		skins.append(view.skin_id)
+		seen_trails[view.trail_id] = int(seen_trails.get(view.trail_id, 0)) + 1
+		outfits.append([view.skin_id, view.trail_id])
 		if view.skin_id not in game.account.profile.owned:
 			unlocked_only = false
 	_check(not unlocked_only, "practice bots were restricted to the starter inventory")
-	return skins
+	_check(seen_trails.size() == mini(catalog_trails.size(), outfits.size()), "available trail varieties were skipped")
+	if not catalog_trails.is_empty():
+		var expected_min := floori(float(outfits.size()) / catalog_trails.size())
+		var expected_max := ceili(float(outfits.size()) / catalog_trails.size())
+		for trail in catalog_trails:
+			var uses := int(seen_trails.get(trail, 0))
+			_check(uses >= expected_min and uses <= expected_max, "one bot trail repeated before the other options")
+	return outfits
 
 func _resize_window(size_to_test: Vector2i) -> void:
 	root.size = size_to_test

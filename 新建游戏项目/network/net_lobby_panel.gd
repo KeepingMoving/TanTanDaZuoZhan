@@ -1,21 +1,25 @@
 extends Control
 const Modes := preload("res://modes/match_modes.gd")
+const SkyStyle := preload("res://ui/sky_surface.gd")
+const Preview := preload("res://ui/wardrobe_preview.gd")
 ## A scrollable lobby sheet. All actions go through its controller.
 
 signal action(name: String)
 signal endpoint_changed(value: String)
 signal code_changed(value: String)
 
-const INK := Color("#234943")
-const MUTED := Color("#45665e")
-const PAPER := Color("#fff9e9")
-const MINT := Color("#cee8d7")
-const CORAL := Color("#a64432")
+const INK := SkyStyle.INK
+const MUTED := SkyStyle.MUTED
+const PAPER := SkyStyle.WHITE
+const MINT := Color("#d3f6eb")
+const CORAL := Color("#98502c")
 var _face := SystemFont.new()
 var _bold := SystemFont.new()
 var _card := PanelContainer.new()
+var _display := Preview.new()
 var _scroll := ScrollContainer.new()
 var _body := VBoxContainer.new()
+var _footer := VBoxContainer.new()
 var _last_page := ""
 
 func _ready() -> void:
@@ -23,18 +27,24 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_face.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
 	_bold.font_names = _face.font_names
-	_bold.font_weight = 700
-	var scrim := ColorRect.new()
-	scrim.color = Color("#193e39")
-	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(scrim)
-	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bold.font_weight = 800
+	SkyStyle.backdrop(self)
+	add_child(_display)
 	add_child(_card)
-	_card.add_theme_stylebox_override("panel", _style(PAPER, 18, 15, 18))
-	_card.add_child(_scroll)
+	var panel := SkyStyle.box(Color("#f4fff0ec"), 25, Color.WHITE, 5)
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		panel.set_content_margin(side, 16)
+	_card.add_theme_stylebox_override("panel", panel)
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation", 6)
+	_card.add_child(form)
+	form.add_child(_scroll)
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	_scroll.add_child(_body)
+	form.add_child(_footer)
+	_footer.add_theme_constant_override("separation", 5)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 6)
 	_body.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
@@ -44,12 +54,16 @@ func _ready() -> void:
 
 func present(page: String, data: Dictionary) -> void:
 	var mode: String = data.get("mode", "drum")
+	var outfit: Dictionary = data.get("outfit", {})
+	_display.outfit(outfit.get("skin", "milk_frog"), outfit.get("trail", "basic"))
 	var title := Modes.title(mode)
 	var old_scroll := _scroll.scroll_vertical if page == _last_page else 0
 	_last_page = page
-	for child in _body.get_children():
-		_body.remove_child(child)
-		child.queue_free()
+	for group: VBoxContainer in [_body, _footer]:
+		for child in group.get_children():
+			group.remove_child(child)
+			child.queue_free()
+	_footer.visible = page == "room"
 	match page:
 		"address":
 			_header("在线对战", "连接服务器")
@@ -91,7 +105,7 @@ func present(page: String, data: Dictionary) -> void:
 			_body.add_child(seats)
 			for member: Dictionary in members:
 				var mine: bool = member.seat == room.self
-				var name_tag := "我" if mine else "玩家 %d" % (int(member.seat) + 1)
+				var name_tag := str(member.get("name", "弹友"))
 				if member.seat == room.host:
 					name_tag += " · 房主"
 				if mine:
@@ -99,13 +113,24 @@ func present(page: String, data: Dictionary) -> void:
 				var present_now: bool = member.get("connected", true)
 				var status := "掉线" if not present_now else ("已准备" if member.ready else "待准备")
 				all_ready = all_ready and member.ready and present_now
-				var label := _label(seats, "%s   %s" % [name_tag, status], 15, INK if mine else MUTED, mine)
+				var seat := PanelContainer.new()
+				seat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				seat.add_theme_stylebox_override("panel", SkyStyle.box(Color("#d6f0f8") if mine else Color("#fafff7"), 8))
+				seats.add_child(seat)
+				var line := HBoxContainer.new()
+				line.add_theme_constant_override("separation", 5)
+				seat.add_child(line)
+				var label := _label(line, name_tag, 15, Color("#086db5") if mine else INK, mine)
+				label.autowrap_mode = TextServer.AUTOWRAP_OFF
+				label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var tag := _label(line, status, 13, SkyStyle.DEEP if member.ready else MUTED)
+				tag.autowrap_mode = TextServer.AUTOWRAP_OFF
 			var options := [["取消准备" if own_ready else "准备", "ready"]]
 			if room.host == room.self:
 				options.append(["开始对局", "start", members.size() < room.min or not all_ready])
-			_row(options)
-			_row([["复制房间码", "copy"], ["离开房间", "leave"]], false)
+			_row(options, true, _footer)
+			_row([["复制房间码", "copy"], ["离开房间", "leave"]], false, _footer)
 		"interrupted":
 			_header("在线对战", "连接中断")
 			_label(_body, "正在尝试恢复原席位。", 17, INK)
@@ -113,15 +138,15 @@ func present(page: String, data: Dictionary) -> void:
 	if not str(data.message).is_empty():
 		_label(_body, data.message, 15, CORAL, true)
 	if data.pending:
-		for button in _body.find_children("*", "Button", true, false):
+		for button in _card.find_children("*", "Button", true, false):
 			if button.name != &"disconnect":
 				button.disabled = true
 	_scroll.set_deferred("scroll_vertical", old_scroll)
 	_layout.call_deferred()
 
 func _header(section: String, title: String) -> void:
-	_label(_body, section, 14, CORAL, true)
-	_label(_body, title, 29, INK, true)
+	_label(_body, section, 14, SkyStyle.DEEP, true)
+	_label(_body, title, 31, INK, true)
 
 func _mode_row(current: String) -> void:
 	var options := []
@@ -151,7 +176,8 @@ func _edit(node_name: String, placeholder: String, value: String, changed: Signa
 	field.add_theme_color_override("font_color", INK)
 	field.add_theme_color_override("font_placeholder_color", MUTED)
 	field.add_theme_color_override("caret_color", INK)
-	field.add_theme_stylebox_override("normal", _style(Color("#e6efe3"), 8, 10, 4))
+	field.add_theme_stylebox_override("normal", SkyStyle.box(Color("#e4f6f3"), 13, Color("#b0dcd3")))
+	field.add_theme_stylebox_override("focus", SkyStyle.box(Color("#fffefa"), 13, SkyStyle.AQUA))
 	field.text_changed.connect(func(text: String) -> void: changed.emit(text))
 	field.text_submitted.connect(func(_text: String) -> void: action.emit(enter_action))
 	_body.add_child(field)
@@ -161,10 +187,10 @@ func update_balance(balance: int) -> void:
 	if entry:
 		entry.text = "商店与衣柜  ·  %d 币" % balance
 
-func _row(options: Array, primary := true) -> void:
+func _row(options: Array, primary := true, parent: Control = null) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	_body.add_child(row)
+	(parent if parent else _body).add_child(row)
 	for option in options:
 		var button := Button.new()
 		var highlighted: bool = primary and row.get_child_count() == 0
@@ -176,30 +202,17 @@ func _row(options: Array, primary := true) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_override("font", _bold)
 		button.add_theme_font_size_override("font_size", 16)
-		for style_name in ["normal", "hover", "pressed", "disabled"]:
-			var bg := INK if highlighted else MINT
-			if style_name == "hover":
-				bg = bg.lightened(0.1)
-			elif style_name == "pressed":
-				bg = bg.darkened(0.1)
-			elif style_name == "disabled":
-				bg = Color("#d8dbce")
-			button.add_theme_stylebox_override(style_name, _style(bg, 9, 6, 3))
-		for key in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-			button.add_theme_color_override(key, PAPER if highlighted else INK)
-		button.add_theme_color_override("font_disabled_color", MUTED)
+		var fill := SkyStyle.AQUA if highlighted else MINT
+		var ink := Color.WHITE if highlighted else INK
+		if option[1] in ["queue", "start", "connect"]:
+			fill = SkyStyle.GOLD
+			ink = Color("#774710")
+		SkyStyle.button(button, fill, ink)
+		if button.disabled and str(option[1]).begins_with("mode_"):
+			button.add_theme_stylebox_override("disabled", SkyStyle.box(SkyStyle.DEEP, 14, Color.WHITE, 2))
+			button.add_theme_color_override("font_disabled_color", Color.WHITE)
 		button.pressed.connect(func() -> void: action.emit(option[1]))
 		row.add_child(button)
-
-func _style(color: Color, radius: int, margin_x: int, margin_y: int) -> StyleBoxFlat:
-	var result := StyleBoxFlat.new()
-	result.bg_color = color
-	result.set_corner_radius_all(radius)
-	for side in [SIDE_LEFT, SIDE_RIGHT]:
-		result.set_content_margin(side, margin_x)
-	for side in [SIDE_TOP, SIDE_BOTTOM]:
-		result.set_content_margin(side, margin_y)
-	return result
 
 func _layout() -> void:
 	if not is_inside_tree() or size.x <= 0 or size.y <= 0:
@@ -213,7 +226,7 @@ func _layout() -> void:
 			var clipped := bounds.intersection(Rect2(screen_area.position * ratio, screen_area.size * ratio))
 			if clipped.has_area():
 				bounds = clipped
-	var scale_factor := minf(bounds.size.x / 725, bounds.size.y / 480)
+	var scale_factor := minf(bounds.size.x / 880, bounds.size.y / 530)
 	var pixels := Vector2(get_window().size)
 	if pixels.x > 0:
 		scale_factor = maxf(scale_factor, size.x / pixels.x)
@@ -224,7 +237,18 @@ func _layout() -> void:
 		_bold.oversampling = density
 	_card.scale = Vector2.ONE * scale_factor
 	var space := bounds.size / scale_factor - Vector2(24, 20)
-	var width := minf(space.x, 575)
-	var height := minf(space.y, _body.get_combined_minimum_size().y + 36)
+	var wide := space.x >= 670 and bounds.size.x > 1.25 * bounds.size.y
+	_display.visible = wide
+	var width := minf(space.x * 0.58, 575.0) if wide else minf(space.x, 535)
+	var footer_h := _footer.get_combined_minimum_size().y + 6 if _footer.visible else 0.0
+	var height := minf(space.y, _body.get_combined_minimum_size().y + footer_h + 36)
 	_card.size = Vector2(width, height)
 	_card.position = (bounds.get_center() - _card.size * _card.scale * 0.5).round()
+	if wide:
+		var group_w := minf(space.x, 1000)
+		var left := bounds.get_center().x - group_w * scale_factor * 0.5
+		var hero_width := group_w - width - 15
+		_card.position.x = left + (hero_width + 15) * scale_factor
+		_display.scale = Vector2.ONE * scale_factor
+		_display.size = Vector2(hero_width, minf(space.y, 390))
+		_display.position = Vector2(left, bounds.get_center().y - _display.size.y * scale_factor * 0.5)

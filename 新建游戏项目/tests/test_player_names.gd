@@ -1,0 +1,77 @@
+extends SceneTree
+## Offline nickname storage, practice roster, ball labels and the three leaderboards.
+const Account := preload("res://profile/client_account.gd")
+const Names := preload("res://profile/player_names.gd")
+const Game := preload("res://app/drum_game.gd")
+
+var errors := PackedStringArray()
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	_check(Names.clean("　海  盐\n汽\t水　") == "海 盐汽水", "whitespace and multiline normalization")
+	_check(Names.clean(7).is_empty() and Names.clean("\u202e\u200b").is_empty(), "invalid or invisible names")
+	_check(Names.clean("一二三四五六七八九十十一") == "一二三四五六七八九十", "ten-character limit")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1024
+	var names := Names.practice_roster("冠军选手", 30, rng)
+	var unique := {}
+	for value in names:
+		unique[value] = true
+	_check(unique.size() == names.size() and names.size() == 31 and names[0] == "冠军选手", "larger bot roster with a player using a curated name")
+	_check(names != Names.practice_roster("冠军选手", 30, rng), "next round samples new bot names")
+	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var game: Game = scene.instantiate()
+	game.account.storage = "user://test_runs/names_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	root.add_child(game)
+	var edit := game.find_child("PlayerNickname", true, false) as LineEdit
+	_check(edit != null and not game.account.nickname.is_empty() and edit.text == game.account.nickname, "new player has a home nickname")
+	edit.grab_focus()
+	edit.text = " 冠军选手 "
+	edit.text_submitted.emit(edit.text)
+	_check(game.account.nickname == "冠军选手" and edit.text == "冠军选手", "saved trimmed home nickname")
+	edit.grab_focus()
+	edit.text = " "
+	edit.release_focus()
+	_check(game.account.nickname == "冠军选手" and edit.text == "冠军选手", "cancel empty rename")
+	var real_storage := game.account.storage
+	# A regular file cannot contain a profile directory.
+	game.account.storage = real_storage.path_join("nickname.json")
+	edit.grab_focus()
+	edit.text = "另一个名字"
+	edit.release_focus()
+	_check(game.account.nickname == "冠军选手" and edit.text == "冠军选手", "failed storage write keeps the committed name")
+	_check(game.hud._tag._pen.text == "未保存", "storage failure is visible at the name editor")
+	game.account.storage = real_storage
+	var reader := Account.new()
+	reader.storage = game.account.storage
+	root.add_child(reader)
+	reader._load_endpoint("another-host.example:24680")
+	_check(not reader.online and reader.nickname == "冠军选手", "nickname reloaded offline and retained after host selection")
+	reader.free()
+	for mode: String in ["drum", "paint", "escape"]:
+		game.hud._select_mode(mode)
+		game.hud.start_button.pressed.emit()
+		var rows := game.simulation.standings()
+		var seen := {}
+		for row in rows:
+			var view := game.court._balls[int(row.seat)].view
+			_check(not seen.has(row.name), "duplicate practice name in " + mode)
+			seen[row.name] = true
+			_check(view._name_tag.text == row.name and view._name_tag.position.y > view._radius, "label belongs below matching ball in " + mode)
+			_check(view._name_tag.get_theme_color("font_color") == (view.SELF_NAME_COLOR if row.seat == 0 else Color.WHITE), "local blue and other white in " + mode)
+		_check(rows.size() == 7 and game.court._balls[0].view.display_name == "冠军选手", "practice seats and player identity")
+		_check(game.hud._live_board.rows.all(func(row: Dictionary) -> bool: return seen.has(row.name)), "live board retains names")
+		game.hud.show_result(0, 0)
+		_check(game.hud._final_board.rows == rows, "result board uses the same names in " + mode)
+		game._show_setup()
+	game.free()
+	for error in errors:
+		printerr("FAIL ", error)
+	print("PLAYER_NAMES_ERRORS=", errors.size())
+	quit(0 if errors.is_empty() else 1)
+
+func _check(ok: bool, message: String) -> void:
+	if not ok:
+		errors.append(message)

@@ -44,7 +44,7 @@ func _play(id: String, level: int) -> bool:
 	if game.screen != Game.Screen.PLAY:
 		return false
 	_check(game.court.seat_count() == 7 and game.bots.size() == 6 and game.simulation.mode == id, "seven correct seats")
-	var bot_skins := _check_practice_skins(game.account.profile.equipped)
+	var bot_outfits := _check_practice_outfits(game.account.profile.equipped)
 	var origin := root.get_visible_rect().size * Vector2(0.48, 0.6)
 	_touch(origin, true)
 	_touch(origin - Vector2(root.get_visible_rect().size.y * 0.22, 0), false)
@@ -77,7 +77,7 @@ func _play(id: String, level: int) -> bool:
 			_touch(origin, true)
 			_touch(origin - outward * root.get_visible_rect().size.y * 0.23, false)
 	var table := game.simulation.standings()
-	_check(_check_practice_skins(game.account.profile.equipped) == bot_skins, "bot skins must survive the whole " + id + " match")
+	_check(_check_practice_outfits(game.account.profile.equipped) == bot_outfits, "bot outfits must survive the whole " + id + " match")
 	_check(game.screen == Game.Screen.RESULT and table.size() == 7 and game.hud._final_board.rows == table, "full final leaderboard")
 	for seat in range(1, 7):
 		_check(game.round_state.seats[seat].launches > 0, "bot never launched")

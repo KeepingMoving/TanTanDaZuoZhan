@@ -39,6 +39,14 @@ func _run() -> void:
 
 
 func _exercise() -> void:
+	var nickname := game.find_child("PlayerNickname", true, false) as LineEdit
+	if not _check(nickname != null and nickname.is_visible_in_tree(), "home nickname editor available"):
+		return
+	nickname.grab_focus()
+	nickname.text = "四海汽水"
+	nickname.text_submitted.emit(nickname.text)
+	if not _check(game.account.nickname == "四海汽水", "home nickname committed before connecting"):
+		return
 	if mode == "escape" and not await _press(Modes.title(mode)):
 		return
 	if not await _press("在线对战"):
@@ -61,10 +69,14 @@ func _exercise() -> void:
 		peers.append(_make_client())
 	if not await _until(func(): return peers.all(func(c: Client): return c.online), "three other UDP clients connected"):
 		return
-	for peer in peers:
-		peer.request("room_join", {"code": code})
+	var friend_names := ["大杯奶茶", "星光选手", "月亮曲奇"]
+	for index in peers.size():
+		var peer := peers[index]
+		peer.request("room_join", {"code": code, "nickname": friend_names[index]})
 		if not await _until(func(): return peer.latest("room").get("code") == code, "room join by code"):
 			return
+	if not _check(_has_name(peers[2].latest("room").members, 0, "四海汽水"), "friend sees named host in the waiting room"):
+		return
 	await _capture("online_four_seat_room")
 	if not await _ready_group(peers) or not await _press("开始对局"):
 		return
@@ -121,7 +133,11 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	var id: String = game.remote_play.match_id
 	if not _check(game.remote_play.mode == mode and game.hud._playing_mode == mode, "selected mode on HUD and authority"):
 		return ""
-	if not _check(game.court._balls[seat].view._mine() and (seat == 0 or not game.court._balls[0].view._mine()), "frog badge marks the local seat"):
+	for row: Dictionary in witness.latest("match").snapshot.standings:
+		var view := game.court._balls[int(row.seat)].view
+		if not _check(view._name_tag.text == row.name and view._name_tag.get_theme_color("font_color") == (view.SELF_NAME_COLOR if int(row.seat) == seat else Color.WHITE), "ball name and viewer color follow assigned seat"):
+			return ""
+	if not _check(_has_name(witness.latest("match").snapshot.standings, seat, "四海汽水"), "remote observer sees nickname even when the main player switches seat"):
 		return ""
 	var origin: Vector2 = game.remote_play.latest.seats[seat].pos
 	if seat > 0 and not _check(game.camera.position.distance_to(origin) < game.camera.position.distance_to(game.court.position_of(0)), "camera follows the actual assigned ball"):

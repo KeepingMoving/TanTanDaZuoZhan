@@ -50,6 +50,7 @@ func _run() -> void:
 	lobby.match_started.connect(func(_info: Dictionary) -> void: seen.append("play"))
 	lobby.match_ended.connect(func(_info: Dictionary) -> void: seen.append("result"))
 	lobby.open_lobby()
+	await _capture("lobby_address")
 	_button("connect")
 	wire.connection_failed.emit()
 	_check(lobby._page == "address" and not lobby._message.is_empty(), "connection failure and retry path")
@@ -66,8 +67,9 @@ func _run() -> void:
 	_check(lobby._message.contains("请输入") or lobby._message.contains("请先输入"), "empty code")
 	_button("create")
 	_check(last_verb() == "room_create", "create room")
-	for i in 10:
-		room.members.append({"seat":i,"ready":false,"connected":true})
+	var aliases := ["弹弹云", "冠军选手", "大杯奶茶", "枕头吐司", "小恐龙", "海盐芝士", "弯弯月", "好天气", "薄荷糖", "月亮船"]
+	for i in aliases.size():
+		room.members.append({"seat":i,"name":aliases[i],"ready":false,"connected":true})
 	wire.event_received.emit("session", {"token":"example"})
 	wire.event_received.emit("room", room)
 	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "host waits for other players")
@@ -77,15 +79,20 @@ func _run() -> void:
 	hud.online_requested.connect(func() -> void: seen.append("online"))
 	hud._change.pressed.emit()
 	_check(seen.back() == "online", "online entry is accessible from the main card")
-	for size_to_test: Vector2i in [Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(960,432),Vector2i(480,720)]:
+	for size_to_test: Vector2i in [Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(640,360),Vector2i(960,432),Vector2i(480,720)]:
 		viewport.set("size", size_to_test)
 		await process_frame
 		await process_frame
 		await process_frame
 		var frame := viewport.get_visible_rect().grow(1)
 		_check(frame.encloses(lobby._panel._card.get_global_rect()), "lobby panel bounds at %s" % size_to_test)
+		for key: String in ["ready", "start", "copy", "leave"]:
+			var action_button := lobby._panel.find_child(key, true, false) as Button
+			_check(frame.encloses(action_button.get_global_rect()), "room action clipped: %s at %s" % [key, size_to_test])
 		_check(hud.modal_card.get_global_rect().encloses(hud.start_button.get_global_rect()) and hud.modal_card.get_global_rect().encloses(hud._change.get_global_rect()), "main menu bounds at %s" % size_to_test)
+		hud.hide()
 		await _capture("lobby_room_%dx%d" % [size_to_test.x, size_to_test.y])
+		hud.show()
 	hud.set_online_seat(3)
 	_check(hud._pause.text == "菜单", "online clock continues behind the menu")
 	var ordered: Array[Dictionary] = []

@@ -8,18 +8,23 @@ signal setup_requested
 signal pause_requested
 signal resume_requested
 signal mode_selected
+signal nickname_submitted(value: String)
 const Modes := preload("res://modes/match_modes.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
+const NicknameTag := preload("res://ui/sky/nickname_tag.gd")
+const LobbyButtonArt := preload("res://ui/sky/lobby_button_art.gd")
+const SKY := preload("res://ui/sky/cloud_sea.png")
 
 const Sound = preload("res://ui/drum_sound.gd")
 const Postcard = preload("res://ui/drum_postcard.gd")
 const Standings = preload("res://ui/drum_standings.gd")
-const INK := Color("#234943")
-const MUTED := Color("#45665e")
-const PAPER := Color("#fff9e9")
-const CORAL := Color("#bc4b36")
-const MINT := Color("#c4e8d4")
-const ICE := Color("#c8f2f7")
+const INK := Color("#193e59")
+const MUTED := Color("#40687a")
+const PAPER := Color("#fffdf3")
+const CORAL := Color("#b95721")
+const MINT := Color("#dcf5f1")
+const ICE := Color("#aff1ff")
+const SUN := Color("#ffc345")
 
 var _screen := Control.new()
 var _safe := Control.new()
@@ -40,7 +45,10 @@ var _playing_mode := "drum"
 var _mode_buttons := HBoxContainer.new()
 var _levels := HBoxContainer.new()
 var _level_group := ButtonGroup.new()
-var _actions := HBoxContainer.new()
+var _actions := BoxContainer.new()
+var _action_gap := Control.new()
+var _practice_art := LobbyButtonArt.new()
+var _online_art := LobbyButtonArt.new()
 var _change := Button.new()
 var _boutique := Button.new()
 var _pause := Button.new()
@@ -53,6 +61,15 @@ var _final_board := Standings.new()
 var _final_scroll := ScrollContainer.new()
 var _standings: Array[Dictionary] = []
 var _art: Panel
+var _sky := TextureRect.new()
+var _sheet := Panel.new()
+var _tag := NicknameTag.new()
+var _nickname := ""
+var _home := false
+var _home_box := Rect2()
+var _home_stacked := false
+var _home_pad := 0.0
+var _entry_tween: Tween
 var _copy := VBoxContainer.new()
 var _copy_space := Vector2.ZERO
 var _side_padding := 0.0
@@ -85,7 +102,6 @@ var _results := false
 var _in_ice := false
 var _seconds_left := 0
 var _ice_caption := "双倍"
-var _skin_label := "奶蛙"
 
 func _ready() -> void:
 	layer = 5
@@ -99,6 +115,13 @@ func _ready() -> void:
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_screen.add_child(_shade)
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sky.texture = SKY
+	_sky.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_sky.mouse_filter = Control.MOUSE_FILTER_STOP
+	_screen.add_child(_sky)
+	_sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen.add_child(_safe)
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(_play)
@@ -166,6 +189,9 @@ func _build_card() -> void:
 	_safe.add_child(_menu)
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true))
+	_menu.add_child(_sheet)
+	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet.add_theme_stylebox_override("panel", _surface(Color("#f6fff8ef"), 24, true, Color.WHITE))
 	_art = _panel(_menu, MINT, 16)
 	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art.add_child(_postcard)
@@ -177,19 +203,15 @@ func _build_card() -> void:
 	_final_scroll.add_child(_final_board)
 	_final_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_final_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art.add_child(_mode_buttons)
-	_art.add_child(_boutique)
-	_boutique.position = Vector2(6, 6)
-	_boutique.custom_minimum_size = Vector2(106, 36)
+	_menu.add_child(_boutique)
+	_boutique.custom_minimum_size = Vector2(115, 38)
 	_boutique.text = "商店与衣柜"
 	_style_button(_boutique, false)
 	_boutique.pressed.connect(func() -> void: wardrobe_requested.emit())
-	_mode_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_mode_buttons.offset_left = 5
-	_mode_buttons.offset_right = -5
-	_mode_buttons.offset_top = -39
-	_mode_buttons.offset_bottom = -5
-	_mode_buttons.add_theme_constant_override("separation", 2)
+	_menu.add_child(_tag)
+	_tag.build(_font, _bold, _postcard.portrait)
+	_tag.submitted.connect(func(value: String) -> void: nickname_submitted.emit(value))
+	_mode_buttons.add_theme_constant_override("separation", 6)
 	var modes_group := ButtonGroup.new()
 	for id: String in Modes.ENTRIES:
 		var tab := Button.new()
@@ -200,12 +222,17 @@ func _build_card() -> void:
 		tab.button_pressed = id == selected_mode
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_style_button(tab, false)
+		match id:
+			"drum": _button_palette(tab, Color("#fff0c5"), Color("#d9ae68"), Color("#754d16"), Color("#a75f0e"))
+			"paint": _button_palette(tab, Color("#f4eaff"), Color("#b5a1d1"), Color("#613e79"), Color("#8552a8"))
+			"escape": _button_palette(tab, Color("#dcfaee"), Color("#76b4a8"), Color("#226551"), Color("#15806b"))
 		tab.pressed.connect(_select_mode.bind(id))
 		_mode_buttons.add_child(tab)
 	_copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_copy.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu.add_child(_copy)
 	_copy.minimum_size_changed.connect(_fit_copy, CONNECT_DEFERRED)
+	_copy.add_child(_mode_buttons)
 	_eyebrow = _label(_copy, "", 15, CORAL, true)
 	_headline = _label(_copy, "", 40, INK, true)
 	_description = _label(_copy, "", 18, INK)
@@ -224,6 +251,8 @@ func _build_card() -> void:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.pressed.connect(_select_difficulty.bind(i))
 		_levels.add_child(option)
+	_action_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_copy.add_child(_action_gap)
 	_copy.add_child(_actions)
 	_actions.add_theme_constant_override("separation", 8)
 	_style_button(_button, true)
@@ -232,6 +261,8 @@ func _build_card() -> void:
 	_style_button(_change, false)
 	_actions.add_child(_change)
 	_change.pressed.connect(_secondary_action)
+	_practice_art.attach(_button, "practice")
+	_online_art.attach(_change, "online")
 
 func _secondary_action() -> void:
 	if _paused or _results:
@@ -242,16 +273,33 @@ func _secondary_action() -> void:
 func _style_button(button: Button, primary: bool) -> void:
 	button.add_theme_font_override("font", _bold)
 	button.add_theme_font_size_override("font_size", 17 if primary else 14)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(state, PAPER if primary or state == "font_pressed_color" else INK)
-	button.add_theme_color_override("font_hover_pressed_color", PAPER)
-	button.add_theme_stylebox_override("normal", _surface(INK if primary else MINT, 10))
-	button.add_theme_stylebox_override("hover", _surface(Color("#32675c") if primary else Color("#a9d9bf"), 10))
-	var pressed := _surface(Color("#163c35"), 10)
+	_button_palette(button, SUN if primary else MINT, Color("#ad691e") if primary else Color("#85bfc5"),
+			Color("#64370b") if primary else INK)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+func _button_palette(button: Button, fill: Color, edge: Color, text_color: Color, active := Color("#147f89")) -> void:
+	for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		button.add_theme_color_override(state, text_color)
+	var down_color := active if button.toggle_mode else fill.darkened(0.10)
+	var down_text := Color.WHITE if button.toggle_mode else text_color
+	button.add_theme_color_override("font_pressed_color", down_text)
+	button.add_theme_color_override("font_hover_pressed_color", down_text)
+	button.add_theme_stylebox_override("normal", _button_face(fill, edge, 4))
+	button.add_theme_stylebox_override("hover", _button_face(fill.lightened(0.13), edge, 4))
+	var pressed := _button_face(down_color, edge.darkened(0.18), 2)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("hover_pressed", pressed)
-	button.add_theme_stylebox_override("focus", _surface(Color.TRANSPARENT, 10, false, Color("#e19a6a")))
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_stylebox_override("focus", _surface(Color.TRANSPARENT, 14, false, Color("#073b5688")))
+
+func _button_face(fill: Color, edge: Color, depth: int) -> StyleBoxFlat:
+	var face := _surface(fill, 14, false, edge)
+	face.set_border_width_all(1)
+	face.border_width_bottom = depth
+	return face
+
+func set_nickname(value: String, save_failed := false) -> void:
+	_nickname = value
+	_tag.set_value(value, save_failed)
 
 func _select_difficulty(level: int) -> void:
 	selected_difficulty = level
@@ -263,12 +311,12 @@ func set_outfit(skin: String, trail: String, trying := false) -> void:
 	var product := Catalog.item(skin)
 	if product == null or product.slot != "skin":
 		product = Catalog.item(Catalog.DEFAULT_SKIN)
-	_skin_label = product.label
 	_postcard.portrait = product.portrait
+	_tag.set_portrait(product.portrait)
 	_postcard.queue_redraw()
 	if trying:
 		var effect := Catalog.item(trail)
-		_detail.text = "本场试用  ·  %s  /  %s" % [_skin_label, effect.label if effect else "基础尾迹"]
+		_detail.text = "本场试用  ·  %s  /  %s" % [product.label, effect.label if effect else "基础尾迹"]
 
 func _select_mode(id: String) -> void:
 	selected_mode = id
@@ -276,8 +324,6 @@ func _select_mode(id: String) -> void:
 
 func set_playing_mode(id: String) -> void:
 	_playing_mode = id
-	_postcard.mode = id
-	_postcard.queue_redraw()
 	for board in [_live_board, _final_board]:
 		board.unit = "命" if id == "escape" else "分"
 	_brand_value.text = ("在线" if _online_seat >= 0 else "离线") + Modes.title(id)
@@ -291,6 +337,8 @@ func _activate_card() -> void:
 		start_requested.emit()
 
 func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+	var entering := not _home or not _menu.visible
+	_set_home(true)
 	set_playing_mode(selected_mode)
 	_boutique.show()
 	_mode_buttons.show()
@@ -310,25 +358,23 @@ func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int
 	if round_seconds % 60 == 0:
 		@warning_ignore("integer_division")
 		duration = "%d 分钟" % (round_seconds / 60)
-	var description := "空白处反向拖动，拉满后按住蓄力。\n松手击鼓，一次弹射可连续得分。"
+	var description := "向后拖动，松手撞鼓。一次弹射连续命中，分数越叠越高。"
 	var detail := "%s一局   ·   最后 %d 秒冰面%s" % [duration, mini(ice_seconds, round_seconds), _ice_caption]
 	var roster := "1 位玩家 + %d 名人机" % bot_count if bot_count > 0 else "单人练习"
-	var title := "小鼓游乐场"
+	var title := "连击鼓乐场"
 	if selected_mode == "paint":
-		title = "涂色游乐场"
+		title = "缤纷涂色场"
 		description = "滚过地面留下自己的颜色。接回自己的笔迹围成一圈，就能占领里面的地块。"
 		detail = "%s一局   ·   最后 %d 秒新占地双倍" % [duration, mini(ice_seconds, round_seconds)]
 	elif selected_mode == "escape":
-		title = "逃生游乐场"
+		title = "缩圈逃生赛"
 		description = "留在安全圈里，把对手弹出去。出圈扣一条命，活到最后获胜。"
 		detail = "%s上限   ·   复活后短暂防击飞" % duration
-	_show_card("离线练习   /   " + roster, title, description, detail, "开始" + Modes.title(selected_mode))
+	_show_card("离线练习   ·   " + roster if bot_count > 0 else roster, title, description, detail, "开始" + Modes.title(selected_mode))
+	if entering:
+		_animate_card()
 
 func update_standings(rows: Array[Dictionary], live_update := false) -> void:
-	if _online_seat < 0 and _skin_label != "奶蛙":
-		for row in rows:
-			if row.seat == 0:
-				row.name = _skin_label
 	_standings.assign(rows)
 	_live_board.set_standings(rows)
 	if _playing_mode == "paint":
@@ -346,12 +392,12 @@ func set_online_seat(seat: int) -> void:
 	_online_seat = seat
 	for board in [_live_board, _final_board]:
 		board.my_seat = maxi(0, seat)
-		board.online = seat >= 0
 		board.set_standings(_standings)
 	set_playing_mode(_playing_mode)
 	_pause.text = "菜单" if seat >= 0 else "暂停"
 
 func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "") -> void:
+	_set_home(false)
 	_boutique.hide()
 	_paused = false
 	_results = true
@@ -364,7 +410,7 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	_final_scroll.show()
 	_final_scroll.scroll_vertical = 0
 	if _standings.is_empty():
-		_standings.append({"seat": maxi(0, _online_seat), "name": "我" if _online_seat >= 0 else "奶蛙", "score": score, "rank": 1, "best_combo": best_combo})
+		_standings.append({"seat": maxi(0, _online_seat), "name": _nickname, "score": score, "rank": 1, "best_combo": best_combo})
 	_final_board.set_standings(_standings)
 	var winners := 0
 	var my_rank := 0
@@ -391,6 +437,7 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	if not wallet_text.is_empty():
 		winner += "\n" + wallet_text
 	_show_card(_brand_value.text + "   /   本局结算", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
+	_animate_card()
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
 	_eyebrow.text = eyebrow
@@ -399,12 +446,51 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 	_detail.text = detail
 	_button.text = action
 	_play.hide()
-	_shade.show()
+	_shade.visible = not _home
 	_menu.show()
 	_layout()
 	_button.grab_focus()
 
+func _set_home(value: bool) -> void:
+	if _home == value:
+		return
+	_home = value
+	_sky.visible = value
+	_sheet.visible = value
+	_tag.visible = value
+	_action_gap.visible = value
+	_practice_art.visible = value
+	_online_art.visible = value
+	_postcard.home = value
+	_postcard.queue_redraw()
+	if value:
+		_menu.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		_art.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	else:
+		_actions.vertical = false
+		_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true, Color.WHITE))
+		_art.add_theme_stylebox_override("panel", _surface(MINT, 16))
+	_style_button(_button, true)
+	_style_button(_change, false)
+	for action: Button in [_button, _change]:
+		action.add_theme_constant_override("outline_size", 3 if value else 0)
+		if value:
+			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+				action.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+			for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				action.add_theme_color_override(state, Color("#ffffed"))
+			action.add_theme_color_override("font_outline_color", Color("#855416") if action == _button else Color("#145981"))
+	_button_palette(_boutique, Color("#fff8dd"), Color("#c39053"), Color("#794d1c"))
+
+func _animate_card() -> void:
+	if _entry_tween:
+		_entry_tween.kill()
+	_menu.modulate.a = 0.85
+	_entry_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_entry_tween.tween_property(_menu, "modulate:a", 1.0, 0.16)
+
 func show_play() -> void:
+	_set_home(false)
 	_boutique.hide()
 	_mode_buttons.hide()
 	_own_loops = -1
@@ -428,6 +514,7 @@ func show_countdown(seconds: int) -> void:
 	_count.text = str(seconds)
 
 func show_paused() -> void:
+	_set_home(false)
 	_boutique.hide()
 	_mode_buttons.hide()
 	_paused = true
@@ -493,7 +580,7 @@ func update_status(seconds_left: int, _score: int, combo: int, best_combo: int, 
 				_hint_box.hide()
 	if _in_ice != ice or _playing_mode == "drum" and _phase.text not in ["常规时间", "冰面  ·  " + _ice_caption]:
 		_in_ice = ice
-		_clock.add_theme_stylebox_override("panel", _surface(ICE if ice else PAPER, 14))
+		_clock.add_theme_stylebox_override("panel", _hud_surface(ICE if ice else PAPER, 14))
 		if _playing_mode == "drum":
 			_phase.text = "冰面  ·  %s" % _ice_caption if ice else "常规时间"
 
@@ -577,6 +664,9 @@ func _layout() -> void:
 	_layout_play(area)
 
 func _layout_card(area: Vector2, stacked: bool) -> void:
+	if _home:
+		_layout_home(area, stacked)
+		return
 	var small := area.y < 415 or area.x < 390
 	var margin := 12.0 if small else 20.0
 	var size_limit := area - Vector2.ONE * margin * 2.0
@@ -614,8 +704,71 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 		option.custom_minimum_size.y = 36 if small else 42
 	_fit_copy()
 
+func _layout_home(area: Vector2, stacked: bool) -> void:
+	_home_stacked = stacked
+	_menu.position = Vector2.ZERO
+	_menu.size = area
+	var small := area.y < 430 or area.x < 395
+	var pad := 12.0 if small else 22.0
+	var header_h := 38.0 if small else 46.0
+	var left := maxf(pad, (area.x - 1100.0) * 0.5)
+	var room_w := area.x - 2.0 * left
+	_place(_tag, left, pad, minf(room_w * 0.54, 244.0), header_h)
+	var shop_w := 119.0 if small else 148.0
+	_place(_boutique, area.x - left - shop_w, pad, shop_w, header_h)
+	var top := pad + header_h + (7.0 if small else 15.0)
+	var usable_h := area.y - top - pad
+	_home_pad = 12.0 if small else 21.0
+	if stacked:
+		var panel_h := clampf(usable_h * 0.50, minf(usable_h * 0.66, 265.0), 340.0)
+		var width := minf(room_w, 490.0)
+		_home_box = Rect2((area.x - width) * 0.5, area.y - pad - panel_h, width, panel_h)
+		_place(_art, left, top, room_w, maxf(65, _home_box.position.y - top - 6))
+	else:
+		var gap := 8.0 if small else 24.0
+		var left_w := floorf(room_w * (0.405 if small else 0.47))
+		_place(_art, left, top, left_w, usable_h)
+		_home_box = Rect2(left + left_w + gap, top, room_w - left_w - gap, usable_h)
+	_actions.vertical = not small and not stacked and usable_h >= 410
+	_action_gap.custom_minimum_size.y = 12 if small else 17
+	_copy.add_theme_constant_override("separation", 3 if small else 7)
+	_actions.add_theme_constant_override("separation", 5 if small else 8)
+	_eyebrow.add_theme_font_size_override("font_size", 12 if small else 14)
+	_headline.add_theme_font_size_override("font_size", 25 if small else 36)
+	_description.add_theme_font_size_override("font_size", 13 if small else 16)
+	_detail.add_theme_font_size_override("font_size", 12 if small else 14)
+	for option: Button in _mode_buttons.get_children():
+		option.custom_minimum_size.y = 33 if small else 40
+		option.add_theme_font_size_override("font_size", 14 if small else 17)
+	for option: Button in _levels.get_children():
+		option.custom_minimum_size.y = 31 if small else 38
+		option.add_theme_font_size_override("font_size", 13 if small else 15)
+	for action: Button in [_button, _change]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action.custom_minimum_size = Vector2(79, 42 if small else 50)
+		action.add_theme_font_size_override("font_size", 17 if small else 22)
+	_copy.size.x = _home_box.size.x - 2.0 * _home_pad
+	_fit_copy()
+
 func _fit_copy() -> void:
 	# Wrapped labels publish their new minimum height after their width changes.
+	if _home:
+		var min_content := _copy.get_combined_minimum_size().y
+		var slot := _home_box
+		if _home_stacked:
+			var growth := clampf(min_content + _home_pad - slot.size.y, 0, maxf(0, slot.position.y - _art.position.y - 66))
+			slot.position.y -= growth
+			slot.size.y += growth
+			_art.size.y = maxf(60, slot.position.y - _art.position.y - 6)
+		var combined_h := minf(slot.size.y, min_content + _home_pad)
+		var pos := slot.position + Vector2(0, (slot.size.y - combined_h) * 0.5)
+		var below := _actions.get_combined_minimum_size().y + _action_gap.custom_minimum_size.y + 2 * _copy.get_theme_constant("separation")
+		_sheet.position = pos.round()
+		var top_pad := maxf(0, combined_h - min_content)
+		_sheet.size = Vector2(_home_box.size.x, min_content - below + top_pad + _home_pad)
+		_copy.position = _sheet.position + Vector2(_home_pad, top_pad)
+		_copy.size = Vector2(_home_box.size.x - 2.0 * _home_pad, min_content)
+		return
 	_copy.size = _copy_space
 	if _side_padding > 0.0:
 		var content_height := _copy.get_combined_minimum_size().y
@@ -650,10 +803,17 @@ func _layout_play(area: Vector2) -> void:
 
 func _panel(parent: Control, color: Color, radius: int = 14) -> Panel:
 	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", _surface(color, radius))
+	panel.add_theme_stylebox_override("panel", _hud_surface(color, radius))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(panel)
 	return panel
+
+func _hud_surface(fill: Color, radius: int) -> StyleBoxFlat:
+	var style := _surface(fill, radius, true, Color("#ffffffbb"))
+	style.shadow_color = Color("#193e5942")
+	style.shadow_size = 4
+	style.shadow_offset = Vector2(0, 3)
+	return style
 
 func _label(parent: Control, content: String, text_size: int, color: Color, bold: bool = false) -> Label:
 	var label := Label.new()

@@ -21,17 +21,23 @@ func ids(slot: String) -> PackedStringArray:
 	return result
 
 func draw_bot_skins(count: int, player_skin: String, rng: RandomNumberGenerator) -> PackedStringArray:
-	var result := PackedStringArray()
 	var pool := ids("skin")
-	if count <= 0 or pool.is_empty():
-		return result
 	# Ball rendering also falls back to the default if an old outfit is no longer in the catalog.
 	var reserved := player_skin if pool.has(player_skin) else DEFAULT_SKIN
+	return _draw_items(pool, count, rng, reserved)
+
+func draw_bot_trails(count: int, rng: RandomNumberGenerator) -> PackedStringArray:
+	return _draw_items(ids("trail"), count, rng)
+
+func _draw_items(pool: PackedStringArray, count: int, rng: RandomNumberGenerator, reserved := "") -> PackedStringArray:
+	var result := PackedStringArray()
+	if count <= 0 or pool.is_empty():
+		return result
 	var reserved_index := pool.find(reserved)
 	if reserved_index >= 0:
 		pool.remove_at(reserved_index)
 	while result.size() < count:
-		# Sample without replacement. Once every other skin has appeared, allow the player's.
+		# Each item appears once per pass. The player's skin, when reserved, goes last.
 		for i in mini(pool.size(), count - result.size()):
 			var pick := rng.randi_range(i, pool.size() - 1)
 			var selected := pool[pick]

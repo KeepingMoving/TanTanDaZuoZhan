@@ -98,6 +98,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 			var added := Ball.new()
 			_balls.append(added)
 			add_child(added.view)
+		_balls[seat].view.display_name = ""
 		_balls[seat].view.online_seat = -1
 		_balls[seat].view.set_outfit()
 		_balls[seat].reset(seat, spawn, _config.ball_radius, drum_positions.size())
@@ -178,6 +179,10 @@ func set_seat_colors(colors: PackedColorArray) -> void:
 	for seat in _balls.size():
 		_balls[seat].view.identity_color = colors[seat] if seat < colors.size() else Color.TRANSPARENT
 		_balls[seat].view.queue_redraw()
+
+func set_seat_name(seat: int, value: String) -> void:
+	if seat >= 0 and seat < _balls.size():
+		_balls[seat].view.display_name = value
 
 func set_seat_outfit(seat: int, skin_id: String, trail_id: String) -> void:
 	if seat >= 0 and seat < _balls.size():

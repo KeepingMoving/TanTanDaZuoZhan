@@ -20,6 +20,14 @@ func _run() -> void:
 	var profile := {"balance": 0, "owned": ["milk_frog", "basic"], "equipped": {"skin": "milk_frog", "trail": "basic"}}
 	page.open(profile, false)
 	await _settle()
+	if not captures.is_empty() and DisplayServer.get_name() != "headless":
+		await _capture("shop_open")
+	var start: Vector2 = page._tiles.bean_bun.get_global_rect().get_center()
+	var before_swipe := page._selected()
+	await _swipe_grid(start, Vector2(0, -80))
+	_check(page._scroll.scroll_vertical > 0 and before_swipe == page._selected(), "swiping a product card should scroll without selecting it")
+	page._scroll.scroll_vertical = 0
+	page._page_buttons.shop.grab_focus()
 	_check(root.gui_get_focus_owner() == page._page_buttons.shop, "shop did not acquire keyboard focus")
 	for index in 22:
 		await _key(KEY_TAB)
@@ -100,22 +108,49 @@ func _run() -> void:
 		var bounds := root.get_visible_rect().grow(2)
 		_check(bounds.encloses(page._sheet.get_global_rect()), "sheet clipped at %s" % extent)
 		_check(page._sheet.get_global_rect().grow(2).encloses(page._header.get_global_rect()), "header clipped at %s" % extent)
+		var stage_before_scroll := page._stage.get_global_rect()
+		_check(bounds.encloses(page._primary.get_global_rect()) and bounds.encloses(page._secondary.get_global_rect()), "purchase or trial clipped at %s" % extent)
 		for entry: Array in [["wawa", "娃娃"], ["milk_mouse", "奶鼠"]]:
 			await _tap("Item_" + entry[0])
 			_check(page._stage_name.text == entry[1], "%s could not be selected at %s" % [entry[1], extent])
 			await _tap("Trial")
 			_check(actions.back().verb == "try" and actions.back().payload.skin == entry[0], "%s trial unavailable at %s" % [entry[1], extent])
+		_check(stage_before_scroll.is_equal_approx(page._stage.get_global_rect()), "scroll moved the preview at %s" % extent)
 		page._scroll.scroll_vertical = 0
 		if not captures.is_empty() and DisplayServer.get_name() != "headless":
 			await _tap("Item_wawa" if extent.x > 960 else "Item_milk_mouse")
 			await _capture("shop_%dx%d" % [extent.x, extent.y])
 	await _key(KEY_ESCAPE)
 	_check(actions.back().verb == "back", "Escape should return to the previous screen")
+	await _purchase_last_row()
 	page.free()
 	for problem in errors:
 		printerr("FAIL ", problem)
 	print("WARDROBE_UI_ERRORS=", errors.size())
 	quit(int(not errors.is_empty()))
+
+func _purchase_last_row() -> void:
+	root.size = Vector2i(1152, 648)
+	var owned := ["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "basic", "stars"]
+	var profile := {"balance": 240, "owned": owned, "equipped": {"skin": "mimi", "trail": "stars"}}
+	page.open(profile, true)
+	await _settle()
+	for skin: String in ["wawa", "milk_mouse"]:
+		await _tap("Page_shop")
+		await _tap("Item_" + skin)
+		await _tap("Primary")
+		await _tap("Primary")
+		_check(actions.back() == {"verb": "buy", "payload": {"item": skin}}, "buy last-row item " + skin)
+		profile.owned.append(skin)
+		profile.balance -= 120
+		page.update_profile(profile, true)
+		await _tap("Page_closet")
+		await _tap("Slot_skin")
+		await _tap("Item_" + skin)
+		await _tap("Primary")
+		_check(actions.back() == {"verb": "equip", "payload": {"item": skin}}, "equip from newly expanded closet " + skin)
+		profile.equipped.skin = skin
+		page.update_profile(profile, true)
 
 func _settle() -> void:
 	for n in 3:
@@ -129,23 +164,53 @@ func _key(code: Key) -> void:
 		root.push_input(event, true)
 	await _settle()
 
+func _swipe_grid(start: Vector2, distance: Vector2) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = start
+	touch.pressed = true
+	root.push_input(touch, true)
+	for index in range(1, 5):
+		var drag := InputEventScreenDrag.new()
+		drag.relative = distance / 4.0
+		drag.position = start + index * drag.relative
+		root.push_input(drag, true)
+		await process_frame
+	touch = InputEventScreenTouch.new()
+	touch.position = start + distance
+	touch.pressed = false
+	root.push_input(touch, true)
+	await _settle()
+
+func _touch_tap(point: Vector2) -> void:
+	for pressed in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.position = point
+		touch.pressed = pressed
+		root.push_input(touch, true)
+
 func _tap(node_name: String) -> void:
 	var target := page.find_child(node_name, true, false) as Button
 	if target == null or not target.is_visible_in_tree() or target.disabled:
 		_check(false, "missing or disabled " + node_name)
 		return
 	if page._scroll.is_ancestor_of(target):
-		page._scroll.ensure_control_visible(target)
+		page._scroll.reveal_card(target)
 	await _settle()
 	var p := target.get_global_rect().get_center()
-	for down in [true, false]:
-		var event := InputEventMouseButton.new()
-		event.position = p
-		event.global_position = p
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = down
-		root.push_input(event, true)
+	if node_name.begins_with("Item_"):
+		_check(page._scroll.get_global_rect().has_point(p), "item outside catalog after scrolling: %s at %s" % [node_name, p])
+		_touch_tap(p)
+	else:
+		for down in [true, false]:
+			var event := InputEventMouseButton.new()
+			event.position = p
+			event.global_position = p
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = down
+			root.push_input(event, true)
 	await _settle()
+	if node_name.begins_with("Item_"):
+		_check(page._selected() == node_name.trim_prefix("Item_"), "touch did not choose " + node_name)
 
 func _check(ok: bool, reason: String) -> void:
 	if not ok:

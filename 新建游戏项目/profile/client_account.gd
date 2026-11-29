@@ -7,10 +7,12 @@ signal authentication_failed(message: String)
 
 const Wire := preload("res://network/drum_wire.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
+const Names := preload("res://profile/player_names.gd")
 const DEFAULT_OUTFIT := {"skin": "milk_frog", "trail": "basic"}
 var storage := "user://players/default"
 var endpoint := "127.0.0.1:24680"
 var profile := {}
+var nickname := ""
 var online := false
 var notice := ""
 var pending := {}
@@ -27,12 +29,29 @@ func _ready() -> void:
 			var slot := arg.trim_prefix("--client-profile=")
 			if slot.length() > 0 and slot.length() <= 64 and slot.is_valid_identifier():
 				storage = "user://players/" + slot
+	nickname = Names.clean(_read(storage.path_join("nickname.json")).get("name"))
+	if nickname.is_empty():
+		nickname = Names.guest(RandomNumberGenerator.new().randi())
+		_save_nickname(nickname)
 	add_child(_retry)
 	_retry.wait_time = 6.0
 	_retry.timeout.connect(_retry_pending)
 	var last := _read(storage.path_join("last.json"))
 	_last_synced = str(last.get("endpoint", endpoint))
 	_load_endpoint(_last_synced)
+
+func set_nickname(value: String) -> bool:
+	var proposed := Names.clean(value)
+	if proposed.is_empty():
+		return false
+	if proposed != nickname:
+		if not _save_nickname(proposed):
+			return false
+		nickname = proposed
+	return true
+
+func _save_nickname(value: String) -> bool:
+	return DirAccess.make_dir_recursive_absolute(storage) == OK and _write_text(storage.path_join("nickname.json"), JSON.stringify({"name": value}))
 
 func attach(wire: Wire) -> void:
 	_wire = wire

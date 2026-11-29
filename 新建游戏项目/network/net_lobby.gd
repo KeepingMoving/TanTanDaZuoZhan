@@ -269,6 +269,9 @@ func _on_timeout() -> void:
 func _request(verb: String, data: Dictionary = {}) -> void:
 	if not _connected or not _pending.is_empty():
 		return
+	if _account and verb in ["queue_join", "room_create", "room_join"]:
+		data = data.duplicate()
+		data["nickname"] = _account.nickname
 	_pending = verb
 	_message = "正在等待服务器确认…"
 	_render()
@@ -399,6 +402,7 @@ func _show_page(page: String, message: String = "") -> void:
 func _render() -> void:
 	if visible:
 		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "code_input": _room_input, "room": _room,
+				"outfit": _account.profile.equipped if _account and _account.profile.has("equipped") else {},
 				"balance": int(_account.profile.coins) if _account and _account.online else -1,
 				"queued": _queue_count, "target": _queue_target, "message": _message,
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})

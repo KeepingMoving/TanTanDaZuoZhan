@@ -9,6 +9,27 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	tree.root.add_child(viewport)
 	var hud := HUD.new()
 	viewport.add_child(hud)
+	var submissions: Array[String] = []
+	hud.nickname_submitted.connect(func(value: String) -> void:
+		submissions.append(value)
+		hud.set_nickname("大杯奶茶" if value == "写入故障" else value, value == "写入故障"))
+	hud.set_nickname("冠军选手")
+	var nickname: LineEdit = hud.find_child("PlayerNickname", true, false)
+	hud._tag._pen.pressed.emit()
+	if not nickname.has_focus() or nickname.max_length != 10:
+		errors.append("edit nickname action did not open the limited name editor")
+	nickname.text = "大杯奶茶"
+	nickname.text_submitted.emit(nickname.text)
+	nickname.grab_focus()
+	nickname.text = "  "
+	nickname.release_focus()
+	if submissions != ["大杯奶茶"] or nickname.text != "大杯奶茶":
+		errors.append("submit or empty nickname did not preserve the saved value")
+	nickname.grab_focus()
+	nickname.text = "写入故障"
+	nickname.release_focus()
+	if nickname.text != "大杯奶茶" or hud._tag._pen.text != "未保存":
+		errors.append("failed nickname save did not show the original value and feedback")
 	var ordered: Array[Dictionary] = []
 	for seat: int in [1, 2, 3, 4, 0, 5, 6]:
 		var index := ordered.size()
@@ -36,6 +57,12 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var head := hud._headline.get_global_rect()
 		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(head):
 			errors.append("controls clipped at %s, card=%s button=%s heading=%s" % [shape, card, button, head])
+		var header := hud._tag.get_global_rect()
+		var shop := hud._boutique.get_global_rect()
+		if not frame.encloses(header) or not frame.encloses(shop) or shop.intersects(header):
+			errors.append("nickname and wardrobe entrance overlap at %s" % shape)
+		if hud._sheet.get_global_rect().intersects(button) or not frame.encloses(hud._change.get_global_rect()):
+			errors.append("lobby actions overlap the mode panel or exceed the viewport at %s" % shape)
 		if art.intersects(head) or (shape.x < shape.y and art.end.y > head.position.y):
 			errors.append("card art and heading failed to reflow at %s" % shape)
 		if not hud._eyebrow.text.contains("6 名人机") or not card.encloses(hud._levels.get_global_rect()):

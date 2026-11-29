@@ -91,15 +91,21 @@ func _shop_click(control_name: String) -> bool:
 	await process_frame
 	await process_frame
 	var button := game.wardrobe.find_child(control_name, true, false) as Button
-	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "wardrobe action " + control_name):
+	var shop = game.wardrobe
+	var context := "%s / %s / %s / %s" % [shop._page, shop._slot, shop._selected(), shop._primary.text]
+	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "wardrobe action " + control_name + " in " + context):
 		return false
 	if game.wardrobe._scroll.is_ancestor_of(button):
-		game.wardrobe._scroll.ensure_control_visible(button)
-		await process_frame
+		game.wardrobe._scroll.reveal_card(button)
+		# Container layout applies the scroll offset after the process-frame signal.
+		if not await _until(func(): return shop._scroll.get_global_rect().has_point(button.get_global_rect().get_center()), "showing product " + control_name + " in " + context):
+			return false
 	var center := button.get_global_rect().get_center()
 	_touch_at(center, true)
 	_touch_at(center, false)
 	await process_frame
+	if control_name.begins_with("Item_"):
+		return _check(shop._selected() == control_name.trim_prefix("Item_"), "item touch missed " + control_name + " at %s, selected %s; %s" % [center, shop._selected(), context])
 	return true
 
 func _equip_starters() -> bool:

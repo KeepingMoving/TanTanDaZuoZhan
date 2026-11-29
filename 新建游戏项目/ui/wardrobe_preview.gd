@@ -3,16 +3,17 @@ extends Control
 
 const Ball := preload("res://ball/milk_ball.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
-const INK := Color("#264a42")
 const STEP := 1.0 / 60.0
 var ball := Ball.new()
+var title_space := 0.0
 var _skin := "milk_frog"
 var _trail := "basic"
 var _pose := "still"
 var _age := 0.0
 var _accumulator := 0.0
 var _bounce_side := 0
-var _back := StyleBoxFlat.new()
+var _glow := GradientTexture2D.new()
+var _arrival: Tween
 
 class TrailIcon extends Control:
 	var stars := false
@@ -36,9 +37,16 @@ class TrailIcon extends Control:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_back.set_corner_radius_all(19)
+	var light := Gradient.new()
+	light.offsets = PackedFloat32Array([0.0, 0.57, 1.0])
+	light.colors = PackedColorArray([Color("#fffcdfdc"), Color("#fff5c59a"), Color("#fff2a600")])
+	_glow.gradient = light
+	_glow.fill = GradientTexture2D.FILL_RADIAL
+	_glow.fill_from = Vector2(0.5, 0.5)
+	_glow.fill_to = Vector2(1.0, 0.5)
+	_glow.width = 192
+	_glow.height = 192
 	add_child(ball)
-	ball.show_badge = false
 	resized.connect(_reset_motion)
 	_reset_motion()
 
@@ -48,6 +56,12 @@ func outfit(skin: String, trail: String) -> void:
 	_skin = skin
 	_trail = trail
 	ball.set_outfit(skin, trail)
+	if is_visible_in_tree() and is_inside_tree():
+		if _arrival:
+			_arrival.kill()
+		ball.modulate.a = 0.58
+		_arrival = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_arrival.tween_property(ball, "modulate:a", 1.0, 0.16)
 	_reset_motion()
 	queue_redraw()
 
@@ -56,11 +70,11 @@ func motion(id: String) -> void:
 	_reset_motion()
 
 func _radius() -> float:
-	var display_radius := minf(size.x * 0.18, size.y * 0.245)
-	return display_radius * 0.65 if _pose in ["roll", "bounce"] else display_radius
+	var display_radius := minf(size.x * 0.25, maxf(0, size.y - title_space) * 0.32)
+	return display_radius * 0.56 if _pose in ["roll", "bounce"] else display_radius
 
 func _origin() -> Vector2:
-	return Vector2(size.x * 0.50, size.y * 0.61)
+	return Vector2(size.x * 0.50, title_space + (size.y - title_space) * 0.54)
 
 func _reset_motion() -> void:
 	_age = 0.0
@@ -105,19 +119,26 @@ func _draw() -> void:
 	if size.x < 1.0 or size.y < 1.0:
 		return
 	var tint: Color = Catalog.item(ball.skin_id).preview_color
-	_back.bg_color = tint
-	draw_style_box(_back, Rect2(Vector2.ZERO, size))
-	var r := _radius()
-	var base := _origin() + Vector2(0, r * 0.84)
-	var platform_width := minf(size.x * 0.37, r * 2.0)
-	var surface := tint.lightened(0.25)
-	draw_set_transform(base + Vector2(0, r * 0.09), 0.0, Vector2(1, 0.17))
-	draw_circle(Vector2.ZERO, platform_width, tint.darkened(0.17), true, -1.0, true)
-	draw_set_transform(base, 0.0, Vector2(1, 0.17))
-	draw_circle(Vector2.ZERO, platform_width, surface, true, -1.0, true)
+	var center := _origin()
+	var orbit := minf(size.x * 0.40, (size.y - title_space) * 0.48)
+	var halo_center := center - Vector2(0, orbit * 0.08)
+	draw_texture_rect(_glow, Rect2(halo_center - Vector2.ONE * orbit * 1.45, Vector2.ONE * orbit * 2.9), false)
+	draw_arc(halo_center, orbit, 0, TAU, 96, Color("#fffde07a"), 3, true)
+	draw_arc(halo_center, orbit * 1.06, -0.81 * PI, 0.15 * PI, 64, Color("#ffffffaa"), 1.4, true)
+	for offset: Vector2 in [Vector2(-0.91, -0.50), Vector2(0.90, -0.64), Vector2(1.10, 0.08)]:
+		var spark := halo_center + orbit * offset
+		var r := clampf(orbit * 0.052, 3.0, 8.0)
+		var points := PackedVector2Array([spark + Vector2.UP * r, spark + Vector2(r * 0.22, -r * 0.23),
+			spark + Vector2.RIGHT * r * 0.8, spark + Vector2(r * 0.22, r * 0.23), spark + Vector2.DOWN * r,
+			spark + Vector2(-r * 0.22, r * 0.23), spark + Vector2.LEFT * r * 0.8, spark + Vector2(-r * 0.22, -r * 0.23)])
+		draw_colored_polygon(points, Color("#fffcea"))
+	var base := center + Vector2(0, _radius() * 0.93)
+	var radius := minf(size.x * 0.36, orbit * 1.05)
+	draw_set_transform(base + Vector2(0, 8), 0.0, Vector2(1, 0.16))
+	draw_circle(Vector2.ZERO, radius, Color("#378f95"), true, -1, true)
+	draw_set_transform(base + Vector2(0, 4), 0.0, Vector2(1, 0.16))
+	draw_circle(Vector2.ZERO, radius, Color("#6de6d4"), true, -1, true)
+	draw_set_transform(base, 0.0, Vector2(1, 0.16))
+	draw_circle(Vector2.ZERO, radius, Color("#f4fff0"), true, -1, true)
+	draw_circle(Vector2.ZERO, radius * 0.92, tint.lightened(0.20), true, -1, true)
 	draw_set_transform(Vector2.ZERO)
-	# Floor markings echo the lines on the arena. The marks also reveal travel distance.
-	for i in 9:
-		var x := size.x * (0.30 + i * 0.05)
-		var y := size.y * 0.925
-		draw_line(Vector2(x, y), Vector2(x, y - (7 if i % 4 == 0 else 3)), Color(INK, 0.24), 1.5)

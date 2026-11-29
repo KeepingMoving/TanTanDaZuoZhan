@@ -61,6 +61,9 @@ func accept(frame: Dictionary) -> bool:
 	if players.size() != court.seat_count() or (not latest.is_empty() and frame.tick < latest.tick):
 		return false
 	var first := latest.is_empty()
+	if first:
+		for row: Dictionary in frame.standings:
+			court.set_seat_name(int(row.seat), row.name)
 	if frame.has("appearances"):
 		var outfits: Array = frame.appearances
 		for index in mini(outfits.size(), players.size()):

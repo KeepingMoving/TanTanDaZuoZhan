@@ -82,6 +82,14 @@ func _bot_skin_draw() -> void:
 	check(draws[2] == player.id and draws[5] == player.id, "use the player's skin after using all alternatives")
 	rng.state = state
 	check(draws == catalog.draw_bot_skins(8, player.id, rng), "same RNG state reproduces the draw")
+	var future_trail := CatalogModel.Product.new()
+	future_trail.id = "future_trail_fixture"
+	future_trail.slot = "trail"
+	catalog.products.append(future_trail)
+	var trails := catalog.draw_bot_trails(6, rng)
+	for start in [0, 2, 4]:
+		var batch := trails.slice(start, start + 2)
+		check(batch.has("stars") and batch.has(future_trail.id), "new trails participate in every complete draw")
 
 func _presentation() -> void:
 	var ball := BallView.new()
@@ -156,7 +164,6 @@ func _capture(path: String) -> void:
 		var ball := BallView.new()
 		card.add_child(ball)
 		ball.set_outfit(product.id, "basic")
-		ball.show_badge = false
 		ball.reset(Vector2(125, 93), 77.0)
 		var label := Label.new()
 		card.add_child(label)

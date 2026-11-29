@@ -1,4 +1,6 @@
 extends Node
+
+const Names := preload("res://profile/player_names.gd")
 ## Authority for practice-independent matchmaking, friend rooms and reconnectable seats.
 
 const State := preload("res://network/drum_server_state.gd")
@@ -102,7 +104,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 			if not Modes.valid(data.get("mode", "drum")):
 				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
 			else:
-				_queue_join(peer, member, data.get("mode", "drum"))
+				_queue_join(peer, member, data.get("mode", "drum"), data.get("nickname"))
 		"queue_cancel":
 			if member == null or _queue.has(member):
 				if member != null:
@@ -126,7 +128,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 				room.mode = data.get("mode", "drum")
 				room.code = _new_code()
 				_rooms[room.code] = room
-				_join_room(peer, room)
+				_join_room(peer, room, data.get("nickname"))
 		"room_join":
 			var code: Variant = data.get("code", "")
 			if typeof(code) != TYPE_STRING or not _rooms.has(code):
@@ -137,7 +139,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 				else:
 					_send_room(_rooms[code], member)
 			elif _can_enter(peer, member):
-				_join_room(peer, _rooms[code])
+				_join_room(peer, _rooms[code], data.get("nickname"))
 		"room_ready", "room_start", "room_return", "room_mode":
 			_room_action(peer, member, verb, data)
 		"board_sync":
@@ -172,8 +174,11 @@ func _can_enter(peer: int, member: State.Player) -> bool:
 	return false
 
 
-func _new_player(peer: int) -> State.Player:
+func _new_player(peer: int, nickname: Variant) -> State.Player:
 	var member := State.Player.new()
+	member.nickname = Names.clean(nickname)
+	if member.nickname.is_empty():
+		member.nickname = Names.guest(peer)
 	member.peer = peer
 	member.account = _economy.account_for(peer)
 	_peers[peer] = member
@@ -187,13 +192,13 @@ func _issue_token(member: State.Player) -> void:
 	_event(member.peer, "session", {"token": member.token})
 
 
-func _queue_join(peer: int, member: State.Player, mode: String) -> void:
+func _queue_join(peer: int, member: State.Player, mode: String, nickname: Variant) -> void:
 	if member != null and _queue.has(member):
 		_service_queue(member.mode)
 		return
 	if not _can_enter(peer, member):
 		return
-	var joining := _new_player(peer)
+	var joining := _new_player(peer, nickname)
 	joining.mode = mode
 	_queue.append(joining)
 	_service_queue(mode)
@@ -221,14 +226,14 @@ func _new_code() -> String:
 	return code
 
 
-func _join_room(peer: int, room: State.Room) -> void:
+func _join_room(peer: int, room: State.Room, nickname: Variant) -> void:
 	if room.match_id != "":
 		_error(peer, "room_started", "房间已经开赛。")
 		return
 	if room.members.size() >= _room_max:
 		_error(peer, "room_full", "房间已满。")
 		return
-	var member := _new_player(peer)
+	var member := _new_player(peer, nickname)
 	member.code = room.code
 	member.mode = room.mode
 	member.lobby_seat = room.free_seat()
@@ -294,7 +299,7 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 func _room_rows(room: State.Room) -> Array:
 	var rows := []
 	for member in room.members:
-		rows.append({"seat": member.lobby_seat, "ready": member.ready, "connected": member.peer != 0})
+		rows.append({"seat": member.lobby_seat, "name": member.nickname, "ready": member.ready, "connected": member.peer != 0})
 	return rows
 
 
@@ -324,8 +329,10 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	_games[game.id] = game
 	if not code.is_empty():
 		_rooms[code].match_id = game.id
+	var roster := PackedStringArray()
 	for seat in game.seats.size():
 		var member := game.seats[seat]
+		roster.append(member.nickname)
 		game.appearances.append(_economy.appearance(member.account))
 		member.match_id = game.id
 		member.match_seat = seat
@@ -335,6 +342,7 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 		member.result = {}
 		if member.token.is_empty():
 			_issue_token(member)
+	game.sim.set_roster(roster)
 	for member in game.seats:
 		_send_match(member)
 

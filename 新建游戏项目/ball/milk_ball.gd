@@ -13,12 +13,21 @@ const STAR := [Vector2(0,-1), Vector2(0.26,-0.38), Vector2(0.95,-0.31),
 static var _star_shape := PackedVector2Array(STAR)
 const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
-static var _badge_font := SystemFont.new()
+const SELF_NAME_COLOR := Color("#71cfff")
+const NAME_OUTLINE := Color("#16304d")
+static var _name_font := SystemFont.new()
+var _name_tag: Label
 var seat := 0
-var online_seat := -1
+var online_seat := -1:
+	set(value):
+		online_seat = value
+		_sync_name()
+var display_name := "":
+	set(value):
+		display_name = value
+		_sync_name()
 var identity_color := Color.TRANSPARENT
 var protection := 0.0
-var show_badge := true
 var skin_id := Catalog.DEFAULT_SKIN
 var trail_id := Catalog.DEFAULT_TRAIL
 var _body := Catalog.item(Catalog.DEFAULT_SKIN)
@@ -56,12 +65,10 @@ func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEF
 
 
 func reset(spawn: Vector2, radius: float) -> void:
-	if _badge_font.font_names.is_empty():
-		_badge_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
-		_badge_font.font_weight = 700
 	z_index = 2 if _mine() else 1
 	position = spawn
 	_radius = radius
+	_sync_name()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_clear_trail()
 	_roll = 0.0
@@ -78,7 +85,41 @@ func set_radius(value: float) -> void:
 	if is_equal_approx(_radius, value):
 		return
 	_radius = value
+	_sync_name()
 	queue_redraw()
+
+
+func _ready() -> void:
+	_sync_name()
+
+func _sync_name() -> void:
+	if not is_inside_tree():
+		return
+	if display_name.is_empty():
+		if _name_tag:
+			_name_tag.hide()
+		return
+	if not _name_tag:
+		if _name_font.font_names.is_empty():
+			_name_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
+			_name_font.font_weight = 700
+		_name_tag = Label.new()
+		_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_name_tag.text_direction = Control.TEXT_DIRECTION_AUTO
+		_name_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_name_tag.add_theme_font_override("font", _name_font)
+		_name_tag.add_theme_font_size_override("font_size", 15)
+		_name_tag.add_theme_constant_override("outline_size", 5)
+		_name_tag.add_theme_color_override("font_outline_color", NAME_OUTLINE)
+		_name_tag.z_as_relative = false
+		add_child(_name_tag)
+	_name_tag.text = display_name
+	_name_tag.z_index = 6 if _mine() else 5
+	_name_tag.add_theme_color_override("font_color", SELF_NAME_COLOR if _mine() else Color.WHITE)
+	_name_tag.size = Vector2(228, 24)
+	_name_tag.position = Vector2(-114, _radius + 3.0)
+	_name_tag.show()
 
 
 func set_aim(direction: Vector2, power: float, charge: float) -> void:
@@ -180,13 +221,6 @@ func _draw() -> void:
 	draw_set_transform_matrix(pose)
 	draw_texture_rect(_body.portrait, Rect2(-body_size * 0.5, body_size), false)
 	draw_set_transform(Vector2.ZERO)
-	if show_badge:
-		var badge := Vector2(_radius * 0.65, -_radius * 0.68)
-		draw_circle(badge, 10.5, CREAM, true, -1.0, true)
-		draw_circle(badge, 8.9, tint, true, -1.0, true)
-		var marker := "我" if _mine() else str(seat + 1 if online_seat >= 0 else seat)
-		draw_string(_badge_font, badge + Vector2(-9, 4.5), marker,
-				HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
 	if _cooldown > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _cooldown, 40, Color("#368878"), 2.5, true)

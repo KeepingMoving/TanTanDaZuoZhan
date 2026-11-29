@@ -2,6 +2,7 @@ extends RefCounted
 ## Connection identity, room membership and the frozen order of one drum match.
 
 class Player:
+	var nickname := ""
 	var mode := "drum"
 	var account := ""
 	var peer := 0

@@ -131,13 +131,18 @@ func _matchmaking(clients: Array[Client]) -> bool:
 	if not await _until(func(): return _all_ready(observer, 4), "independent private room ready"):
 		return false
 	observer.request("room_start")
-	for client in six:
-		client.request("queue_join")
+	for index in six.size():
+		var nickname := "同名选手" if index in [2, 3] else "  测试选手%d  " % index
+		six[index].request("queue_join", {"nickname": nickname})
 	if not await _until(func(): return six.all(func(c: Client): return c.amount("match") > 0), "six-player queue start"):
 		return false
 	var id := str(six[0].latest("match").id)
 	if not _check_roster(six, id, ""):
 		return false
+	for index: int in [2, 3]:
+		var member_match := six[index].latest("match")
+		if not _check(_has_name(member_match.snapshot.standings, member_match.seat, "同名选手"), "same nickname on distinct human seats"):
+			return false
 	if not await _until(func(): return other_room.all(func(c: Client): return c.amount("match") == 1), "concurrent room start"):
 		return false
 	var other_id := str(observer.latest("match").id)
@@ -165,6 +170,8 @@ func _matchmaking(clients: Array[Client]) -> bool:
 	# Reconnect uses a new peer and its own RPC root, as after a process restart.
 	var original := six[5]
 	var match_info := original.latest("match")
+	if not _check(_has_name(match_info.snapshot.standings, match_info.seat, "测试选手5"), "queue nickname normalized by host"):
+		return false
 	var socket := original.wire.multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	socket.disconnect_peer(1)
 	if not await _until(func(): return six[0].frames.get(id, {}).get("disconnected", []).has(int(match_info.seat)),
@@ -177,6 +184,8 @@ func _matchmaking(clients: Array[Client]) -> bool:
 	if not await _until(func(): return replacement.latest("match").get("id") == id, "reconnected to the same match"):
 		return false
 	if not _check(replacement.latest("match").get("seat") == match_info.seat, "restored seat identity"):
+		return false
+	if not _check(_has_name(replacement.latest("match").snapshot.standings, match_info.seat, "测试选手5"), "nickname survived reconnect on a new peer"):
 		return false
 	six[5] = replacement
 	clients[5] = replacement
@@ -309,6 +318,10 @@ func _check_roster(roster: Array[Client], id: String, code: String) -> bool:
 		if not _check(not str(info.token).is_empty(), "resume token exists"):
 			return false
 	return _check(seats.size() == roster.size(), "distinct player seats")
+
+
+static func _has_name(rows: Array, seat: int, value: String) -> bool:
+	return rows.any(func(row: Dictionary) -> bool: return row.seat == seat and row.get("name") == value)
 
 
 func _compare_results(roster: Array[Client], id: String) -> bool:
