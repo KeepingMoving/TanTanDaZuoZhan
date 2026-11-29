@@ -20,6 +20,28 @@ func ids(slot: String) -> PackedStringArray:
 			result.append(product.id)
 	return result
 
+func draw_bot_skins(count: int, player_skin: String, rng: RandomNumberGenerator) -> PackedStringArray:
+	var result := PackedStringArray()
+	var pool := ids("skin")
+	if count <= 0 or pool.is_empty():
+		return result
+	# Ball rendering also falls back to the default if an old outfit is no longer in the catalog.
+	var reserved := player_skin if pool.has(player_skin) else DEFAULT_SKIN
+	var reserved_index := pool.find(reserved)
+	if reserved_index >= 0:
+		pool.remove_at(reserved_index)
+	while result.size() < count:
+		# Sample without replacement. Once every other skin has appeared, allow the player's.
+		for i in mini(pool.size(), count - result.size()):
+			var pick := rng.randi_range(i, pool.size() - 1)
+			var selected := pool[pick]
+			pool[pick] = pool[i]
+			pool[i] = selected
+			result.append(selected)
+		if reserved_index >= 0 and result.size() < count:
+			result.append(reserved)
+	return result
+
 func starter_ids() -> Array[String]:
 	var result: Array[String] = []
 	for product in products:

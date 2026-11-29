@@ -11,6 +11,7 @@ const NetWire := preload("res://network/drum_wire.gd")
 const NetLobby := preload("res://network/net_lobby.gd")
 const RemotePlay := preload("res://network/remote_drum_play.gd")
 const Account := preload("res://profile/client_account.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 
 enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
 
@@ -41,6 +42,7 @@ var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _resume_shop := false
 var _practice_trial := {}
+var _bot_skin_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -231,6 +233,9 @@ func start_round() -> void:
 	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
 	court.set_seat_outfit(0, outfit.skin, outfit.trail)
 	hud.set_outfit(outfit.skin, outfit.trail)
+	var bot_skins := Catalog.draw_bot_skins(court.seat_count() - 1, outfit.skin, _bot_skin_rng)
+	for index in bot_skins.size():
+		court.set_seat_outfit(index + 1, bot_skins[index], Catalog.DEFAULT_TRAIL)
 	_practice_trial.clear()
 	simulation.drum_scored.connect(_on_drum_hit)
 	round_state = simulation.rules

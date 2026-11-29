@@ -12,6 +12,7 @@ const ItemTests := preload("res://tests/test_drum_items.gd")
 const LayoutTests := preload("res://tests/test_adaptive_hud.gd")
 const BotTests := preload("res://tests/test_drum_bot.gd")
 const MultiBallTests := preload("res://tests/test_multiball.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 const STEP := 1.0 / 60.0
 
 var errors := PackedStringArray()
@@ -41,6 +42,7 @@ func _run() -> void:
 	_test_round_rules()
 	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = main.instantiate()
+	game.account.storage = "user://test_runs/bot_drum_%d" % OS.get_process_id()
 	# Isolate the original aiming and scoring fixtures from other competitors.
 	game.tuning = game.tuning.duplicate()
 	game.tuning.practice_bot_count = 0
@@ -139,6 +141,8 @@ func _finish_countdown() -> void:
 			[game.screen, game.manual_pause, game.hud.selected_difficulty])
 	if game.screen != Game.Screen.COUNTDOWN:
 		return
+	# The desktop runner may lose focus to a second Godot process between rounds.
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	var start := game.court.position_of(0)
 	_touch(Vector2(300, 290), true)
 	_touch(Vector2(180, 290), false)
@@ -146,7 +150,8 @@ func _finish_countdown() -> void:
 		game._physics_process(STEP)
 	_check(game.screen == Game.Screen.PLAY and game.round_state.tick == 0
 			and game.court.position_of(0) == start and not game.round_state.has_launched,
-			"ready countdown consumed game time or allowed an early shot")
+			"countdown ended in screen %d with %d ready ticks, game tick %d, launched=%s" %
+			[game.screen, game.countdown_ticks, game.round_state.tick, game.round_state.has_launched])
 
 func _press_action(label: String) -> bool:
 	# Container layout settles on idle frames after switching cards.
@@ -166,6 +171,8 @@ func _press_action(label: String) -> bool:
 func _test_competitions() -> void:
 	game.tuning.practice_bot_count = Settings.practice_bot_count
 	game.tuning.practice_seed = 24371
+	game._bot_skin_rng.seed = 40097
+	var saved_profile := game.account.profile.duplicate(true)
 	await _press_action("暂停")
 	await _press_action("返回设置")
 	var original_size := root.size
@@ -174,7 +181,14 @@ func _test_competitions() -> void:
 		var label: String = ["低难度", "中难度", "高难度"][level]
 		if level == 0:
 			await _capture("practice_setup")
-		if not await _press_action(label) or not await _press_action("开始击鼓"):
+		if not await _press_action(label):
+			return
+		var player_outfit: Dictionary = saved_profile.equipped
+		if level == 0:
+			player_outfit = {"skin": "milk_mouse", "trail": "stars"}
+			game._open_wardrobe()
+			game._shop_action("try", player_outfit)
+		if not await _press_action("开始击鼓"):
 			return
 		game.suspended = false
 		_check(game.hud.selected_difficulty == level, "difficulty button did not select " + label)
@@ -182,6 +196,7 @@ func _test_competitions() -> void:
 		if game.screen != Game.Screen.PLAY:
 			return
 		_check(game.bots.size() == 6 and game.court.seat_count() == 7, "wrong default roster")
+		var skins := _check_practice_skins(player_outfit)
 		# Exercise a real human shot while the six brains control their own seats.
 		var finger := root.get_visible_rect().size * Vector2(0.47, 0.61)
 		_touch(finger, true)
@@ -209,6 +224,8 @@ func _test_competitions() -> void:
 		if game.screen != Game.Screen.RESULT:
 			errors.append("match did not finish at three minutes on " + label)
 			return
+		_check(_check_practice_skins(player_outfit) == skins, "bot skins changed during drum practice")
+		_check(game.account.profile == saved_profile, "practice or trial altered the saved account")
 		var rows := game.round_state.standings()
 		var scores := PackedInt32Array()
 		for seat in range(1, game.round_state.seats.size()):
@@ -231,9 +248,26 @@ func _test_competitions() -> void:
 		else:
 			await _press_action("再来一局")
 			_check(game.hud.selected_difficulty == level and game.bots.size() == 6, "rematch changed roster or level")
+			_check(_check_practice_skins(saved_profile.equipped) != skins, "seeded rematch kept the same six bot skins in seat order")
 			_finish_countdown()
 			for player in game.round_state.seats:
 				_check(player.score == 0 and player.launches == 0, "rematch carried previous results")
+
+func _check_practice_skins(player_outfit: Dictionary) -> PackedStringArray:
+	var player := game.court._balls[0].view
+	_check(player.skin_id == player_outfit.skin and player.trail_id == player_outfit.trail, "bot draw replaced player's equipped or trial outfit")
+	var unlocked_only := true
+	var skins := PackedStringArray()
+	for seat in range(1, game.court.seat_count()):
+		var view := game.court._balls[seat].view
+		var product := Catalog.item(view.skin_id)
+		_check(product != null and product.slot == "skin" and view.trail_id == Catalog.DEFAULT_TRAIL, "bot got invalid skin or non-default trail")
+		_check(view.skin_id != player.skin_id and not skins.has(view.skin_id), "avoidable duplicate practice skin")
+		skins.append(view.skin_id)
+		if view.skin_id not in game.account.profile.owned:
+			unlocked_only = false
+	_check(not unlocked_only, "practice bots were restricted to the starter inventory")
+	return skins
 
 func _resize_window(size_to_test: Vector2i) -> void:
 	root.size = size_to_test

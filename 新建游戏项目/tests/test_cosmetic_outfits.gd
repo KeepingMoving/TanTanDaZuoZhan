@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless regression. With a real renderer, -- --capture=<file.png> captures all skins.
 const Catalog := preload("res://cosmetics/catalog.tres")
+const CatalogModel := preload("res://cosmetics/catalog.gd")
 const Match := preload("res://network/hosted_drum_match.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.tres")
 const BallView := preload("res://ball/milk_ball.gd")
@@ -12,6 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_catalog()
+	_bot_skin_draw()
 	_presentation()
 	for mode in ["drum", "paint", "escape"]:
 		_equivalent_rounds(mode)
@@ -53,6 +55,33 @@ func _catalog() -> void:
 			check(minf(size.x, size.y) > 0 and maxf(size.x, size.y) == 512, "mobile texture import %s" % id)
 		check(portrait.region.has_area() and Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region), "atlas bounds %s" % id)
 	check(Catalog.finish_reward == 20, "configured completion reward")
+
+func _bot_skin_draw() -> void:
+	var catalog := CatalogModel.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1067
+	var player := Catalog.item("milk_frog")
+	catalog.products.append(Catalog.item("stars"))
+	check(catalog.draw_bot_skins(3, player.id, rng).is_empty(), "trail-only catalog has no skin candidates")
+	catalog.products.append(player)
+	check(catalog.draw_bot_skins(3, player.id, rng) == PackedStringArray([player.id, player.id, player.id]),
+			"single available skin fills every requested seat")
+	var future := CatalogModel.Product.new()
+	future.id = "future_skin_fixture"
+	catalog.products.append(future)
+	catalog.products.append(Catalog.item("mimi"))
+	check(catalog.draw_bot_skins(0, player.id, rng).is_empty(), "solo practice has no bot outfits")
+	var state := rng.state
+	var draws := catalog.draw_bot_skins(8, player.id, rng)
+	if draws.size() != 8:
+		check(false, "small catalog must still dress all eight bots")
+		return
+	for start in [0, 3, 6]:
+		var pair := draws.slice(start, start + 2)
+		check(pair.has(future.id) and pair.has("mimi"), "new catalog skin and existing rival skin used before any repeat")
+	check(draws[2] == player.id and draws[5] == player.id, "use the player's skin after using all alternatives")
+	rng.state = state
+	check(draws == catalog.draw_bot_skins(8, player.id, rng), "same RNG state reproduces the draw")
 
 func _presentation() -> void:
 	var ball := BallView.new()
