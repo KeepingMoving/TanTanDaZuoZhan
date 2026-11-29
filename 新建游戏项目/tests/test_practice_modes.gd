@@ -25,6 +25,8 @@ func _play(id: String, level: int) -> bool:
 	if not await _press_action(title) or not await _press_action(["低难度","中难度","高难度"][level]):
 		return false
 	_check(game.hud.selected_mode == id and game.hud.selected_difficulty == level, "mode and difficulty selector")
+	_check(game.hud._practice_art._title == game.hud.Lettering.texture_for(id) and game.hud.start_button.text == "开始" + title,
+			"start lettering and accessible caption follow the selected mode")
 	if resize_check and level == 1:
 		var original := root.size
 		for extent: Vector2i in [Vector2i(960, 432), Vector2i(720, 450), Vector2i(480, 720), original]:

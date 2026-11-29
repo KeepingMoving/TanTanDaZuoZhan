@@ -1,14 +1,22 @@
 extends Control
-## A rounded, lit toy button. The native Button owns text, focus and input.
+## The illustrated caption and button move together. The native Button owns input and its accessible text.
+const ModeLettering := preload("res://ui/sky/mode_lettering.gd")
+const START := preload("res://ui/sky/actions/start_lettering.webp")
+const ONLINE := preload("res://ui/sky/actions/online_lettering.webp")
 var _button: Button
 var _kind := ""
+var _title: Texture2D
+var _title_rect := Rect2()
+var _start_rect := Rect2()
 var _contour := PackedVector2Array()
 var _colors := PackedColorArray()
 
 func attach(button: Button, kind: String) -> void:
 	_button = button
 	_kind = kind
+	_title = ModeLettering.texture_for("drum") if kind == "practice" else ONLINE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	show_behind_parent = true
 	button.add_child(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -19,6 +27,12 @@ func attach(button: Button, kind: String) -> void:
 	resized.connect(_rebuild)
 	_rebuild()
 
+func set_mode(id: String) -> void:
+	var title := ModeLettering.texture_for(id)
+	if title != _title:
+		_title = title
+		_rebuild()
+
 func _rebuild() -> void:
 	_contour.clear()
 	_colors.clear()
@@ -26,6 +40,19 @@ func _rebuild() -> void:
 	var radius := minf(16.0, h * 0.45)
 	if size.x < radius * 2.0 or h <= 0:
 		return
+	var title_size := _title.get_size() * (h * 0.74 / _title.get_height())
+	var start_size := Vector2.ZERO
+	var gap := 0.0
+	if _kind == "practice":
+		start_size = START.get_size() * (title_size.y * 0.83 / START.get_height())
+		gap = h * 0.075
+	var natural_width := start_size.x + gap + title_size.x
+	var fit := minf(1.0, (size.x - 16.0) / natural_width)
+	start_size *= fit
+	title_size *= fit
+	var text_left := (size.x - natural_width * fit) * 0.5
+	_start_rect = Rect2(Vector2(text_left, h * 0.50 + title_size.y * 0.43 - start_size.y), start_size)
+	_title_rect = Rect2(Vector2(text_left + start_size.x + gap * fit, (h - title_size.y) * 0.5), title_size)
 	var centers := [Vector2(size.x - radius, radius), Vector2(size.x - radius, h - radius),
 			Vector2(radius, h - radius), Vector2(radius, radius)]
 	var left := Color("#ffe664") if _kind == "practice" else Color("#47dafa")
@@ -54,10 +81,10 @@ func _draw() -> void:
 	draw_polyline(outline, Color("#fff8cbbf") if _kind == "practice" else Color("#d9faffd9"), 1.5, true)
 	var h := size.y - 5
 	draw_line(Vector2(17, 3), Vector2(size.x - 17, 3), Color("#ffffff59"), 2, true)
-	var font := _button.get_theme_font("font")
-	var font_size := _button.get_theme_font_size("font_size")
-	var text_width := font.get_string_size(_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var margin := (size.x - text_width) * 0.5
+	if _kind == "practice":
+		draw_texture_rect(START, _start_rect, false)
+	draw_texture_rect(_title, _title_rect, false)
+	var margin := _start_rect.position.x if _kind == "practice" else _title_rect.position.x
 	if margin < 29:
 		return
 	var center := Vector2(minf(34.0, margin * 0.5), h * 0.5)

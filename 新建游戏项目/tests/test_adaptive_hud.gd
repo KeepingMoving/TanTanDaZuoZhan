@@ -68,6 +68,13 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var gallery := hud._mode_buttons.get_global_rect()
 		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(gallery):
 			errors.append("controls clipped at %s, card=%s button=%s gallery=%s" % [shape, card, button, gallery])
+		for action_art in [hud._practice_art, hud._online_art]:
+			var area := Rect2(Vector2.ZERO, action_art.size)
+			if not action_art._title_rect.has_area() or not area.encloses(action_art._title_rect):
+				errors.append("lobby action lettering clipped at %s" % shape)
+		var prefix: Rect2 = hud._practice_art._start_rect
+		if not prefix.has_area() or prefix.end.x > hud._practice_art._title_rect.position.x or prefix.position.x < 0:
+			errors.append("start lettering overlaps mode or extends outside button at %s" % shape)
 		var badge := hud._best_badge.get_global_rect()
 		var name_plate := hud._tag.get_global_rect()
 		var portrait_button := hud._postcard.avatar_button
@@ -121,6 +128,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if hud._live_board.rows.map(func(row: Dictionary) -> int: return row.seat) != [1, 2, 3, 0]:
 			errors.append("top three and player's own row should remain visible")
 		hud.show_result(40, 12)
+		if hud._practice_art.is_visible_in_tree() or hud._button.get_theme_color("font_color").a < 1.0:
+			errors.append("result button did not restore its native label")
 		if portrait_button.is_visible_in_tree() or hud._tag.is_visible_in_tree() or hud._best_badge.is_visible_in_tree():
 			errors.append("lobby controls appeared over the result board")
 		await tree.process_frame

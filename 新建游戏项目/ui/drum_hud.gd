@@ -426,6 +426,7 @@ func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: i
 	_final_scroll.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
 	_button.text = "开始" + Modes.title(selected_mode)
+	_practice_art.set_mode(selected_mode)
 	_play.hide()
 	_shade.hide()
 	_menu.show()
@@ -551,13 +552,12 @@ func _set_home(value: bool) -> void:
 	_style_button(_button, true)
 	_style_button(_change, false)
 	for action: Button in [_button, _change]:
-		action.add_theme_constant_override("outline_size", 3 if value else 0)
+		action.clip_text = value
 		if value:
 			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
 				action.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-			for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				action.add_theme_color_override(state, Color("#ffffed"))
-			action.add_theme_color_override("font_outline_color", Color("#855416") if action == _button else Color("#145981"))
+			for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+				action.add_theme_color_override(state, Color.TRANSPARENT)
 
 func _animate_card() -> void:
 	if _entry_tween:
