@@ -1,6 +1,6 @@
 extends "res://tests/test_network_play.gd"
 ## Actual client, dedicated UDP server and five peers. Earn every coin through matches.
-const PAID_SKINS := ["whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"]
+const PAID_SKINS := ["whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"]
 const STAR_ORBIT := "fx_d5084253771d73478bba" # 星轨回廊
 const DRUM_WAVE := "fx_22588a7b541366f6d47f" # 鼓浪破空
 var peers: Array[Client] = []
@@ -38,7 +38,7 @@ func _run() -> void:
 		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars", "comet", "tap", "prism", STAR_ORBIT, DRUM_WAVE]
 		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
 				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
-		_check(game.account.outfit() == {"skin":"milk_mouse","trail":STAR_ORBIT,"impact":DRUM_WAVE}, "last confirmed outfit recovered offline")
+		_check(game.account.outfit() == {"skin":PAID_SKINS.back(),"trail":STAR_ORBIT,"impact":DRUM_WAVE}, "last confirmed outfit recovered offline")
 		if await _try_once("chubby", "basic") and await _wear_offline("mimi"):
 			game.queue_free()
 			await process_frame
@@ -68,7 +68,7 @@ func _wear_offline(skin: String) -> bool:
 	return await _shop_click("Back")
 
 func _try_unowned_skins() -> bool:
-	for skin: String in ["mimi", "wawa", "milk_mouse"]:
+	for skin: String in ["mimi", "wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"]:
 		if not _check(skin not in game.account.profile.owned, "locked before practice: " + skin):
 			return false
 		if not await _try_once(skin, STAR_ORBIT, DRUM_WAVE):

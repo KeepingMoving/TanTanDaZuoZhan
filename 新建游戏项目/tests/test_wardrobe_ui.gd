@@ -34,7 +34,7 @@ func _run() -> void:
 	for index in 22:
 		await _key(KEY_TAB)
 		_check(page.is_ancestor_of(root.gui_get_focus_owner()), "tab escaped the shop")
-	_check(page._stage_name.text == "鲸鱼娘" and page._tiles.size() == 11, "shop should list eleven skins and preview the first locked one")
+	_check(page._stage_name.text == "鲸鱼娘" and page._tiles.size() == 14, "shop should list fourteen skins and preview the first locked one")
 	await _tap("Page_closet")
 	_check(page._tiles.keys() == ["milk_frog", "chubby", "bean_bun"], "offline closet should include starters with legacy cache")
 	await _tap("Page_shop")
@@ -140,7 +140,7 @@ func _run() -> void:
 		_check(page._sheet.get_global_rect().grow(2).encloses(page._header.get_global_rect()), "header clipped at %s" % extent)
 		var stage_before_scroll := page._stage.get_global_rect()
 		_check(bounds.encloses(page._primary.get_global_rect()) and bounds.encloses(page._secondary.get_global_rect()), "purchase or trial clipped at %s" % extent)
-		for entry: Array in [["wawa", "娃娃"], ["milk_mouse", "奶鼠"]]:
+		for entry: Array in [["wawa", "娃娃"], ["milk_mouse", "奶鼠"], ["milk_kun", "奶坤"], ["kunkun", "坤坤"], ["daodun", "刀盾"]]:
 			await _tap("Item_" + entry[0])
 			_check(page._stage_name.text == entry[1], "%s could not be selected at %s" % [entry[1], extent])
 			await _tap("Trial")
@@ -148,7 +148,7 @@ func _run() -> void:
 		_check(stage_before_scroll.is_equal_approx(page._stage.get_global_rect()), "scroll moved the preview at %s" % extent)
 		page._scroll.scroll_vertical = 0
 		if not captures.is_empty() and DisplayServer.get_name() != "headless":
-			await _tap("Item_wawa" if extent.x > 960 else "Item_milk_mouse")
+			await _tap("Item_kunkun" if extent.x > 960 else "Item_daodun")
 			await _capture("shop_%dx%d" % [extent.x, extent.y])
 	await _key(KEY_ESCAPE)
 	_check(actions.back().verb == "back", "Escape should return to the previous screen")
@@ -162,10 +162,10 @@ func _run() -> void:
 func _purchase_last_row() -> void:
 	root.size = Vector2i(1152, 648)
 	var owned := ["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "basic", "stars"]
-	var profile := {"balance": 240, "owned": owned, "equipped": {"skin": "mimi", "trail": "stars"}}
+	var profile := {"balance": 600, "owned": owned, "equipped": {"skin": "mimi", "trail": "stars"}}
 	page.open(profile, true)
 	await _settle()
-	for skin: String in ["wawa", "milk_mouse"]:
+	for skin: String in ["wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"]:
 		await _tap("Page_shop")
 		await _tap("Item_" + skin)
 		await _tap("Primary")

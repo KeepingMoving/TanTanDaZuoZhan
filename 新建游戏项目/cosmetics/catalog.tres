@@ -13,6 +13,9 @@
 [ext_resource type="Texture2D" path="res://cosmetics/mimi/portrait.tres" id="mimi"]
 [ext_resource type="Texture2D" path="res://cosmetics/wawa/portrait.tres" id="wawa"]
 [ext_resource type="Texture2D" path="res://cosmetics/milk_mouse/portrait.tres" id="milk_mouse"]
+[ext_resource type="Texture2D" path="res://cosmetics/milk_kun/portrait.tres" id="milk_kun"]
+[ext_resource type="Texture2D" path="res://cosmetics/kunkun/portrait.tres" id="kunkun"]
+[ext_resource type="Texture2D" path="res://cosmetics/daodun/portrait.tres" id="daodun"]
 [ext_resource type="Resource" path="res://vfx/presets/basic_trail.tres" id="basic_fx"]
 [ext_resource type="Resource" path="res://vfx/presets/star_trail.tres" id="star_fx"]
 [ext_resource type="Resource" path="res://cosmetics/products/comet.tres" id="Comet"]
@@ -109,6 +112,30 @@ price = 120
 portrait = ExtResource("milk_mouse")
 preview_color = Color(0.773, 0.890, 0.890, 1)
 
+[sub_resource type="Resource" id="MilkKun"]
+script = ExtResource("product")
+id = "milk_kun"
+label = "奶坤"
+price = 120
+portrait = ExtResource("milk_kun")
+preview_color = Color(0.844, 0.855, 0.906, 1)
+
+[sub_resource type="Resource" id="Kunkun"]
+script = ExtResource("product")
+id = "kunkun"
+label = "坤坤"
+price = 120
+portrait = ExtResource("kunkun")
+preview_color = Color(0.976, 0.851, 0.713, 1)
+
+[sub_resource type="Resource" id="Daodun"]
+script = ExtResource("product")
+id = "daodun"
+label = "刀盾"
+price = 120
+portrait = ExtResource("daodun")
+preview_color = Color(0.918, 0.875, 0.765, 1)
+
 [sub_resource type="Resource" id="Basic"]
 script = ExtResource("product")
 id = "basic"
@@ -159,4 +186,4 @@ template_offers = Dictionary[String, String]({
 "fx_f296117e642309be6009": "res://vfx/library/solar_bloom.tres",
 "fx_0bba2429b78d5a808f56": "res://vfx/presets/finale.tres"
 })
-products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("Basic"), SubResource("Stars"), ExtResource("Comet"), SubResource("Tap"), ExtResource("Prism")])
+products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Whale"), SubResource("Doudou"), SubResource("Baobao"), SubResource("Haha"), SubResource("Jiji"), SubResource("Mimi"), SubResource("Wawa"), SubResource("MilkMouse"), SubResource("MilkKun"), SubResource("Kunkun"), SubResource("Daodun"), SubResource("Basic"), SubResource("Stars"), ExtResource("Comet"), SubResource("Tap"), ExtResource("Prism")])

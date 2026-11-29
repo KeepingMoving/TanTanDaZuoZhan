@@ -30,7 +30,7 @@ func check(ok: bool, description: String) -> void:
 		failures.append(description)
 
 func _catalog() -> void:
-	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse"])
+	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"])
 	check(Catalog.ids("skin") == skins, "skin display order")
 	check(Catalog.ids("trail").slice(0, 3) == PackedStringArray(["basic", "stars", "comet"]), "built-in trail display order")
 	check(Catalog.ids("impact").slice(0, 2) == PackedStringArray(["tap", "prism"]), "built-in contact effect display order")
@@ -77,6 +77,12 @@ func _bot_skin_draw() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1067
 	var player := Catalog.item("milk_frog")
+	var rivals := Catalog.ids("skin")
+	rivals.remove_at(rivals.find(player.id))
+	var round_of_skins := Catalog.draw_bot_skins(rivals.size(), player.id, rng)
+	round_of_skins.sort()
+	rivals.sort()
+	check(round_of_skins == rivals, "each listed rival skin is drawn exactly once before repeats")
 	catalog.products.append(Catalog.item("stars"))
 	check(catalog.draw_bot_skins(3, player.id, rng).is_empty(), "trail-only catalog has no skin candidates")
 	catalog.products.append(player)
