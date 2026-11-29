@@ -3,7 +3,7 @@ extends Control
 
 const INK := Color("#294b48")
 const CREAM := Color("#fff5d9")
-const FROG: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres")
+var portrait: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres")
 var mode := "drum"
 
 func _ready() -> void:
@@ -40,9 +40,9 @@ func _draw() -> void:
 	_ellipse(Vector2(0, -13), Vector2(52, 15), Color("#efd5a5"))
 	_ellipse(Vector2(0, -13), Vector2(50, 13.5), Color("#fff0cf"))
 	draw_set_transform(origin, 0.0, Vector2.ONE * factor)
-	var native_size := FROG.get_size()
+	var native_size := portrait.get_size()
 	var portrait_size := native_size * minf(138.0 / native_size.x, 130.0 / native_size.y)
-	draw_texture_rect(FROG, Rect2(Vector2(86, 75) - portrait_size * 0.5, portrait_size), false)
+	draw_texture_rect(portrait, Rect2(Vector2(86, 75) - portrait_size * 0.5, portrait_size), false)
 	_spark(Vector2(182, 70), 9)
 	_spark(Vector2(207, 91), 5)
 	_spark(Vector2(39, 185), 4)
@@ -67,8 +67,8 @@ func _draw_arena_card() -> void:
 		_ellipse(center, Vector2(81, 50), Color("#fff1ba"))
 		_ellipse(center, Vector2(76, 46), Color("#5ea696"))
 		_ellipse(center, Vector2(46, 28), Color("#8abfaf"))
-	var body := FROG.get_size() * (105.0 / FROG.get_size().y)
-	draw_texture_rect(FROG, Rect2(center - Vector2(body.x * 0.52, body.y * 0.84), body), false)
+	var body := portrait.get_size() * (105.0 / portrait.get_size().y)
+	draw_texture_rect(portrait, Rect2(center - Vector2(body.x * 0.52, body.y * 0.84), body), false)
 
 func _spark(center: Vector2, length: float) -> void:
 	var shape := PackedVector2Array()

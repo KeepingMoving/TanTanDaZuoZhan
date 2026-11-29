@@ -4,9 +4,11 @@ const Wire := preload("res://network/drum_wire.gd")
 const Server := preload("res://network/drum_server.gd")
 const Settings := preload("res://modes/drum/drum_tuning.tres")
 const Hosting := preload("res://network/hosting_config.tres")
+const LedgerFiles := preload("res://profile/ledger_files.gd")
 
 var wire := Wire.new()
 var server := Server.new()
+var _wallet_writer: LedgerFiles.Writer
 
 func _initialize() -> void:
 	_boot.call_deferred()
@@ -15,11 +17,18 @@ func _boot() -> void:
 	var config := Settings.duplicate()
 	var port := Wire.DEFAULT_PORT
 	var bind_ip := "*"
+	var profile_dir := ""
 	for arg in OS.get_cmdline_user_args():
 		var pair := arg.trim_prefix("--").split("=", true, 1)
 		if pair.size() != 2:
 			_fail("选项需要 --名称=值")
 			return
+		if pair[0] == "profile-dir":
+			profile_dir = pair[1]
+			if not profile_dir.is_absolute_path():
+				_fail("账户目录应为绝对路径")
+				return
+			continue
 		if pair[0] == "bind":
 			bind_ip = pair[1]
 			if bind_ip != "*" and not bind_ip.is_valid_ip_address():
@@ -48,9 +57,21 @@ func _boot() -> void:
 		_fail("UDP %s:%d 启动失败：%s" % [bind_ip, port, error_string(status)])
 		return
 	root.add_child(server)
-	server.configure(wire, config, Hosting.room_options())
+	var options := Hosting.room_options()
+	options["profile_dir"] = "user://server_wallets/%d" % port if profile_dir.is_empty() else profile_dir
+	_wallet_writer = LedgerFiles.claim_writer(options.profile_dir)
+	if _wallet_writer == null:
+		_fail("无法独占账户目录。请检查 --profile-dir 的写权限，或为另一台服务指定单独目录。")
+		return
+	if not server.configure(wire, config, options):
+		_fail("账户账本或待发奖励无法打开，请检查 --profile-dir 指定目录的文件和权限。")
+		return
 	wire.multiplayer.peer_disconnected.connect(server.peer_lost)
 	print("Drum server ready: %s:%d UDP — %ds match, %ds ready, %ds ice" % [bind_ip, port, config.round_seconds, config.ready_seconds, config.ice_seconds])
+
+func _finalize() -> void:
+	if _wallet_writer != null:
+		_wallet_writer.close()
 
 func _fail(reason: String) -> void:
 	printerr(reason)

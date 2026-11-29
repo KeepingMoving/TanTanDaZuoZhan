@@ -1,8 +1,16 @@
 extends Node2D
 ## Visual shell of the player. All movement and collision dimensions belong to the court.
 
-const FROG: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres")
+const Catalog := preload("res://cosmetics/catalog.tres")
 const CREAM := Color("#fff1ce")
+const STAR_LIFETIME := 0.30
+const STAR_SPACING := 19.0
+const MAX_STARS := 7
+# Clockwise silhouette, reused for each star without spawning particle nodes.
+const STAR := [Vector2(0,-1), Vector2(0.26,-0.38), Vector2(0.95,-0.31),
+	Vector2(0.43,0.14), Vector2(0.59,0.81), Vector2(0,0.46),
+	Vector2(-0.59,0.81), Vector2(-0.43,0.14), Vector2(-0.95,-0.31), Vector2(-0.26,-0.38)]
+static var _star_shape := PackedVector2Array(STAR)
 const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
 static var _badge_font := SystemFont.new()
@@ -10,6 +18,11 @@ var seat := 0
 var online_seat := -1
 var identity_color := Color.TRANSPARENT
 var protection := 0.0
+var show_badge := true
+var skin_id := Catalog.DEFAULT_SKIN
+var trail_id := Catalog.DEFAULT_TRAIL
+var _body := Catalog.item(Catalog.DEFAULT_SKIN)
+var _effect := Catalog.item(Catalog.DEFAULT_TRAIL)
 var _radius := 22.0
 var _aim_direction := Vector2.ZERO
 var _power := 0.0
@@ -18,6 +31,28 @@ var _cooldown := 0.0
 var _kick := 0.0
 var _kick_direction := Vector2.RIGHT
 var _trail := PackedVector2Array()
+var _stars := PackedVector2Array()
+var _star_age := PackedFloat32Array()
+var _star_travel := 0.0
+var _star_side := 1.0
+var _roll := 0.0
+
+
+func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEFAULT_TRAIL) -> void:
+	var body := Catalog.item(skin)
+	if body == null or body.slot != "skin":
+		body = Catalog.item(Catalog.DEFAULT_SKIN)
+	var effect := Catalog.item(trail)
+	if effect == null or effect.slot != "trail":
+		effect = Catalog.item(Catalog.DEFAULT_TRAIL)
+	if skin_id == body.id and trail_id == effect.id:
+		return
+	skin_id = body.id
+	_body = body
+	_effect = effect
+	trail_id = effect.id
+	_clear_trail()
+	queue_redraw()
 
 
 func reset(spawn: Vector2, radius: float) -> void:
@@ -28,7 +63,8 @@ func reset(spawn: Vector2, radius: float) -> void:
 	position = spawn
 	_radius = radius
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_trail.clear()
+	_clear_trail()
+	_roll = 0.0
 	_power = 0.0
 	_charge = 0.0
 	_cooldown = 0.0
@@ -66,9 +102,14 @@ func set_cooldown(remaining_ratio: float) -> void:
 
 
 func advance(center: Vector2, velocity: Vector2, delta: float) -> void:
-	if center == position and is_zero_approx(_kick) and _trail.is_empty():
+	if center == position and is_zero_approx(_kick) and _trail.is_empty() and _stars.is_empty():
 		return
-	if velocity.length_squared() > 180.0 * 180.0:
+	var movement := center - position
+	if _body.rolling_tilt > 0.0:
+		_roll = fmod(_roll + (movement.x + 0.5 * movement.y) / maxf(1.0, _radius), TAU)
+	if _effect.trail_style == "stars":
+		_advance_stars(movement, delta)
+	elif velocity.length_squared() > 180.0 * 180.0:
 		_trail.append(position)
 		if _trail.size() > 7:
 			_trail.remove_at(0)
@@ -78,6 +119,31 @@ func advance(center: Vector2, velocity: Vector2, delta: float) -> void:
 	_kick = move_toward(_kick, 0.0, delta * 5.5)
 	queue_redraw()
 
+func _clear_trail() -> void:
+	_trail.clear()
+	_stars.clear()
+	_star_age.clear()
+	_star_travel = 0.0
+	_star_side = 1.0
+
+func _advance_stars(movement: Vector2, delta: float) -> void:
+	for i in _star_age.size():
+		_star_age[i] += delta
+	while not _star_age.is_empty() and _star_age[0] >= STAR_LIFETIME:
+		_star_age.remove_at(0)
+		_stars.remove_at(0)
+	_star_travel += movement.length()
+	if _star_travel < STAR_SPACING or movement.is_zero_approx():
+		return
+	_star_travel = fmod(_star_travel, STAR_SPACING)
+	var normal := movement.normalized().orthogonal()
+	_stars.append(position + normal * _radius * 0.31 * _star_side)
+	_star_side *= -1.0
+	_star_age.append(0.0)
+	if _stars.size() > MAX_STARS:
+		_star_age.remove_at(0)
+		_stars.remove_at(0)
+
 
 func _draw() -> void:
 	var tint := _tint()
@@ -85,27 +151,42 @@ func _draw() -> void:
 		var fraction := float(i + 1) / 8.0
 		draw_circle(_trail[i] - position, _radius * (0.13 + 0.51 * fraction),
 			Color(tint, 0.29 * fraction), true, -1.0, true)
+	for i in _stars.size():
+		var progress := clampf(_star_age[i] / STAR_LIFETIME, 0.0, 1.0)
+		var center := _stars[i] - position + Vector2.UP * 5.0 * sin(PI * progress)
+		var scale_factor := minf(_radius * 0.29, 10.0) * (1.0 - 0.50 * progress)
+		var angle := progress * 0.9
+		draw_set_transform(center, angle, Vector2.ONE * scale_factor)
+		draw_colored_polygon(_star_shape, Color(Color("#b47841"), 0.83 * (1.0 - progress)))
+		draw_set_transform(center, angle, Vector2.ONE * scale_factor * 0.78)
+		draw_colored_polygon(_star_shape, Color(Color("#ffdf80"), 1.0 - progress))
+	draw_set_transform(Vector2.ZERO)
 	if _power > 0.0:
 		_draw_arrow()
 	draw_set_transform(Vector2(0.03, 0.67) * _radius, 0.0, Vector2(0.78, 0.24))
 	draw_circle(Vector2.ZERO, _radius, Color("#335e5859"), true, -1.0, true)
 	var axis := _aim_direction if _power > 0.0 else _kick_direction
-	var compression := _power * 0.11 + _kick * 0.14
+	var compression := (_power * 0.11 + _kick * 0.14) * _body.squash_multiplier
 	var side := axis.orthogonal()
 	var right := axis * axis.x * (1.0 - compression) + side * side.x * (1.0 + compression)
 	var down := axis * axis.y * (1.0 - compression) + side * side.y * (1.0 + compression)
 	var pose := Transform2D(right, down, Vector2.ZERO)
-	draw_set_transform_matrix(Transform2D.IDENTITY if axis.is_zero_approx() else pose)
-	var native_size := FROG.get_size()
+	if axis.is_zero_approx():
+		pose = Transform2D.IDENTITY
+	if _body.rolling_tilt > 0.0:
+		pose = pose.rotated_local(sin(_roll) * _body.rolling_tilt)
+	draw_set_transform_matrix(pose)
+	var native_size := _body.portrait.get_size()
 	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
-	draw_texture_rect(FROG, Rect2(-body_size * 0.5, body_size), false)
+	draw_texture_rect(_body.portrait, Rect2(-body_size * 0.5, body_size), false)
 	draw_set_transform(Vector2.ZERO)
-	var badge := Vector2(_radius * 0.65, -_radius * 0.68)
-	draw_circle(badge, 10.5, CREAM, true, -1.0, true)
-	draw_circle(badge, 8.9, tint, true, -1.0, true)
-	var marker := "我" if _mine() else str(seat + 1 if online_seat >= 0 else seat)
-	draw_string(_badge_font, badge + Vector2(-9, 4.5), marker,
-			HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
+	if show_badge:
+		var badge := Vector2(_radius * 0.65, -_radius * 0.68)
+		draw_circle(badge, 10.5, CREAM, true, -1.0, true)
+		draw_circle(badge, 8.9, tint, true, -1.0, true)
+		var marker := "我" if _mine() else str(seat + 1 if online_seat >= 0 else seat)
+		draw_string(_badge_font, badge + Vector2(-9, 4.5), marker,
+				HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
 	if _cooldown > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _cooldown, 40, Color("#368878"), 2.5, true)

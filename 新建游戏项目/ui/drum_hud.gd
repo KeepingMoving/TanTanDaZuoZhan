@@ -2,12 +2,14 @@ extends CanvasLayer
 
 signal start_requested
 signal online_requested
+signal wardrobe_requested
 signal restart_requested
 signal setup_requested
 signal pause_requested
 signal resume_requested
 signal mode_selected
 const Modes := preload("res://modes/match_modes.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
 
 const Sound = preload("res://ui/drum_sound.gd")
 const Postcard = preload("res://ui/drum_postcard.gd")
@@ -40,6 +42,7 @@ var _levels := HBoxContainer.new()
 var _level_group := ButtonGroup.new()
 var _actions := HBoxContainer.new()
 var _change := Button.new()
+var _boutique := Button.new()
 var _pause := Button.new()
 var _count_box: Panel
 var _count: Label
@@ -82,6 +85,7 @@ var _results := false
 var _in_ice := false
 var _seconds_left := 0
 var _ice_caption := "双倍"
+var _skin_label := "奶蛙"
 
 func _ready() -> void:
 	layer = 5
@@ -174,6 +178,12 @@ func _build_card() -> void:
 	_final_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_final_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art.add_child(_mode_buttons)
+	_art.add_child(_boutique)
+	_boutique.position = Vector2(6, 6)
+	_boutique.custom_minimum_size = Vector2(106, 36)
+	_boutique.text = "商店与衣柜"
+	_style_button(_boutique, false)
+	_boutique.pressed.connect(func() -> void: wardrobe_requested.emit())
 	_mode_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_mode_buttons.offset_left = 5
 	_mode_buttons.offset_right = -5
@@ -246,6 +256,20 @@ func _style_button(button: Button, primary: bool) -> void:
 func _select_difficulty(level: int) -> void:
 	selected_difficulty = level
 
+func focus_wardrobe_button() -> void:
+	_boutique.grab_focus()
+
+func set_outfit(skin: String, trail: String, trying := false) -> void:
+	var product := Catalog.item(skin)
+	if product == null or product.slot != "skin":
+		product = Catalog.item(Catalog.DEFAULT_SKIN)
+	_skin_label = product.label
+	_postcard.portrait = product.portrait
+	_postcard.queue_redraw()
+	if trying:
+		var effect := Catalog.item(trail)
+		_detail.text = "本场试用  ·  %s  /  %s" % [_skin_label, effect.label if effect else "基础尾迹"]
+
 func _select_mode(id: String) -> void:
 	selected_mode = id
 	mode_selected.emit()
@@ -268,6 +292,7 @@ func _activate_card() -> void:
 
 func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
 	set_playing_mode(selected_mode)
+	_boutique.show()
 	_mode_buttons.show()
 	_mode_buttons.get_node(NodePath(selected_mode)).set_pressed_no_signal(true)
 	_paused = false
@@ -300,6 +325,10 @@ func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int
 	_show_card("离线练习   /   " + roster, title, description, detail, "开始" + Modes.title(selected_mode))
 
 func update_standings(rows: Array[Dictionary], live_update := false) -> void:
+	if _online_seat < 0 and _skin_label != "奶蛙":
+		for row in rows:
+			if row.seat == 0:
+				row.name = _skin_label
 	_standings.assign(rows)
 	_live_board.set_standings(rows)
 	if _playing_mode == "paint":
@@ -322,7 +351,8 @@ func set_online_seat(seat: int) -> void:
 	set_playing_mode(_playing_mode)
 	_pause.text = "菜单" if seat >= 0 else "暂停"
 
-func show_result(score: int, best_combo: int, end_reason := "") -> void:
+func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "") -> void:
+	_boutique.hide()
 	_paused = false
 	_results = true
 	_count_box.hide()
@@ -358,6 +388,8 @@ func show_result(score: int, best_combo: int, end_reason := "") -> void:
 			if row.seat == maxi(0, _online_seat):
 				var life_text := "清圈前剩余" if end_reason == "zone_closed" else "剩余"
 				summary = "%s %d 条命   ·   存活 %.1f 秒" % [life_text, row.get("rank_lives", score), row.get("survival", 0.0)]
+	if not wallet_text.is_empty():
+		winner += "\n" + wallet_text
 	_show_card(_brand_value.text + "   /   本局结算", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
@@ -373,6 +405,7 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 	_button.grab_focus()
 
 func show_play() -> void:
+	_boutique.hide()
 	_mode_buttons.hide()
 	_own_loops = -1
 	_results = false
@@ -395,6 +428,7 @@ func show_countdown(seconds: int) -> void:
 	_count.text = str(seconds)
 
 func show_paused() -> void:
+	_boutique.hide()
 	_mode_buttons.hide()
 	_paused = true
 	_results = false

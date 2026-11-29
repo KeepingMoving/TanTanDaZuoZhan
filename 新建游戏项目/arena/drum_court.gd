@@ -99,6 +99,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 			_balls.append(added)
 			add_child(added.view)
 		_balls[seat].view.online_seat = -1
+		_balls[seat].view.set_outfit()
 		_balls[seat].reset(seat, spawn, _config.ball_radius, drum_positions.size())
 		_active_balls.append(_balls[seat])
 	set_ice(false)
@@ -177,6 +178,10 @@ func set_seat_colors(colors: PackedColorArray) -> void:
 	for seat in _balls.size():
 		_balls[seat].view.identity_color = colors[seat] if seat < colors.size() else Color.TRANSPARENT
 		_balls[seat].view.queue_redraw()
+
+func set_seat_outfit(seat: int, skin_id: String, trail_id: String) -> void:
+	if seat >= 0 and seat < _balls.size():
+		_balls[seat].view.set_outfit(skin_id, trail_id)
 
 func set_exit_circle(center: Vector2, radius: float) -> void:
 	_zone_center = center

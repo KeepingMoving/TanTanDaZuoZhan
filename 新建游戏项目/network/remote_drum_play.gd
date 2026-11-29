@@ -61,6 +61,12 @@ func accept(frame: Dictionary) -> bool:
 	if players.size() != court.seat_count() or (not latest.is_empty() and frame.tick < latest.tick):
 		return false
 	var first := latest.is_empty()
+	if frame.has("appearances"):
+		var outfits: Array = frame.appearances
+		for index in mini(outfits.size(), players.size()):
+			court.set_seat_outfit(index, outfits[index].skin, outfits[index].trail)
+		if seat < outfits.size():
+			hud.set_outfit(outfits[seat].skin, outfits[seat].trail)
 	if frame.has("drums"):
 		court.present_transient_drums(frame.drums)
 	var state: Dictionary = frame.get("mode_state", {})

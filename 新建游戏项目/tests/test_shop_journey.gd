@@ -1,0 +1,196 @@
+extends "res://tests/test_network_play.gd"
+## Actual client, dedicated UDP server and five peers. Earn every coin through matches.
+var peers: Array[Client] = []
+var client_files: String
+var address: String
+
+func _initialize() -> void:
+	create_timer(160).timeout.connect(func(): _check(false, "shop journey deadline"); _finish())
+	_run.call_deferred()
+
+func _run() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-dir="):
+			capture_dir = arg.trim_prefix("--capture-dir=")
+	mode = "wardrobe"
+	if not _launch_server(2, 0):
+		_finish()
+		return
+	client_files = "user://test_runs/%d_%d/shop-client" % [OS.get_process_id(), port]
+	address = "%s:%d" % [ADDRESS, port]
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1152, 648)
+	_new_game()
+	if await _try_once("bean_bun", "stars") and await _connect_from_shop():
+		for n in 5:
+			peers.append(_make_client())
+		if await _until(func(): return peers.all(func(c: Client): return c.online), "five network opponents"):
+			await _earn_and_buy()
+	game.queue_free()
+	await process_frame
+	await process_frame
+	if failures.is_empty():
+		_new_game()
+		_check(game.account.profile.coins == 20 and game.account.profile.owned.size() == 5, "restarted client's offline wardrobe")
+		if await _try_once("chubby", "basic"):
+			await _connect_from_shop()
+			_check(game.account.profile.coins == 20 and game.account.profile.equipped == {"skin":"bean_bun","trail":"stars"}, "device recovered same account after restart")
+		game.queue_free()
+		await process_frame
+	print("SHOP_JOURNEY_ERRORS=", failures.size())
+	_finish()
+
+func _new_game() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.account.storage = client_files
+	root.add_child(game)
+	current_scene = game
+
+func _try_once(skin: String, trail: String) -> bool:
+	var official: Dictionary = game.account.profile.equipped.duplicate()
+	var coins := int(game.account.profile.coins)
+	if not await _press("商店与衣柜"):
+		return false
+	if not await _shop_click("Item_" + skin) or not await _shop_click("Slot_trail") or not await _shop_click("Item_" + trail):
+		return false
+	if not await _shop_click("Trial") or not await _press("开始击鼓"):
+		return false
+	var actor: Node = game.court._balls[0].view
+	_check(actor.skin_id == skin and actor.trail_id == trail, "practice applies both trial slots")
+	game._return_to_menu()
+	actor = game.court._balls[0].view
+	return _check(actor.skin_id == official.skin and actor.trail_id == official.trail and game.account.profile.coins == coins, "leaving practice restored both slots and balance")
+
+func _connect_from_shop(leave_open := false) -> bool:
+	if not await _press("商店与衣柜") or not await _shop_click("Slot_trail") or not await _shop_click("Item_stars") or not await _shop_click("Wallet"):
+		return false
+	if not await _type_in("Endpoint", address) or not await _press("连接服务器"):
+		return false
+	if not await _until(func(): return game.account.online and game.screen == Game.Screen.WARDROBE, "login returns to wardrobe"):
+		return false
+	_check(game.wardrobe._slot == "trail" and game.wardrobe._selected() == "stars" and not game.lobby.visible and not game.hud.visible,
+			"authenticated wardrobe preserves selected item and isolates keyboard focus")
+	await _capture("connected_shop")
+	return true if leave_open else await _shop_click("Back")
+
+func _shop_click(control_name: String) -> bool:
+	await process_frame
+	await process_frame
+	var button := game.wardrobe.find_child(control_name, true, false) as Button
+	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "wardrobe action " + control_name):
+		return false
+	var center := button.get_global_rect().get_center()
+	_touch_at(center, true)
+	_touch_at(center, false)
+	await process_frame
+	return true
+
+func _earn_and_buy() -> void:
+	var field: LineEdit = game.lobby._panel.find_child("RoomCode", true, false)
+	field.grab_focus()
+	field.text = "123"
+	field.caret_column = 2
+	game.account.changed.emit()
+	_check(root.gui_get_focus_owner() == field and field.text == "123" and field.caret_column == 2,
+			"wallet refresh preserves active room-code editor")
+	for number in range(1, 21):
+		if not await _one_match(number):
+			return
+		match number:
+			4:
+				if not await _pay("trail", "stars", 80): return
+			10:
+				if not await _pay("skin", "chubby", 120): return
+			19:
+				if not await _pay("skin", "bean_bun", 180): return
+	_check(game.account.profile.coins == 20, "20 completions less all three catalog prices")
+
+func _one_match(number: int) -> bool:
+	var prior := int(game.account.profile.coins)
+	var outfit: Dictionary = game.account.profile.equipped.duplicate()
+	var public_game := number in [1, 10, 20]
+	var roster: Array[Client] = peers if public_game else peers.slice(0, 3)
+	var id := ""
+	var variant: String = ["drum","paint","escape"][(number - 1) % 3]
+	game.lobby._on_action("mode_" + variant)
+	if public_game:
+		game.lobby._on_action("queue")
+		for peer in roster:
+			peer.request("queue_join", {"mode":variant})
+	else:
+		game.lobby._on_action("create")
+		if not await _until(func(): return game.lobby._page == "room", "friend room created"):
+			return false
+		for peer in roster:
+			peer.request("room_join", {"code":game.lobby._room.code})
+		if not await _until(func(): return game.lobby._room.members.size() == 4, "four room members"):
+			return false
+		for peer in roster:
+			peer.request("room_ready", {"ready":true})
+		if not await _until(func(): return _ready_count(game.lobby._room) == 3, "guests ready"):
+			return false
+		game.lobby._on_action("ready")
+		if not await _until(func(): return _ready_count(game.lobby._room) == 4, "host ready"):
+			return false
+		game.lobby._on_action("start")
+	if not await _until(func(): return game.screen == Game.Screen.NET_MATCH and roster[0].latest("match").get("id","") == game.remote_play.match_id, "new match shown on both clients"):
+		return false
+	id = game.remote_play.match_id
+	var seat: int = game.remote_play.seat
+	var view: Node = game.court._balls[seat].view
+	if not _check(roster[0].latest("match").snapshot.appearances[seat] == outfit and view.skin_id == outfit.skin and view.trail_id == outfit.trail, "official outfit visible locally and to an opponent"):
+		return false
+	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT and game.account.profile.coins == prior + 20, "result and exactly one reward for " + id):
+		return false
+	_check(game.hud._detail.text.contains("+20"), "reward visible on result")
+	if number == 20:
+		await _capture("reward")
+	game.lobby.return_from_match()
+	if not public_game:
+		if not await _until(func(): return game.lobby._page == "room", "friend returned to room"):
+			return false
+		game.lobby._on_action("leave")
+	for peer in roster:
+		peer.request("leave")
+	if not await _until(func(): return game.lobby._page == "home" and game.lobby._pending.is_empty(), "online lobby after result"):
+		return false
+	game._display_lobby()
+	return true
+
+func _pay(slot: String, id: String, price: int) -> bool:
+	if not await _press("商店与衣柜  ·  %d 币" % price):
+		return false
+	if not await _shop_click("Slot_" + slot) or not await _shop_click("Item_" + id) or not await _shop_click("Primary"):
+		return false
+	_check(game.account.profile.coins == price and id not in game.account.profile.owned, "preview and confirmation do not spend")
+	if id == "stars":
+		# Observe the real acknowledgement at the transport, but simulate losing it
+		# before the wallet controller sees it. Restart with the saved operation ID.
+		var responses := []
+		game.wire.event_received.disconnect(game.account._receive)
+		game.wire.event_received.connect(func(verb: String, data: Dictionary):
+			if verb == "shop_reply": responses.append(data))
+		if not await _shop_click("Primary") or not await _until(func(): return responses.size() == 1, "server committed before lost response"):
+			return false
+		var operation: String = responses[0].op
+		_check(responses[0].ok and game.account.pending.has(operation), "unanswered operation retained locally")
+		game.queue_free()
+		await process_frame
+		await process_frame
+		_new_game()
+		_check(game.account.pending.has(operation), "same operation restored after client restart")
+		if not await _connect_from_shop(true):
+			return false
+	elif not await _shop_click("Primary"):
+		return false
+	if not await _until(func(): return id in game.account.profile.owned and game.account.pending.is_empty(), "permanently purchased " + id):
+		return false
+	_check(game.account.profile.coins == 0, "exact catalog charge")
+	if not await _shop_click("Page_closet") or not await _shop_click("Slot_" + slot) or not await _shop_click("Item_" + id):
+		return false
+	if not await _shop_click("Primary") or not await _until(func(): return game.account.profile.equipped[slot] == id and game.account.pending.is_empty(), "equipped through closet"):
+		return false
+	if id == "bean_bun":
+		await _capture("complete_closet")
+	print("Purchased and equipped ", id, " for ", price, " through completed online matches")
+	return await _shop_click("Back")

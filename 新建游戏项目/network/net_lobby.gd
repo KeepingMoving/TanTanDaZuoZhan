@@ -2,11 +2,13 @@ extends CanvasLayer
 ## Multiplayer entry and recovery. The server owns all seats, readiness and results.
 
 signal back_requested
+signal wardrobe_requested
 signal match_started(info: Dictionary)
 signal match_ended(info: Dictionary)
 signal match_interrupted
 
 const Wire = preload("res://network/drum_wire.gd")
+const Account = preload("res://profile/client_account.gd")
 const Modes = preload("res://modes/match_modes.gd")
 const LobbyPanel = preload("res://network/net_lobby_panel.gd")
 const DEFAULT_ENDPOINT := "127.0.0.1:24680"
@@ -15,6 +17,9 @@ const RECONNECT_WINDOW_MS := 30000
 var endpoint := DEFAULT_ENDPOINT
 var selected_mode := "drum"
 var _wire: Wire
+var _account: Account
+var _open_shop_after_bind := false
+var _covered := false
 var _panel := LobbyPanel.new()
 var _page := "address"
 var _active := false
@@ -47,20 +52,37 @@ func _ready() -> void:
 	_timeout.timeout.connect(_on_timeout)
 	_retry.timeout.connect(_attempt)
 
-func configure(wire: Wire) -> void:
+func configure(wire: Wire, account: Account = null) -> void:
 	_wire = wire
+	_account = account
+	if _account:
+		endpoint = _account.endpoint
+		_account.authenticated.connect(_bound)
+		_account.authentication_failed.connect(_account_failed)
+		_account.changed.connect(_wallet_changed)
 	if not _wire.event_received.is_connected(_on_event):
 		_wire.event_received.connect(_on_event)
 		_wire.connected.connect(_on_connected)
 		_wire.connection_failed.connect(_on_failed)
 		_wire.connection_lost.connect(_on_lost)
 
-func open_lobby() -> void:
+func open_lobby(for_shop := false) -> void:
 	_active = true
+	_covered = false
+	_open_shop_after_bind = for_shop
 	_show_page("home" if _connected else "address")
 
 func is_open() -> bool:
 	return visible
+
+func cover_with_wardrobe(covered: bool) -> void:
+	_covered = covered
+	visible = not covered and _active and _page not in ["play", "result"]
+	if visible:
+		_render()
+		var entry := _panel.find_child("wardrobe", true, false) as Button
+		if entry:
+			entry.grab_focus()
 
 func _on_action(verb: String) -> void:
 	if verb.begins_with("mode_"):
@@ -73,13 +95,12 @@ func _on_action(verb: String) -> void:
 				_render()
 		return
 	match verb:
+		"wardrobe":
+			wardrobe_requested.emit()
 		"connect", "retry":
 			_attempt()
 		"back":
-			_disconnect()
-			_active = false
-			hide()
-			back_requested.emit()
+			return_to_practice()
 		"disconnect":
 			_disconnect()
 			_show_page("address")
@@ -168,15 +189,45 @@ func _on_connected() -> void:
 	_connecting = false
 	_connected = true
 	_timeout.stop()
+	if _account:
+		var dest := parse_endpoint(endpoint)
+		var host := str(dest.host).to_lower()
+		endpoint = ("[%s]:%d" if host.contains(":") else "%s:%d") % [host, dest.port]
+		_timeout.start(9.0)
+		_account.bind(endpoint)
+	else:
+		_bound()
+
+func _bound() -> void:
+	_timeout.stop()
 	if not _token.is_empty():
 		_request("reconnect", {"token": _token})
 	else:
 		_show_page("home")
+		if _open_shop_after_bind:
+			_open_shop_after_bind = false
+			wardrobe_requested.emit()
+
+func _account_failed(message: String) -> void:
+	_disconnect()
+	_show_page("address", message)
+
+func _wallet_changed() -> void:
+	if _page == "home" and _account.online:
+		_panel.update_balance(int(_account.profile.coins))
+
+func return_to_practice() -> void:
+	_disconnect()
+	_active = false
+	hide()
+	back_requested.emit()
 
 func _on_lost() -> void:
 	if not _active or not _connected:
 		return
 	_connected = false
+	if _account:
+		_account.disconnect_account()
 	_pending = ""
 	_timeout.stop()
 	_after_room_ready = false
@@ -209,6 +260,8 @@ func _on_failed() -> void:
 func _on_timeout() -> void:
 	if _connecting:
 		_on_failed()
+	elif _connected and _account and not _account.online:
+		_account_failed("未收到服务器的账户确认，请检查连接并确认服务与客户端版本一致。")
 	elif _connected and not _pending.is_empty():
 		_wire.close_connection()
 		_on_lost()
@@ -320,6 +373,8 @@ func _navigate_result() -> void:
 func _disconnect() -> void:
 	_connecting = false
 	_connected = false
+	if _account:
+		_account.disconnect_account()
 	_pending = ""
 	_timeout.stop()
 	_retry.stop()
@@ -338,11 +393,12 @@ func _clear_seat() -> void:
 func _show_page(page: String, message: String = "") -> void:
 	_page = page
 	_message = message
-	show()
+	visible = not _covered
 	_render()
 
 func _render() -> void:
 	if visible:
 		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "code_input": _room_input, "room": _room,
+				"balance": int(_account.profile.coins) if _account and _account.online else -1,
 				"queued": _queue_count, "target": _queue_target, "message": _message,
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})

@@ -1,0 +1,47 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://cosmetics/catalog.gd" id="catalog"]
+[ext_resource type="Script" path="res://cosmetics/catalog_item.gd" id="product"]
+[ext_resource type="Texture2D" path="res://cosmetics/milk_frog/portrait.tres" id="frog"]
+[ext_resource type="Texture2D" path="res://cosmetics/chubby/portrait.tres" id="chubby"]
+[ext_resource type="Texture2D" path="res://cosmetics/bean_bun/portrait.tres" id="bun"]
+
+[sub_resource type="Resource" id="Frog"]
+script = ExtResource("product")
+id = "milk_frog"
+label = "奶蛙"
+portrait = ExtResource("frog")
+
+[sub_resource type="Resource" id="Chubby"]
+script = ExtResource("product")
+id = "chubby"
+price = 120
+label = "肥嘟嘟"
+portrait = ExtResource("chubby")
+squash_multiplier = 1.35
+
+[sub_resource type="Resource" id="Bun"]
+script = ExtResource("product")
+id = "bean_bun"
+price = 180
+label = "豆包"
+portrait = ExtResource("bun")
+rolling_tilt = 0.16
+
+[sub_resource type="Resource" id="Basic"]
+script = ExtResource("product")
+id = "basic"
+slot = "trail"
+label = "基础尾迹"
+
+[sub_resource type="Resource" id="Stars"]
+script = ExtResource("product")
+id = "stars"
+slot = "trail"
+price = 80
+label = "跳跳星"
+trail_style = "stars"
+
+[resource]
+script = ExtResource("catalog")
+products = Array[ExtResource("product")]([SubResource("Frog"), SubResource("Chubby"), SubResource("Bun"), SubResource("Basic"), SubResource("Stars")])

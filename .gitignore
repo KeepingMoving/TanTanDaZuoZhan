@@ -13,6 +13,12 @@
 
 # 签名、导出凭据与本地环境变量
 export_credentials.cfg
+device.key
+server_wallets/
+*.wallet
+*.wallet.*
+*.payout
+*.payout.*
 *.keystore
 *.jks
 *.p12

@@ -62,6 +62,9 @@ func present(page: String, data: Dictionary) -> void:
 			_row([["取消连接", "disconnect"]])
 		"home":
 			_header("在线对战", "对战大厅")
+			if data.get("balance", -1) >= 0:
+				_row([["商店与衣柜", "wardrobe"]])
+				update_balance(data.balance)
 			_mode_row(mode)
 			_row([["匹配%s对局" % title, "queue"]])
 			_label(_body, "好友房", 16, INK, true)
@@ -152,6 +155,11 @@ func _edit(node_name: String, placeholder: String, value: String, changed: Signa
 	field.text_changed.connect(func(text: String) -> void: changed.emit(text))
 	field.text_submitted.connect(func(_text: String) -> void: action.emit(enter_action))
 	_body.add_child(field)
+
+func update_balance(balance: int) -> void:
+	var entry := _body.find_child("wardrobe", true, false) as Button
+	if entry:
+		entry.text = "商店与衣柜  ·  %d 币" % balance
 
 func _row(options: Array, primary := true) -> void:
 	var row := HBoxContainer.new()

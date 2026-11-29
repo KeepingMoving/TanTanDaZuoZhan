@@ -1,0 +1,152 @@
+extends SceneTree
+## Wallet failure/replay fixtures and the normal authority's eligibility decisions.
+const Fixture := preload("res://tests/test_drum_server.gd")
+const Store := preload("res://profile/wallet_store.gd")
+const Records := preload("res://profile/ledger_files.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
+var errors := PackedStringArray()
+var crypto := Crypto.new()
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(condition: bool, label: String) -> bool:
+	if not condition:
+		errors.append(label)
+	return condition
+
+func _run() -> void:
+	var suffix := crypto.generate_random_bytes(8).hex_encode()
+	var base := "user://tests/wallet/" + suffix
+	var writer := Records.claim_writer(base)
+	_check(writer != null and Records.claim_writer(base) == null, "refuse a second writer for a live server")
+	if writer != null:
+		writer.close()
+	_disk_wallet(base)
+	_qualifying_exit(false)
+	_qualifying_exit(true)
+	_authorized_session()
+	for message in errors:
+		printerr("FAIL ", message)
+	print("WALLET_SERVER_ERRORS=", errors.size())
+	quit(0 if errors.is_empty() else 1)
+
+func _disk_wallet(directory: String) -> void:
+	var store := Store.new()
+	if not _check(store.open(directory), "open durable test ledger"):
+		return
+	var id := "test account".sha256_text()
+	var peer_id := "another account".sha256_text()
+	_check(store.profile(id).coins == 0 and store.profile(id).owned == ["milk_frog", "basic"], "initial grants")
+	var denied := "11".repeat(16)
+	_check(store.transaction(id, "shop_buy", "stars", denied).code == "insufficient", "insufficient funds")
+	_check(store.transaction(id, "shop_equip", "bean_bun", "12".repeat(16)).code == "not_owned", "equip locked")
+	for i in 4:
+		var match_id := "test-match-%d" % i
+		for repeat in 2:
+			store.begin_payout(match_id, [id])
+			store.pay(match_id)
+	_check(store.profile(id).coins == 80, "four matches, same award twice")
+	_check(store.transaction(id, "shop_buy", "stars", denied).code == "insufficient", "failed operation remains idempotent")
+	var op := "13".repeat(16)
+	var purchase := store.transaction(id, "shop_buy", "stars", op)
+	_check(purchase.ok and purchase.profile.coins == 0 and "stars" in purchase.profile.owned, "exact balance unlock")
+	_check(store.transaction(id, "shop_buy", "stars", op).code == "purchased", "repeat receipt")
+	_check(store.transaction(id, "shop_buy", "stars", "14".repeat(16)).code == "owned", "second operation, no double debit")
+	_check(store.transaction(id, "shop_buy", "chubby", op).code == "conflict", "different item with same transaction")
+	_check(store.transaction(id, "shop_equip", "stars", "15".repeat(16)).profile.equipped == {"skin":"milk_frog", "trail":"stars"}, "independent gear slots")
+	var restart := Store.new()
+	_check(restart.open(directory) and restart.profile(id) == store.profile(id), "restart restores wallet, inventory and gear")
+	_check(restart.transaction(id, "shop_buy", "stars", op).code == "purchased", "receipt survives restart")
+	# Simulate a sealed result partly applied before process loss. The first
+	# recipient's historical receipt prevents their payout a second time.
+	var batch := {"version":1, "accounts":[id, peer_id], "amount":Catalog.finish_reward}
+	var path := ProjectSettings.globalize_path(directory).path_join("payouts/test-match-0.payout")
+	_check(Records.write(path, batch), "prepare interrupted payout")
+	var recovered := Store.new()
+	_check(recovered.open(directory) and recovered.pending.has("test-match-0"), "read unacknowledged result")
+	recovered.pay("test-match-0")
+	_check(recovered.profile(id).coins == 0 and recovered.profile(peer_id).coins == 20, "recover partial payout exactly once")
+	_check(recovered.pending.is_empty() and not FileAccess.file_exists(path), "clear completed payout")
+	# A crash after rotating the primary leaves the last complete revision in .bak.
+	var wallet := ProjectSettings.globalize_path(directory).path_join("accounts").path_join(id + ".wallet")
+	_check(DirAccess.rename_absolute(wallet, wallet + ".bak") == OK, "prepare interrupted account replacement")
+	var backup := Store.new()
+	_check(backup.open(directory) and backup.profile(id) == recovered.profile(id), "backup restores surviving account")
+	var staged := wallet + ".new"
+	_check(DirAccess.make_dir_absolute(staged) == OK, "simulate unavailable wallet destination")
+	var attempt := "16".repeat(16)
+	var original := backup.profile(id)
+	_check(backup.transaction(id, "shop_equip", "basic", attempt).code == "storage" and backup.profile(id) == original,
+			"failed save exposed uncommitted gear")
+	DirAccess.remove_absolute(staged)
+	_check(backup.transaction(id, "shop_equip", "basic", attempt).profile.equipped.trail == "basic",
+			"retry committed cleanly after storage recovered")
+	# A well-framed but inconsistent primary must not replace its good backup.
+	var last_good := Records.read(wallet + ".bak")
+	var broken := Records.read(wallet)
+	broken.owned = []
+	var broken_path := wallet + ".fixture"
+	_check(Records.write(broken_path, broken) and DirAccess.rename_absolute(broken_path, wallet) == OK, "seed a logically invalid wallet")
+	var restored := Store.new()
+	_check(restored.open(directory) and restored.profile(id).equipped == last_good.equipped, "select valid backup")
+	_check(restored.transaction(id, "shop_equip", "basic", "17".repeat(16)).ok and Records.read(wallet + ".bak") == last_good
+			and Records.read(wallet + ".damaged") == broken, "first post-recovery write preserves trusted backup")
+
+func _login(lobby, peer: int, key: CryptoKey) -> Dictionary:
+	lobby.request(peer, "profile_hello", {"public_key": key.save_to_string(true)})
+	var nonce: String = lobby.wire.last(peer, "profile_challenge").get("nonce", "")
+	if not _check(nonce.length() == 64, "receive signed account challenge"):
+		return {}
+	var signature := crypto.sign(HashingContext.HASH_SHA256, nonce.sha256_buffer(), key)
+	lobby.request(peer, "profile_prove", {"signature": signature})
+	return lobby.wire.last(peer, "profile")
+
+func _qualifying_exit(empty_room: bool) -> void:
+	var lobby := Fixture.Lobby.new()
+	var key := crypto.generate_rsa(2048)
+	var view := _login(lobby, 10, key)
+	if view.is_empty():
+		_check(false, "authenticate eligible peer")
+		lobby.close()
+		return
+	for peer in range(10, 16):
+		lobby.request(peer, "queue_join", {"mode": "escape"})
+	var info: Dictionary = lobby.wire.last(10, "match")
+	var game = lobby.server._games[info.id]
+	# Cause a normal last-life ring crossing for the local account.
+	lobby.tick(1)
+	game.sim.variant_rules.lives[0] = 1
+	var outside: Vector2 = game.sim.variant_rules.center + Vector2.RIGHT * (game.sim.variant_rules.radius + 7.0)
+	game.sim.court.respawn_seat(0, outside, 0.0)
+	lobby.tick(1)
+	_check(not game.sim.variant_rules.can_play(0) and not game.sim.finished(), "eliminated while opponents still play")
+	lobby.request(10, "leave")
+	_check(lobby.wire.last(10, "profile").coins == 0, "departed spectator waits for actual finish")
+	for peer in range(11, 16 if empty_room else 15):
+		lobby.request(peer, "leave")
+	lobby.tick(2)
+	_check(lobby.wire.last(10, "profile").coins == 20 and not lobby.server._games.has(info.id), "departed spectator credited after finish")
+	lobby.close()
+
+func _authorized_session() -> void:
+	var lobby := Fixture.Lobby.new()
+	var key := crypto.generate_rsa(2048)
+	var view := _login(lobby, 10, key)
+	_login(lobby, 20, key)
+	for peer in range(10, 16):
+		lobby.request(peer, "queue_join")
+	var info: Dictionary = lobby.wire.last(10, "match")
+	lobby.request(20, "queue_join")
+	_check(lobby.wire.last(20, "error").get("code") == "account_busy", "same account occupied twice")
+	_check(info.snapshot.appearances.size() == 6 and info.snapshot.appearances[0] == Store.DEFAULT_GEAR, "freeze authoritative starting gear")
+	lobby.server.peer_lost(10)
+	lobby.request(31, "reconnect", {"token":info.token})
+	_check(lobby.wire.last(31, "error").get("code") == "reconnect_failed", "no unauthenticated recovery of identified player")
+	lobby.request(20, "reconnect", {"token":info.token})
+	_check(lobby.wire.last(20, "match").id == info.id, "same account restored original seat")
+	lobby.request(20, "leave")
+	lobby.tick(240)
+	lobby.request(20, "profile_get")
+	_check(lobby.wire.last(20, "profile").coins == 0 and not view.is_empty(), "active withdrawal earns zero")
+	lobby.close()

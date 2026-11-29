@@ -28,6 +28,7 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1152, 648)
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.account.storage = "user://test_runs/%s_%s/player" % [OS.get_process_id(), port]
 	root.add_child(game)
 	current_scene = game
 	await _exercise()

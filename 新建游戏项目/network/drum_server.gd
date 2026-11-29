@@ -4,6 +4,7 @@ extends Node
 const State := preload("res://network/drum_server_state.gd")
 const Hosted := preload("res://network/hosted_drum_match.gd")
 const Modes := preload("res://modes/match_modes.gd")
+const Economy := preload("res://profile/economy_host.gd")
 
 var _wire: Node
 var _tuning: Resource
@@ -16,6 +17,9 @@ var _ticks_per_second := 60
 var _clock := 0.0
 var _next_id := 1
 var _crypto := Crypto.new()
+var _instance_id := _crypto.generate_random_bytes(12).hex_encode()
+var _economy := Economy.new()
+var _next_payout_retry := 0.0
 var _queue: Array[State.Player] = []
 var _peers: Dictionary[int, State.Player] = {}
 var _away: Dictionary[String, State.Player] = {}
@@ -23,7 +27,9 @@ var _rooms: Dictionary[String, State.Room] = {}
 var _games: Dictionary[String, State.Game] = {}
 
 
-func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> void:
+func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> bool:
+	if not _economy.store.open(options.get("profile_dir", "")):
+		return false
 	_wire = wire
 	_tuning = tuning
 	_ticks_per_second = Engine.physics_ticks_per_second
@@ -34,12 +40,18 @@ func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> void:
 	var hz := clampi(int(options.get("snapshot_hz", 20)), 1, _ticks_per_second)
 	_frame_stride = ceili(float(_ticks_per_second) / hz)
 	_wire.request_received.connect(_request)
+	_economy.reply.connect(_event)
+	_economy.credited.connect(_confirm_payout)
+	return true
 
 
 func _physics_process(delta: float) -> void:
 	if _wire == null:
 		return
 	_clock += delta
+	if _clock >= _next_payout_retry:
+		_next_payout_retry = _clock + 5.0
+		_economy.retry_payouts()
 	for token: String in _away.keys():
 		var member := _away[token]
 		if _clock >= member.expires:
@@ -84,6 +96,8 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 		return
 	var member := _peers.get(peer) as State.Player
 	match verb:
+		"profile_hello", "profile_prove", "profile_get", "shop_buy", "shop_equip":
+			_economy.handle(peer, verb, data, member != null)
 		"queue_join":
 			if not Modes.valid(data.get("mode", "drum")):
 				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
@@ -143,6 +157,12 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 
 
 func _can_enter(peer: int, member: State.Player) -> bool:
+	var account := _economy.account_for(peer)
+	if not account.is_empty():
+		for other: State.Player in _peers.values() + _away.values():
+			if other != member and other.account == account and (not other.code.is_empty() or other.result.is_empty()):
+				_error(peer, "account_busy", "该账户已有参赛席位，请先结束原会话。")
+				return false
 	if member == null:
 		return true
 	if not member.result.is_empty() and member.code.is_empty():
@@ -155,6 +175,7 @@ func _can_enter(peer: int, member: State.Player) -> bool:
 func _new_player(peer: int) -> State.Player:
 	var member := State.Player.new()
 	member.peer = peer
+	member.account = _economy.account_for(peer)
 	_peers[peer] = member
 	return member
 
@@ -294,7 +315,7 @@ func _broadcast_room(room: State.Room) -> void:
 
 func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	var game := State.Game.new()
-	game.id = "%s-%d" % [mode, _next_id]
+	game.id = "%s-%s-%d" % [mode, _instance_id, _next_id]
 	game.mode = mode
 	_next_id += 1
 	game.code = code
@@ -305,6 +326,7 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 		_rooms[code].match_id = game.id
 	for seat in game.seats.size():
 		var member := game.seats[seat]
+		game.appearances.append(_economy.appearance(member.account))
 		member.match_id = game.id
 		member.match_seat = seat
 		member.full_seq = 0
@@ -359,6 +381,7 @@ func _input_for(member: State.Player, verb: String, data: Dictionary) -> void:
 
 
 func peer_lost(peer: int) -> void:
+	_economy.lost(peer)
 	var member := _peers.get(peer) as State.Player
 	if member == null:
 		return
@@ -382,7 +405,7 @@ func _reconnect(peer: int, current: State.Player, token: Variant) -> void:
 		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
 		return
 	var member := _away.get(token) as State.Player
-	if current != null or member == null or _clock >= member.expires:
+	if current != null or member == null or _clock >= member.expires or (not member.account.is_empty() and member.account != _economy.account_for(peer)):
 		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
 		return
 	member.peer = peer
@@ -426,10 +449,15 @@ func _remove(member: State.Player) -> void:
 		member.code = ""
 	if old_id != "" and _games.has(old_id):
 		var game := _games[old_id]
+		if game.mode == "escape" and game.sim.rules.tick > 0 and not game.sim.variant_rules.can_play(member.match_seat):
+			game.completed_early[member.match_seat] = true
 		game.sim.withdraw(member.match_seat)
 		for other in game.seats:
 			if other.match_id == old_id:
 				return
+		if not game.completed_early.is_empty():
+			# Let the next authority step seal the escape round for eliminated spectators.
+			return
 		game.sim.dispose()
 		_games.erase(old_id)
 
@@ -459,6 +487,14 @@ func _requeue_group(leaver: State.Player) -> void:
 
 func _finish(game: State.Game) -> void:
 	var result := {"id": game.id, "mode": game.mode, "snapshot": game.status_snapshot(), "code": game.code}
+	var accounts := []
+	for seat in game.seats.size():
+		var participant := game.seats[seat]
+		if participant.account.is_empty():
+			continue
+		if participant.match_id == game.id or game.completed_early.has(seat):
+			accounts.append(participant.account)
+	var paid := _economy.settle(game.id, accounts)
 	if _rooms.has(game.code):
 		_rooms[game.code].match_id = ""
 		_rooms[game.code].roster_changed()
@@ -470,6 +506,15 @@ func _finish(game: State.Game) -> void:
 		member.full_seq = 0
 		member.result = result.duplicate()
 		member.result["seat"] = member.match_seat
+		member.result["reward"] = paid.get(member.account, 0)
+		member.result["reward_pending"] = member.account in accounts and not paid.has(member.account)
 		_event(member.peer, "result", member.result)
 	game.sim.dispose()
 	_games.erase(game.id)
+
+func _confirm_payout(account: String, match_id: String, amount: int) -> void:
+	for member: State.Player in _peers.values() + _away.values():
+		if member.account == account and member.result.get("id") == match_id and member.result.get("reward_pending", false):
+			member.result.reward = amount
+			member.result.reward_pending = false
+			_event(member.peer, "result", member.result)

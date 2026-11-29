@@ -10,8 +10,9 @@ const ModeWorld := preload("res://modes/mode_world.gd")
 const NetWire := preload("res://network/drum_wire.gd")
 const NetLobby := preload("res://network/net_lobby.gd")
 const RemotePlay := preload("res://network/remote_drum_play.gd")
+const Account := preload("res://profile/client_account.gd")
 
-enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT }
+enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
 
 @export var tuning: Tuning
 @onready var court: DrumCourt = $Court
@@ -35,9 +36,16 @@ var standings_dirty := false
 var wire: NetWire
 var lobby: NetLobby
 var remote_play: RemotePlay
+var account := Account.new()
+var wardrobe: Control
+var _shop_return := Screen.INTRO
+var _resume_shop := false
+var _practice_trial := {}
 
 
 func _ready() -> void:
+	add_child(account)
+	account.changed.connect(_refresh_wardrobe)
 	court.configure(tuning)
 	sling.configure(tuning)
 	sling.released.connect(_on_release)
@@ -50,6 +58,7 @@ func _ready() -> void:
 	hud.restart_requested.connect(_restart)
 	hud.setup_requested.connect(_return_to_menu)
 	hud.online_requested.connect(_open_network)
+	hud.wardrobe_requested.connect(_open_wardrobe)
 	hud.pause_requested.connect(_pause_match)
 	hud.resume_requested.connect(_resume_match)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -58,18 +67,26 @@ func _ready() -> void:
 
 func _show_intro() -> void:
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
+	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
+	court.set_seat_outfit(0, outfit.skin, outfit.trail)
+	hud.set_outfit(outfit.skin, outfit.trail, not _practice_trial.is_empty())
 
-func _open_network() -> void:
+func _open_network(for_shop := false) -> void:
+	if screen != Screen.INTRO and not (screen == Screen.WARDROBE and for_shop):
+		return
+	_practice_trial.clear()
 	if wire == null:
 		wire = NetWire.new()
 		wire.name = "DrumNet"
 		get_tree().root.add_child(wire)
 		lobby = NetLobby.new()
 		add_child(lobby)
-		lobby.configure(wire)
+		account.attach(wire)
+		lobby.configure(wire, account)
 		remote_play = RemotePlay.new(wire, court, hud)
 		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
+		lobby.wardrobe_requested.connect(_open_wardrobe)
 		lobby.match_started.connect(_start_network_match)
 		lobby.match_ended.connect(_end_network_match)
 		lobby.match_interrupted.connect(_display_lobby)
@@ -77,7 +94,62 @@ func _open_network() -> void:
 		wire.event_received.connect(_accept_board_event)
 	lobby.selected_mode = hud.selected_mode
 	_display_lobby()
-	lobby.open_lobby()
+	lobby.open_lobby(for_shop)
+
+func _open_wardrobe() -> void:
+	if screen != Screen.INTRO and screen != Screen.NET_LOBBY:
+		return
+	if wardrobe == null:
+		var overlay := CanvasLayer.new()
+		overlay.layer = 22
+		add_child(overlay)
+		wardrobe = load("res://ui/wardrobe.gd").new()
+		overlay.add_child(wardrobe)
+		wardrobe.action_requested.connect(_shop_action)
+	_shop_return = screen
+	hud.hide()
+	if _shop_return == Screen.NET_LOBBY:
+		lobby.cover_with_wardrobe(true)
+	screen = Screen.WARDROBE
+	if _resume_shop:
+		wardrobe.resume(account.profile, account.online)
+		_resume_shop = false
+	else:
+		wardrobe.open(account.profile, account.online, "shop", _practice_trial)
+	_refresh_wardrobe()
+
+func _refresh_wardrobe() -> void:
+	if screen == Screen.WARDROBE and wardrobe:
+		var message := account.notice
+		if not account.online and not account.pending.is_empty():
+			message = "上次交易待核对，重连后会自动确认。"
+		wardrobe.update_profile(account.profile, account.online, message, account.online and not account.pending.is_empty())
+
+func _shop_action(verb: String, data: Dictionary) -> void:
+	match verb:
+		"buy", "equip":
+			account.submit(verb, data.item)
+		"connect":
+			_resume_shop = true
+			wardrobe.hide()
+			_open_network(true)
+		"try":
+			wardrobe.hide()
+			if _shop_return == Screen.NET_LOBBY:
+				lobby.return_to_practice()
+			else:
+				_show_setup()
+			_practice_trial = {"skin": data.skin, "trail": data.trail}
+			_show_intro()
+		"back":
+			wardrobe.hide()
+			screen = _shop_return
+			if screen == Screen.INTRO:
+				hud.show()
+				_show_intro()
+				hud.focus_wardrobe_button()
+			else:
+				lobby.cover_with_wardrobe(false)
 
 func _display_lobby() -> void:
 	sling.cancel()
@@ -111,7 +183,14 @@ func _end_network_match(info: Dictionary) -> void:
 	manual_pause = false
 	hud.show()
 	var mine: Dictionary = info.snapshot.seats[remote_play.seat]
-	hud.show_result(mine.score, mine.best_combo, info.snapshot.get("mode_state", {}).get("reason", ""))
+	var reward_text := ""
+	if info.get("reward_pending", false):
+		reward_text = "完赛奖励待同步"
+	elif info.get("reward", 0) > 0:
+		reward_text = "完赛 +%d 游戏币" % info.reward
+		if account.online:
+			reward_text += "   ·   余额 %d 币" % int(account.profile.coins)
+	hud.show_result(mine.score, mine.best_combo, info.snapshot.get("mode_state", {}).get("reason", ""), reward_text)
 
 func _restart() -> void:
 	if screen == Screen.NET_RESULT:
@@ -149,6 +228,10 @@ func start_round() -> void:
 	var match_seed := tuning.practice_seed if tuning.practice_seed >= 0 else randi()
 	_clear_practice()
 	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
+	var outfit: Dictionary = account.profile.equipped if _practice_trial.is_empty() else _practice_trial
+	court.set_seat_outfit(0, outfit.skin, outfit.trail)
+	hud.set_outfit(outfit.skin, outfit.trail)
+	_practice_trial.clear()
 	simulation.drum_scored.connect(_on_drum_hit)
 	round_state = simulation.rules
 	focus_seat = 0
@@ -271,6 +354,7 @@ func _resume_match() -> void:
 
 func _show_setup() -> void:
 	screen = Screen.INTRO
+	_resume_shop = false
 	manual_pause = false
 	sling.cancel()
 	_clear_practice()
@@ -284,7 +368,7 @@ func _show_setup() -> void:
 	hud.show()
 	hud.hide_paused()
 	hud.show_countdown(0)
-	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
+	_show_intro()
 
 
 func _on_viewport_resized() -> void:

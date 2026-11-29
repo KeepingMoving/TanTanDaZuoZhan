@@ -3,6 +3,7 @@ extends RefCounted
 
 class Player:
 	var mode := "drum"
+	var account := ""
 	var peer := 0
 	var token := ""
 	var code := ""
@@ -43,6 +44,8 @@ class Game:
 	var id := ""
 	var code := ""
 	var seats: Array[Player] = []
+	var appearances: Array[Dictionary] = []
+	var completed_early := {}
 	var sim: RefCounted
 	var frame_tick := 0
 	var sent_paint_revision := 0
@@ -50,6 +53,8 @@ class Game:
 	func status_snapshot(full: bool = true) -> Dictionary:
 		var frame: Dictionary = sim.snapshot(full)
 		frame["id"] = id
+		if full:
+			frame["appearances"] = appearances.duplicate(true)
 		var disconnected := PackedInt32Array()
 		var withdrawn := PackedInt32Array()
 		var last_seq := PackedInt32Array()
@@ -57,7 +62,8 @@ class Game:
 			var member := seats[seat]
 			last_seq.append(member.last_seq)
 			if member.match_id != id:
-				withdrawn.append(seat)
+				if not completed_early.has(seat):
+					withdrawn.append(seat)
 			elif member.peer == 0:
 				disconnected.append(seat)
 		frame["disconnected"] = disconnected

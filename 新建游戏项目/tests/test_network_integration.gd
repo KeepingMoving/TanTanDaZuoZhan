@@ -69,7 +69,7 @@ func _run() -> void:
 	_finish()
 
 
-func _launch_server() -> bool:
+func _launch_server(seconds := 7, ready_seconds := 1, profile_dir := "") -> bool:
 	var probe := PacketPeerUDP.new()
 	if not _check(probe.bind(0, ADDRESS) == OK, "loopback port allocation"):
 		return false
@@ -77,7 +77,11 @@ func _launch_server() -> bool:
 	probe.close()
 	var args := PackedStringArray(["--headless", "--audio-driver", "Dummy", "--path",
 			ProjectSettings.globalize_path("res://"), "--script", SERVER_SCRIPT, "--",
-			"--bind=" + ADDRESS, "--port=%d" % port, "--round-seconds=7", "--ice-seconds=3", "--ready-seconds=1"])
+			"--bind=" + ADDRESS, "--port=%d" % port, "--round-seconds=%d" % seconds,
+			"--ice-seconds=%d" % mini(3, seconds), "--ready-seconds=%d" % ready_seconds])
+	if profile_dir.is_empty():
+		profile_dir = ProjectSettings.globalize_path("user://test_runs/%s_%s/host" % [OS.get_process_id(), port])
+	args.append("--profile-dir=" + profile_dir)
 	server_pid = OS.create_process(OS.get_executable_path(), args, false)
 	return _check(server_pid > 0, "launching the dedicated server")
 
