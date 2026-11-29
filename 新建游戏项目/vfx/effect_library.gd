@@ -3,29 +3,30 @@ extends RefCounted
 ## Workshop sources are independent of store inventory. Published recipes are snapshots.
 const Recipe := preload("res://vfx/effect_recipe.gd")
 
-const TRAILS: Array[Recipe] = [
-	preload("res://vfx/library/dash_wake.tres"),
-	preload("res://vfx/library/fireball_wake.tres"),
-	preload("res://vfx/library/sakura_drift.tres"),
-	preload("res://vfx/library/music_staff.tres"),
-	preload("res://vfx/library/frost_lace.tres"),
-	preload("res://vfx/library/soap_rings.tres"),
-	preload("res://vfx/library/thunder_dash.tres"),
-	preload("res://vfx/library/orbit_stars.tres"),
-	preload("res://vfx/library/cloud_puffs.tres"),
-]
+const DIRECTORY := "res://vfx/library/"
+const TRAILS := ["dash_wake", "fireball_wake", "sakura_drift", "music_staff",
+		"frost_lace", "soap_rings", "thunder_dash", "orbit_stars", "cloud_puffs"]
+const IMPACTS := ["combo_ring", "hit_sparks", "sonic_pop", "blossom_spin",
+		"ice_crown", "lightning_fan", "encore", "phoenix_flare", "solar_bloom"]
 
-const IMPACTS: Array[Recipe] = [
-	preload("res://vfx/library/combo_ring.tres"),
-	preload("res://vfx/library/hit_sparks.tres"),
-	preload("res://vfx/library/sonic_pop.tres"),
-	preload("res://vfx/library/blossom_spin.tres"),
-	preload("res://vfx/library/ice_crown.tres"),
-	preload("res://vfx/library/lightning_fan.tres"),
-	preload("res://vfx/library/encore.tres"),
-	preload("res://vfx/library/phoenix_flare.tres"),
-	preload("res://vfx/library/solar_bloom.tres"),
-]
+## The exporter and editor use the same manifest. An unfinished import only affects its entry.
+static func paths(trigger: int) -> PackedStringArray:
+	var result := PackedStringArray()
+	for filename: String in (TRAILS if trigger == Recipe.Trigger.TRAIL else IMPACTS):
+		result.append(DIRECTORY.path_join(filename + ".tres"))
+	return result
 
-static func templates(trigger: int) -> Array[Recipe]:
-	return TRAILS if trigger == Recipe.Trigger.TRAIL else IMPACTS
+static func templates(trigger: int, unavailable := PackedStringArray()) -> Array[Recipe]:
+	return load_paths(trigger, paths(trigger), unavailable)
+
+static func load_paths(trigger: int, candidates: PackedStringArray, unavailable: PackedStringArray) -> Array[Recipe]:
+	var result: Array[Recipe] = []
+	for path in candidates:
+		var sample: Recipe
+		if ResourceLoader.exists(path):
+			sample = ResourceLoader.load(path) as Recipe
+		if sample and sample.trigger == trigger:
+			result.append(sample)
+		else:
+			unavailable.append(path)
+	return result

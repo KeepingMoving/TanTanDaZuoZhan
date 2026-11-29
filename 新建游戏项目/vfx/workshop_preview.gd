@@ -75,10 +75,12 @@ func sample_now() -> void:
 		_impact_played = true
 		queue_redraw()
 	elif recipe and recipe.trigger == Recipe.Trigger.TRAIL:
-		# Draw the same path in a short warm-up so a paused draft also responds to edits.
+		# A sparse trail may need more than 0.2 seconds to reach its first sample.
 		replay()
-		for frame in 12:
+		for frame in 90:
 			advance(1.0 / 60.0)
+			if frame >= 11 and particles.particle_count() > 0:
+				break
 
 func advance(delta: float) -> void:
 	if not recipe:

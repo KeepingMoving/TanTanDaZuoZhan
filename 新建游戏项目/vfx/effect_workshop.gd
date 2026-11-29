@@ -8,9 +8,11 @@ const Studio := preload("res://vfx/workshop_panel.gd")
 
 @export var recipe: Recipe:
 	set(value):
-		if is_instance_valid(_studio) and value != _studio.draft and value != null:
-			_studio.adopt(value)
-			return
+		if is_instance_valid(_studio) and _studio.has_live_draft():
+			if value != null and value != _studio.draft:
+				_studio.adopt(value)
+				return
+			value = _studio.draft
 		recipe = value
 		if is_instance_valid(_preview):
 			_preview.recipe = value
@@ -55,23 +57,57 @@ func _ready() -> void:
 
 func _bind_studio() -> void:
 	_studio = get_node_or_null("Studio") as Studio
-	if is_instance_valid(_studio):
-		return
 	var view := _bind_preview()
-	_studio = Studio.new()
-	_studio.name = "Studio"
-	add_child(_studio)
-	_studio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_studio.recipe_selected.connect(func(value: Recipe) -> void: recipe = value)
-	_studio.replay_requested.connect(replay)
-	_studio.sample_requested.connect(_sample)
-	_studio.magnification_changed.connect(func(value: float) -> void:
-		_bind_preview().zoom_override = value
-		replay()
+	if is_instance_valid(_studio) and not _studio.restore_controls(recipe):
+		if _studio.is_ancestor_of(view):
+			view.reparent(self, false)
+		remove_child(_studio)
+		_studio.queue_free()
+		_studio = null
+	var fresh := _studio == null
+	if fresh:
+		_studio = Studio.new()
+		_studio.name = "Studio"
+		add_child(_studio)
+		_studio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_connect_control(_studio.recipe_selected, _select_recipe)
+	_connect_control(_studio.replay_requested, replay)
+	_connect_control(_studio.sample_requested, _sample)
+	_connect_control(_studio.magnification_changed, _zoom)
+	_connect_control(_studio.playback_toggled, _toggle_playing)
+	if fresh:
+		_studio.build(view, recipe, playing)
+	elif recipe != _studio.draft or view.recipe != _studio.draft:
+		_select_recipe(_studio.draft)
 		_sample()
-	)
-	_studio.playback_toggled.connect(func() -> void: playing = not playing)
-	_studio.build(view, recipe, playing)
+
+func _connect_control(event: Signal, handler: Callable) -> void:
+	if event.is_connected(handler):
+		return
+	# Older live panels used anonymous callbacks bound to this same workshop.
+	for connection in event.get_connections():
+		var previous: Callable = connection.callable
+		if previous.get_object() == self:
+			event.disconnect(previous)
+	event.connect(handler)
+
+func ensure_authoring_ready() -> bool:
+	if not is_node_ready():
+		return false
+	_bind_studio()
+	return _studio.has_live_draft() and recipe == _studio.draft and _preview.recipe == recipe
+
+func _select_recipe(value: Recipe) -> void:
+	recipe = value
+
+func _zoom(value: float) -> void:
+	_bind_preview().zoom_override = value
+	replay()
+	if playing:
+		_sample()
+
+func _toggle_playing() -> void:
+	playing = not playing
 
 func _exit_tree() -> void:
 	if is_instance_valid(_standalone_window):
@@ -85,6 +121,8 @@ func duplicate_recipe() -> void:
 func replay() -> void:
 	if is_instance_valid(_preview):
 		_preview.replay()
+		if not playing:
+			_preview.sample_now()
 
 ## The panel reparents Preview. During a tool reload the node can outlive its script fields.
 ## Scenes opened with the original workshop can also still contain only a root-level Particles node.
@@ -107,12 +145,19 @@ func _bind_preview() -> Preview:
 	return _preview
 
 func _sample() -> void:
-	_bind_preview().sample_now()
+	var view := _bind_preview()
+	if is_instance_valid(_studio) and _studio.draft:
+		view.recipe = _studio.draft
+	view.sample_now()
 
 func _process(delta: float) -> void:
 	if not is_node_ready() or not is_visible_in_tree():
 		return
-	if not is_instance_valid(_studio) and (not Engine.is_editor_hint() or editor_interactive or get_parent().name == &"VFXStudioScreen"):
-		_bind_studio()
+	if not Engine.is_editor_hint() or editor_interactive or get_parent().name == &"VFXStudioScreen":
+		if not is_instance_valid(_studio) or not _studio.has_live_draft():
+			_bind_studio()
+		elif recipe != _studio.draft or _bind_preview().recipe != _studio.draft:
+			_select_recipe(_studio.draft)
+			_sample()
 	if playing and recipe:
 		_bind_preview().advance(minf(delta, 0.12) * playback_speed)

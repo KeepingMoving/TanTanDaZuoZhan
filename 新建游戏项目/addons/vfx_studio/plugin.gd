@@ -56,7 +56,7 @@ func _make_visible(active: bool) -> void:
 		return
 	if not is_instance_valid(_workshop):
 		_workshop = _host.get_node_or_null("特效工作台") as Control
-	if is_instance_valid(_workshop) and _workshop.has_node("Studio"):
+	if _authoring_ready():
 		_fit_workshop()
 		return
 	for child in _host.get_children():
@@ -71,7 +71,7 @@ func _make_visible(active: bool) -> void:
 			_host.add_child(_workshop)
 			_workshop.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 			_fit_workshop()
-			if _workshop.has_node("Studio"):
+			if _authoring_ready():
 				return
 		if is_instance_valid(_workshop):
 			if _workshop.get_parent() == _host:
@@ -83,6 +83,10 @@ func _make_visible(active: bool) -> void:
 	retry.pressed.connect(_make_visible.bind(true), CONNECT_DEFERRED)
 	_host.add_child(retry)
 	retry.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+
+func _authoring_ready() -> bool:
+	# A retained panel can still have its controls while a script reload has lost the editing recipe.
+	return is_instance_valid(_workshop) and _workshop.has_method("ensure_authoring_ready") and _workshop.call("ensure_authoring_ready") == true
 
 func _fit_workshop() -> void:
 	if not is_instance_valid(_workshop):

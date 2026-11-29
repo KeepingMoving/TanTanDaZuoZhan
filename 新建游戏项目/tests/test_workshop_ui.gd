@@ -22,6 +22,7 @@ func _run() -> void:
 	root.add_child(scene)
 	await _settle()
 	var draft: Recipe = scene.get("recipe")
+	var preview := scene.find_child("Preview", true, false)
 	var original_count: int = Prism.count
 	_check(draft != Prism and draft.trigger == Recipe.Trigger.BURST, "initial editable copy")
 	await _click(_control("PublishButton"))
@@ -36,11 +37,14 @@ func _run() -> void:
 	var slider := _control("Count") as HSlider
 	await _click(slider, Vector2(0.94, 0.5))
 	_check(draft.count > original_count and Prism.count == original_count, "mouse slider changes particle count")
+	_check(preview.get("recipe") == draft and scene.get("particles").particle_count() == draft.count,
+			"playing preview immediately emits the selected number of particles")
 	await _click(_control("Playback"))
 	var glow := _control("Glow") as HSlider
 	await _click(glow, Vector2(0.72, 0.5))
 	_check(not scene.get("playing") and draft.glow > 1.0 and scene.get("particles").particle_count() > 0,
 			"a paused preview shows changes immediately")
+	await _edit_custom_color(draft)
 	await _click(_control("ResetRecipe"))
 	draft = scene.get("recipe")
 	_check(draft.count == original_count and draft.glow == Prism.glow and draft.palette == Prism.palette,
@@ -54,6 +58,20 @@ func _run() -> void:
 	templates.select(0)
 	templates.item_selected.emit(0)
 	_check(first == "基础尾迹" and scene.get("recipe").glyph == Recipe.Glyph.MIST, "choose an actual shop template")
+	var trail: Recipe = preview.get("recipe")
+	var chip := _control("Color0") as ColorPickerButton
+	var emitter = scene.get("particles")
+	if trail and chip and trail.palette.size() == 1 and emitter.particle_count() > 0:
+		var previous: Color = emitter._pool[0].color
+		await _pick_color(chip, Color("#ea184b"))
+		_check(emitter.particle_count() > 0 and emitter._pool[0].color != previous
+				and trail.palette[0] == Color("#ea184b"), "seat-tinted trail renders the new custom color")
+	else:
+		errors.append("basic trail is missing its one-color picker or live sample")
+	var spacing := _control("Spacing") as HSlider
+	spacing.value = spacing.max_value
+	_check(scene.get("recipe").spacing == 80.0 and scene.get("particles").particle_count() > 0,
+			"sparse trail remains visible after editing spacing while paused")
 	await _click(_control("BrowseTemplates"))
 	var gallery := _control("TemplateGallery")
 	_check(gallery.is_visible_in_tree() and gallery.get_child_count() >= 11, "trail gallery shows shop and studio samples")
@@ -61,6 +79,8 @@ func _run() -> void:
 	var sample_name := last_sample.accessibility_name
 	await _click(last_sample)
 	_check(not gallery.visible and templates.get_item_text(templates.selected) == sample_name, "preview card applies the chosen recipe")
+	_check(preview.get("recipe") == scene.get("recipe") and scene.get("particles").particle_count() > 0,
+			"choosing a library trail replaces the paused preview sample")
 	await _click(_control("AdvancedParameters"))
 	var bend := _control("Bend") as HSlider
 	bend.value = 6
@@ -113,6 +133,33 @@ func _settle() -> void:
 func _check(ok: bool, message: String) -> void:
 	if not ok:
 		errors.append(message)
+
+func _edit_custom_color(draft: Recipe) -> void:
+	await _click(_control("AdvancedParameters"))
+	var mode := _control("ColorMode") as OptionButton
+	mode.select(1)
+	mode.item_selected.emit(1)
+	var seat_tint := _control("SeatTint") as HSlider
+	seat_tint.value = 1
+	var chip := _control("Color0") as ColorPickerButton
+	if not chip:
+		errors.append("missing custom color picker")
+		return
+	var color := Color("#0bcc4a")
+	await _pick_color(chip, color)
+	var emitter = scene.get("particles")
+	_check(chip.color == color and draft.palette[0] == color and emitter.particle_count() > 0
+			and emitter._pool[0].gradient == draft.palette and emitter._pool[0].tint_mix < 1.0
+			and seat_tint.value == draft.seat_tint_mix, "custom picker color reaches the paused particle sample despite full seat tint")
+	await _click(_control("AdvancedParameters"))
+
+func _pick_color(chip: ColorPickerButton, color: Color) -> void:
+	await _click(chip)
+	_check(chip.get_popup().visible, "clicking the swatch opens its picker")
+	var picker := chip.get_picker()
+	picker.color = color
+	picker.color_changed.emit(color)
+	chip.get_popup().hide()
 
 func _manage_product() -> void:
 	var name_field := _control("ProductName") as LineEdit

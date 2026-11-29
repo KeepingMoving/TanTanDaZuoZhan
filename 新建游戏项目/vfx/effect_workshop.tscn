@@ -1,9 +1,21 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://vfx/effect_workshop.gd" id="workshop"]
 [ext_resource type="Script" path="res://vfx/effect_emitter.gd" id="emitter"]
 [ext_resource type="Script" path="res://vfx/workshop_preview.gd" id="preview"]
 [ext_resource type="Resource" path="res://vfx/presets/prism_impact.tres" id="initial"]
+[ext_resource type="Resource" path="res://cosmetics/catalog.tres" id="catalog"]
+[ext_resource type="Script" path="res://profile/ledger_files.gd" id="files"]
+[ext_resource type="Resource" path="res://vfx/presets/finale.tres" id="finale"]
+[ext_resource type="Script" path="res://vfx/workshop_gallery.gd" id="gallery"]
+[ext_resource type="Texture2D" path="res://vfx/glow_falloff.tres" id="glow"]
+[ext_resource type="Script" path="res://vfx/workshop_goods.gd" id="goods"]
+[ext_resource type="Script" path="res://vfx/effect_library.gd" id="library"]
+[ext_resource type="Script" path="res://vfx/workshop_publisher.gd" id="publisher"]
+[ext_resource type="Texture2D" path="res://vfx/library/vfx_2d_free/puffs.png" id="puffs"]
+[ext_resource type="Texture2D" path="res://vfx/library/godot_vfx/spark_particle2.png" id="sparks"]
+[ext_resource type="Script" path="res://vfx/workshop_theme.gd" id="theme"]
+[ext_resource type="Script" path="res://vfx/workshop_panel.gd" id="workbench_ui"]
 
 [node name="特效工作台" type="Control"]
 layout_mode = 3
@@ -28,3 +40,18 @@ script = ExtResource("preview")
 
 [node name="Particles" type="Node2D" parent="Preview"]
 script = ExtResource("emitter")
+
+[node name="SceneExportDependencies" type="ResourcePreloader" parent="."]
+resources = [PackedStringArray("catalog", "files", "finale", "gallery", "glow", "goods", "library", "publisher", "puffs", "sparks", "theme", "workbench_ui"), [
+ExtResource("catalog"),
+ExtResource("files"),
+ExtResource("finale"),
+ExtResource("gallery"),
+ExtResource("glow"),
+ExtResource("goods"),
+ExtResource("library"),
+ExtResource("publisher"),
+ExtResource("puffs"),
+ExtResource("sparks"),
+ExtResource("theme"),
+ExtResource("workbench_ui")]]

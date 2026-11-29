@@ -13,6 +13,8 @@ const Product := preload("res://cosmetics/catalog_item.gd")
 const GoodsForm := preload("res://vfx/workshop_goods.gd")
 const Gallery := preload("res://vfx/workshop_gallery.gd")
 const Library := preload("res://vfx/effect_library.gd")
+const DefaultTrail := preload("res://vfx/presets/comet_trail.tres")
+const DefaultBurst := preload("res://vfx/presets/prism_impact.tres")
 const TYPE_NAMES := ["拖尾", "碰撞"]
 const PALETTE_NAMES := ["奥术", "冰霜", "神圣", "火焰", "青瓷", "樱花", "极光", "薄暮"]
 const PALETTE_COLORS := [
@@ -44,6 +46,8 @@ var _manage_tab: Button
 var _advanced: VBoxContainer
 var _advanced_button: Button
 var _browse_button: Button
+var _retry_templates: Button
+var _missing_templates := PackedStringArray()
 var _color_mode := OptionButton.new()
 var _inspect: VBoxContainer
 var _tabs: Array[Button] = []
@@ -216,6 +220,7 @@ func _build_inspector() -> void:
 	_gallery.hide()
 	_inspect.add_child(_gallery)
 	_gallery.chosen.connect(_pick_template)
+	_bind_template_retry()
 	var style_bar := _row(_inspect)
 	_label(style_bar, "形状")
 	_shape.name = "Glyph"
@@ -336,7 +341,7 @@ func _choose_type(trigger: int) -> void:
 
 func _set_mode(manage: bool) -> void:
 	if manage != _manage:
-		_open(manage, draft.trigger)
+		_open(manage, draft.trigger if draft else Recipe.Trigger.BURST)
 
 func _on_saved(id: String) -> void:
 	_pending.erase(_key)
@@ -378,8 +383,11 @@ func _open(manage: bool, trigger: int, id := "", initial: Recipe = null) -> void
 		pending.erase("draft")
 	var source: Recipe = pending.get("source", offer.vfx if offer else initial)
 	if not source:
-		var default_id := "comet" if trigger == Recipe.Trigger.TRAIL else "prism"
-		source = Catalog.item(default_id).vfx
+		source = DefaultTrail if trigger == Recipe.Trigger.TRAIL else DefaultBurst
+		if Catalog.has_method("item"):
+			var current := Catalog.item("comet" if trigger == Recipe.Trigger.TRAIL else "prism")
+			if current and current.vfx:
+				source = current.vfx
 	_load_templates(source, pending.get("draft"))
 	_goods.show_product(offer, pending)
 	StudioTheme.button_state(_create_tab, not manage)
@@ -390,32 +398,82 @@ func adopt(source: Recipe) -> void:
 		return
 	_open(false, source.trigger, "", source)
 
-func _load_templates(source: Recipe, pending: Recipe = null) -> void:
-	_gallery.clear_entries()
-	_templates.clear()
-	_template_names.clear()
-	_selector.clear()
-	var slot := "trail" if source.trigger == Recipe.Trigger.TRAIL else "impact"
+func has_live_draft() -> bool:
+	return (_built and draft != null and is_instance_valid(_selector) and _selector.selected >= 0
+		and _selector.item_count == _templates.size() and is_instance_valid(_swatches)
+		and _swatches.get_child_count() > 0)
+
+## A tool reload can leave the visual tree alive while its script fields are reset.
+## Recover intact controls and the unsaved recipe/form before considering a new panel.
+func restore_controls(fallback: Recipe) -> bool:
+	if (not is_instance_valid(_selector) or not _selector.is_inside_tree() or not _sliders.has("emission_radius")
+		or not is_instance_valid(_swatches) or not _swatches.is_inside_tree()
+		or not is_instance_valid(_inspect) or not _inspect.is_inside_tree()
+		or not is_instance_valid(_goods) or not _goods.is_inside_tree()):
+		return false
+	_bind_template_retry()
+	_built = true
+	if not has_live_draft():
+		var live := draft if draft else _goods.draft
+		if _source and live and not _key.is_empty():
+			_load_templates(_source, live)
+		else:
+			var source := live if live else fallback
+			_open(_manage, source.trigger if source else Recipe.Trigger.BURST, _current_id, source)
+	elif not _missing_templates.is_empty():
+		_load_templates(_source, draft)
+	return has_live_draft()
+
+func _bind_template_retry() -> void:
+	if is_instance_valid(_retry_templates):
+		return
+	_retry_templates = _inspect.get_node_or_null("RetryTemplates") as Button
+	if _retry_templates == null:
+		_retry_templates = _button(_inspect, "", "RetryTemplates")
+		_retry_templates.hide()
+		_inspect.move_child(_retry_templates, _gallery.get_index() + 1)
+	if not _retry_templates.pressed.is_connected(_retry_sources):
+		_retry_templates.pressed.connect(_retry_sources)
+
+func _retry_sources() -> void:
+	_load_templates(_source, draft)
+
+func _append_shop_templates(trigger: int) -> void:
+	if not Catalog.has_method("ids") or not Catalog.has_method("item"):
+		return
+	var slot := "trail" if trigger == Recipe.Trigger.TRAIL else "impact"
 	for id in Catalog.ids(slot):
 		var item := Catalog.item(id)
 		if item and item.vfx:
 			_templates.append(item.vfx)
 			_template_names.append(item.label)
+
+func _load_templates(source: Recipe, pending: Recipe = null) -> void:
+	_gallery.clear_entries()
+	_templates.clear()
+	_template_names.clear()
+	_selector.clear()
+	_append_shop_templates(source.trigger)
 	if source.trigger == Recipe.Trigger.BURST:
 		_templates.append(preload("res://vfx/presets/finale.tres"))
 		_template_names.append("礼花")
-	for sample in Library.templates(source.trigger):
+	_missing_templates.clear()
+	for sample in Library.templates(source.trigger, _missing_templates):
 		_templates.append(sample)
 		_template_names.append(sample.resource_name)
 	var index := _templates.find(source)
 	if index < 0:
 		index = _templates.size()
 		_templates.append(source)
-		var current := Catalog.item(_current_id)
+		var current := Catalog.item(_current_id) if not _current_id.is_empty() and Catalog.has_method("item") else null
 		_template_names.append(current.label if current else "当前配方")
 	for entry in _template_names:
 		_selector.add_item(entry)
 	_browse_button.text = "浏览 %d 款" % _templates.size()
+	_retry_templates.visible = not _missing_templates.is_empty()
+	if _retry_templates.visible:
+		_retry_templates.text = "%d 款模板未载入 · 重新载入" % _missing_templates.size()
+		_retry_templates.tooltip_text = "\n".join(_missing_templates)
 	_selector.select(index)
 	_replace_draft(source, pending, false)
 
@@ -429,6 +487,8 @@ func _replace_draft(source: Recipe, pending: Recipe = null, changed := true) -> 
 		return
 	_source = source
 	draft = pending if pending else source.duplicate(true)
+	if draft.palette.is_empty():
+		draft.palette = _colors(0)
 	_goods.draft = draft
 	for i in _tabs.size():
 		StudioTheme.button_state(_tabs[i], draft.trigger == i)
@@ -459,6 +519,7 @@ func _colors(index: int) -> PackedColorArray:
 func _apply_palette(index: int) -> void:
 	if draft:
 		draft.palette = _colors(index)
+		_reveal_palette()
 		_sync_swatches()
 		_sync_palette()
 		_edit_sample()
@@ -480,8 +541,17 @@ func _sync_swatches() -> void:
 
 func _edit_color(value: Color, index: int) -> void:
 	draft.palette[index] = value
+	_reveal_palette()
 	_sync_palette()
 	_edit_sample()
+
+func _reveal_palette() -> void:
+	# At 100% seat tint the emitter overrides every chosen RGB value.
+	if is_equal_approx(draft.seat_tint_mix, 1.0):
+		draft.seat_tint_mix = 0.0
+		var field: Dictionary = _sliders.seat_tint_mix
+		field.slider.set_value_no_signal(0)
+		field.value.text = _format("seat_tint_mix", 0)
 
 func _edit_sample() -> void:
 	_goods.mark_dirty()

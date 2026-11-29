@@ -15,6 +15,7 @@ func _expect(value: bool, hint: String) -> void:
 
 func _run() -> void:
 	var emitter := Emitter.new()
+	_partial_library()
 	var names: Dictionary = {}
 	for trigger: int in [Recipe.Trigger.TRAIL, Recipe.Trigger.BURST]:
 		var entries := Library.templates(trigger)
@@ -38,7 +39,7 @@ func _run() -> void:
 			_expect(emitter.particle_count() > 0, "disappeared immediately " + title)
 			emitter.advance(source.lifetime)
 			_expect(emitter.particle_count() == 0, "did not expire " + title)
-	var ring: Recipe = Library.IMPACTS[0].duplicate(true)
+	var ring: Recipe = Library.templates(Recipe.Trigger.BURST)[0].duplicate(true)
 	_expect(Emitter.PUFF_FRAMES.get_size() == Vector2(Emitter.FRAME_SIZE * Emitter.FRAME_COUNT, Emitter.FRAME_SIZE * 2), "smoke/explosion flipbook layout changed")
 	ring.count = 1
 	ring.bend = 4.0
@@ -60,3 +61,14 @@ func _run() -> void:
 		printerr(message)
 	print("EFFECT_LIBRARY_ERRORS=", failures.size())
 	quit(0 if failures.is_empty() else 1)
+
+func _partial_library() -> void:
+	var trails := Library.paths(Recipe.Trigger.TRAIL)
+	var impact: String = Library.paths(Recipe.Trigger.BURST)[0]
+	var missing := "user://missing-vfx-%s.tres" % Crypto.new().generate_random_bytes(8).hex_encode()
+	var unavailable := PackedStringArray()
+	var candidates := PackedStringArray([trails[0], missing, impact, trails[1]])
+	var loaded := Library.load_paths(Recipe.Trigger.TRAIL, candidates, unavailable)
+	_expect(loaded.size() == 2 and loaded[0].resource_path == trails[0] and loaded[1].resource_path == trails[1],
+			"an unavailable or wrong-slot entry hid valid templates in the same library")
+	_expect(unavailable == PackedStringArray([missing, impact]), "incomplete manifest did not identify skipped entries")
