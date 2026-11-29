@@ -54,19 +54,25 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var card := hud._menu.get_global_rect()
 		var button := hud._button.get_global_rect()
 		var art := hud._art.get_global_rect()
-		var head := hud._headline.get_global_rect()
-		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(head):
-			errors.append("controls clipped at %s, card=%s button=%s heading=%s" % [shape, card, button, head])
+		var gallery := hud._mode_buttons.get_global_rect()
+		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(gallery):
+			errors.append("controls clipped at %s, card=%s button=%s gallery=%s" % [shape, card, button, gallery])
 		var header := hud._tag.get_global_rect()
 		var shop := hud._boutique.get_global_rect()
 		if not frame.encloses(header) or not frame.encloses(shop) or shop.intersects(header):
 			errors.append("nickname and wardrobe entrance overlap at %s" % shape)
-		if hud._sheet.get_global_rect().intersects(button) or not frame.encloses(hud._change.get_global_rect()):
-			errors.append("lobby actions overlap the mode panel or exceed the viewport at %s" % shape)
-		if art.intersects(head) or (shape.x < shape.y and art.end.y > head.position.y):
-			errors.append("card art and heading failed to reflow at %s" % shape)
-		if not hud._eyebrow.text.contains("6 名人机") or not card.encloses(hud._levels.get_global_rect()):
-			errors.append("practice roster or difficulty controls missing at %s" % shape)
+		var levels := hud._levels.get_global_rect()
+		if levels.intersects(button) or not card.encloses(levels) or not frame.encloses(hud._change.get_global_rect()):
+			errors.append("practice controls overlap or exceed the viewport at %s" % shape)
+		if art.intersects(gallery) or gallery.intersects(levels) or (shape.x < shape.y and art.end.y > gallery.position.y):
+			errors.append("art and mode gallery failed to reflow at %s" % shape)
+		for line: Label in [hud._eyebrow, hud._headline, hud._detail, hud._description]:
+			if line.is_visible_in_tree():
+				errors.append("redundant lobby copy is visible at %s" % shape)
+		for tile: Button in hud._mode_buttons.get_children():
+			var bounds := tile.get_global_rect()
+			if not gallery.grow(1).encloses(bounds) or bounds.size.y < 76 or tile._image.texture == null:
+				errors.append("mode cover clipped, blank or too small at %s" % shape)
 		for level in 3:
 			var option: Button = hud._levels.get_child(level)
 			option.button_pressed = true
@@ -124,8 +130,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if hud._items_box.visible:
 			errors.append("expired pickup still displayed")
 	hud.show_intro(180, 30, 2, 0)
-	if hud._levels.is_visible_in_tree() or not hud._eyebrow.text.contains("单人练习"):
-		errors.append("zero-bot practice should show the solo roster")
+	if hud._levels.is_visible_in_tree() or hud._eyebrow.is_visible_in_tree():
+		errors.append("zero-bot practice should hide bot difficulty and roster")
 	viewport.queue_free()
 	await tree.create_timer(0.25).timeout
 	return errors

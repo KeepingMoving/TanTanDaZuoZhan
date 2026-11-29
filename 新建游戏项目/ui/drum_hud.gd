@@ -13,6 +13,7 @@ const Modes := preload("res://modes/match_modes.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const NicknameTag := preload("res://ui/sky/nickname_tag.gd")
 const LobbyButtonArt := preload("res://ui/sky/lobby_button_art.gd")
+const ModeCard := preload("res://ui/sky/mode_card.gd")
 const SKY := preload("res://ui/sky/cloud_sea.png")
 
 const Sound = preload("res://ui/drum_sound.gd")
@@ -46,11 +47,10 @@ var _mode_buttons := HBoxContainer.new()
 var _levels := HBoxContainer.new()
 var _level_group := ButtonGroup.new()
 var _actions := BoxContainer.new()
-var _action_gap := Control.new()
 var _practice_art := LobbyButtonArt.new()
 var _online_art := LobbyButtonArt.new()
 var _change := Button.new()
-var _boutique := Button.new()
+var _boutique := preload("res://ui/sky/boutique_badge.gd").new()
 var _pause := Button.new()
 var _count_box: Panel
 var _count: Label
@@ -62,13 +62,11 @@ var _final_scroll := ScrollContainer.new()
 var _standings: Array[Dictionary] = []
 var _art: Panel
 var _sky := TextureRect.new()
-var _sheet := Panel.new()
 var _tag := NicknameTag.new()
 var _nickname := ""
 var _home := false
 var _home_box := Rect2()
 var _home_stacked := false
-var _home_pad := 0.0
 var _entry_tween: Tween
 var _copy := VBoxContainer.new()
 var _copy_space := Vector2.ZERO
@@ -189,9 +187,6 @@ func _build_card() -> void:
 	_safe.add_child(_menu)
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true))
-	_menu.add_child(_sheet)
-	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sheet.add_theme_stylebox_override("panel", _surface(Color("#f6fff8ef"), 24, true, Color.WHITE))
 	_art = _panel(_menu, MINT, 16)
 	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art.add_child(_postcard)
@@ -206,28 +201,17 @@ func _build_card() -> void:
 	_menu.add_child(_boutique)
 	_boutique.custom_minimum_size = Vector2(115, 38)
 	_boutique.text = "商店与衣柜"
-	_style_button(_boutique, false)
 	_boutique.pressed.connect(func() -> void: wardrobe_requested.emit())
 	_menu.add_child(_tag)
 	_tag.build(_font, _bold, _postcard.portrait)
 	_tag.submitted.connect(func(value: String) -> void: nickname_submitted.emit(value))
-	_mode_buttons.add_theme_constant_override("separation", 6)
 	var modes_group := ButtonGroup.new()
 	for id: String in Modes.ENTRIES:
-		var tab := Button.new()
-		tab.name = id
-		tab.text = Modes.title(id)
-		tab.toggle_mode = true
-		tab.button_group = modes_group
-		tab.button_pressed = id == selected_mode
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_style_button(tab, false)
-		match id:
-			"drum": _button_palette(tab, Color("#fff0c5"), Color("#d9ae68"), Color("#754d16"), Color("#a75f0e"))
-			"paint": _button_palette(tab, Color("#f4eaff"), Color("#b5a1d1"), Color("#613e79"), Color("#8552a8"))
-			"escape": _button_palette(tab, Color("#dcfaee"), Color("#76b4a8"), Color("#226551"), Color("#15806b"))
-		tab.pressed.connect(_select_mode.bind(id))
+		var tab := ModeCard.new()
+		tab.configure(id, Modes.title(id), _bold, modes_group)
 		_mode_buttons.add_child(tab)
+		tab.button_pressed = id == selected_mode
+		tab.pressed.connect(_select_mode.bind(id))
 	_copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_copy.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu.add_child(_copy)
@@ -251,8 +235,6 @@ func _build_card() -> void:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.pressed.connect(_select_difficulty.bind(i))
 		_levels.add_child(option)
-	_action_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_copy.add_child(_action_gap)
 	_copy.add_child(_actions)
 	_actions.add_theme_constant_override("separation", 8)
 	_style_button(_button, true)
@@ -314,9 +296,10 @@ func set_outfit(skin: String, trail: String, trying := false) -> void:
 	_postcard.portrait = product.portrait
 	_tag.set_portrait(product.portrait)
 	_postcard.queue_redraw()
+	_boutique.tooltip_text = "商店与衣柜"
 	if trying:
 		var effect := Catalog.item(trail)
-		_detail.text = "本场试用  ·  %s  /  %s" % [product.label, effect.label if effect else "基础尾迹"]
+		_boutique.tooltip_text = "本场试用  ·  %s  /  %s" % [product.label, effect.label if effect else "基础尾迹"]
 
 func _select_mode(id: String) -> void:
 	selected_mode = id
@@ -336,13 +319,13 @@ func _activate_card() -> void:
 	else:
 		start_requested.emit()
 
-func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
 	var entering := not _home or not _menu.visible
 	_set_home(true)
 	set_playing_mode(selected_mode)
 	_boutique.show()
 	_mode_buttons.show()
-	_mode_buttons.get_node(NodePath(selected_mode)).set_pressed_no_signal(true)
+	_mode_buttons.get_node(NodePath(selected_mode)).button_pressed = true
 	_paused = false
 	_results = false
 	_count_box.hide()
@@ -354,24 +337,13 @@ func show_intro(round_seconds: int = 180, ice_seconds: int = 30, multiplier: int
 	_postcard.show()
 	_final_scroll.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
-	var duration := "%d 秒" % round_seconds
-	if round_seconds % 60 == 0:
-		@warning_ignore("integer_division")
-		duration = "%d 分钟" % (round_seconds / 60)
-	var description := "向后拖动，松手撞鼓。一次弹射连续命中，分数越叠越高。"
-	var detail := "%s一局   ·   最后 %d 秒冰面%s" % [duration, mini(ice_seconds, round_seconds), _ice_caption]
-	var roster := "1 位玩家 + %d 名人机" % bot_count if bot_count > 0 else "单人练习"
-	var title := "连击鼓乐场"
-	if selected_mode == "paint":
-		title = "缤纷涂色场"
-		description = "滚过地面留下自己的颜色。接回自己的笔迹围成一圈，就能占领里面的地块。"
-		detail = "%s一局   ·   最后 %d 秒新占地双倍" % [duration, mini(ice_seconds, round_seconds)]
-	elif selected_mode == "escape":
-		title = "缩圈逃生赛"
-		description = "留在安全圈里，把对手弹出去。出圈扣一条命，活到最后获胜。"
-		detail = "%s上限   ·   复活后短暂防击飞" % duration
-	_show_card("离线练习   ·   " + roster if bot_count > 0 else roster, title, description, detail, "开始" + Modes.title(selected_mode))
+	_button.text = "开始" + Modes.title(selected_mode)
+	_play.hide()
+	_shade.hide()
+	_menu.show()
+	_layout()
 	if entering:
+		_button.grab_focus()
 		_animate_card()
 
 func update_standings(rows: Array[Dictionary], live_update := false) -> void:
@@ -456,9 +428,9 @@ func _set_home(value: bool) -> void:
 		return
 	_home = value
 	_sky.visible = value
-	_sheet.visible = value
 	_tag.visible = value
-	_action_gap.visible = value
+	for label: Label in [_eyebrow, _headline, _description, _detail]:
+		label.visible = not value
 	_practice_art.visible = value
 	_online_art.visible = value
 	_postcard.home = value
@@ -480,7 +452,6 @@ func _set_home(value: bool) -> void:
 			for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 				action.add_theme_color_override(state, Color("#ffffed"))
 			action.add_theme_color_override("font_outline_color", Color("#855416") if action == _button else Color("#145981"))
-	_button_palette(_boutique, Color("#fff8dd"), Color("#c39053"), Color("#794d1c"))
 
 func _animate_card() -> void:
 	if _entry_tween:
@@ -713,61 +684,55 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	var header_h := 38.0 if small else 46.0
 	var left := maxf(pad, (area.x - 1100.0) * 0.5)
 	var room_w := area.x - 2.0 * left
-	_place(_tag, left, pad, minf(room_w * 0.54, 244.0), header_h)
-	var shop_w := 119.0 if small else 148.0
-	_place(_boutique, area.x - left - shop_w, pad, shop_w, header_h)
-	var top := pad + header_h + (7.0 if small else 15.0)
+	var shop_w := 132.0 if small else 165.0
+	var shop_h := 46.0 if small else 58.0
+	_place(_tag, left, pad, minf(room_w - shop_w - 8.0, 244.0), header_h)
+	_place(_boutique, area.x - left - shop_w, pad, shop_w, shop_h)
+	var top := pad + shop_h + (5.0 if small else 10.0)
 	var usable_h := area.y - top - pad
-	_home_pad = 12.0 if small else 21.0
 	if stacked:
-		var panel_h := clampf(usable_h * 0.50, minf(usable_h * 0.66, 265.0), 340.0)
-		var width := minf(room_w, 490.0)
-		_home_box = Rect2((area.x - width) * 0.5, area.y - pad - panel_h, width, panel_h)
-		_place(_art, left, top, room_w, maxf(65, _home_box.position.y - top - 6))
+		var width := minf(room_w, 535.0)
+		_home_box = Rect2((area.x - width) * 0.5, top, width, usable_h)
+		_place(_art, left, top, room_w, 90.0)
 	else:
-		var gap := 8.0 if small else 24.0
-		var left_w := floorf(room_w * (0.405 if small else 0.47))
+		var gap := 10.0 if small else 26.0
+		var left_w := floorf(room_w * 0.37)
 		_place(_art, left, top, left_w, usable_h)
 		_home_box = Rect2(left + left_w + gap, top, room_w - left_w - gap, usable_h)
-	_actions.vertical = not small and not stacked and usable_h >= 410
-	_action_gap.custom_minimum_size.y = 12 if small else 17
-	_copy.add_theme_constant_override("separation", 3 if small else 7)
-	_actions.add_theme_constant_override("separation", 5 if small else 8)
-	_eyebrow.add_theme_font_size_override("font_size", 12 if small else 14)
-	_headline.add_theme_font_size_override("font_size", 25 if small else 36)
-	_description.add_theme_font_size_override("font_size", 13 if small else 16)
-	_detail.add_theme_font_size_override("font_size", 12 if small else 14)
-	for option: Button in _mode_buttons.get_children():
-		option.custom_minimum_size.y = 33 if small else 40
-		option.add_theme_font_size_override("font_size", 14 if small else 17)
+	var separation := 7 if small else 12
+	_copy.add_theme_constant_override("separation", separation)
+	_mode_buttons.add_theme_constant_override("separation", 5 if small else 9)
+	_actions.vertical = false
+	_actions.add_theme_constant_override("separation", separation)
+	var level_height := 32.0 if small else 40.0
+	var action_height := 43.0 if small else 52.0
+	var controls_h := action_height + separation
+	if _levels.visible:
+		controls_h += level_height + separation
+	var art_reserve := clampf(usable_h * 0.35, 80.0, 165.0) if stacked else 0.0
+	var image_w := (_home_box.size.x - (_mode_buttons.get_child_count() - 1) * _mode_buttons.get_theme_constant("separation")) / _mode_buttons.get_child_count()
+	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.38, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
+	_levels.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	for option: Button in _levels.get_children():
-		option.custom_minimum_size.y = 31 if small else 38
+		option.custom_minimum_size = Vector2(clampf(image_w * 0.83, 58, 140), level_height)
 		option.add_theme_font_size_override("font_size", 13 if small else 15)
 	for action: Button in [_button, _change]:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		action.custom_minimum_size = Vector2(79, 42 if small else 50)
+		action.custom_minimum_size = Vector2(79, action_height)
 		action.add_theme_font_size_override("font_size", 17 if small else 22)
-	_copy.size.x = _home_box.size.x - 2.0 * _home_pad
 	_fit_copy()
 
 func _fit_copy() -> void:
 	# Wrapped labels publish their new minimum height after their width changes.
 	if _home:
 		var min_content := _copy.get_combined_minimum_size().y
-		var slot := _home_box
+		var space := maxf(0, _home_box.size.y - min_content)
+		var offset_y := space * 0.5
 		if _home_stacked:
-			var growth := clampf(min_content + _home_pad - slot.size.y, 0, maxf(0, slot.position.y - _art.position.y - 66))
-			slot.position.y -= growth
-			slot.size.y += growth
-			_art.size.y = maxf(60, slot.position.y - _art.position.y - 6)
-		var combined_h := minf(slot.size.y, min_content + _home_pad)
-		var pos := slot.position + Vector2(0, (slot.size.y - combined_h) * 0.5)
-		var below := _actions.get_combined_minimum_size().y + _action_gap.custom_minimum_size.y + 2 * _copy.get_theme_constant("separation")
-		_sheet.position = pos.round()
-		var top_pad := maxf(0, combined_h - min_content)
-		_sheet.size = Vector2(_home_box.size.x, min_content - below + top_pad + _home_pad)
-		_copy.position = _sheet.position + Vector2(_home_pad, top_pad)
-		_copy.size = Vector2(_home_box.size.x - 2.0 * _home_pad, min_content)
+			offset_y = space
+			_art.size.y = maxf(0, space - 8)
+		_copy.position = (_home_box.position + Vector2(0, offset_y)).round()
+		_copy.size = Vector2(_home_box.size.x, min_content)
 		return
 	_copy.size = _copy_space
 	if _side_padding > 0.0:

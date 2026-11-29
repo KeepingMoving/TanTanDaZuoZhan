@@ -20,6 +20,8 @@ func _run() -> void:
 	var profile := {"balance": 0, "owned": ["milk_frog", "basic"], "equipped": {"skin": "milk_frog", "trail": "basic"}}
 	page.open(profile, false)
 	await _settle()
+	_check(page._wallet.text == "0" and not page._hint.visible, "ordinary browsing shows just the balance and no instruction line")
+	_check(page._emblem.texture != null and page._stage.platform != null, "shop artwork loaded")
 	if not captures.is_empty() and DisplayServer.get_name() != "headless":
 		await _capture("shop_open")
 	var start: Vector2 = page._tiles.bean_bun.get_global_rect().get_center()
@@ -68,12 +70,14 @@ func _run() -> void:
 	profile.owned.append_array(["chubby", "bean_bun"])
 	page.resume(profile, true)
 	_check(page._slot == "trail" and page._preview_outfit == {"skin": "bean_bun", "trail": "stars"}, "connecting reset preview")
+	_check(page._wallet.text == "0" and not page._hint.visible, "connected browsing retains the compact wallet")
 	_check(root.gui_get_focus_owner() == page._page_buttons.shop, "return from connection page kept stale focus")
 	_check(page._primary.disabled and page._primary.text == "还差 80 币", "insufficient funds feedback")
 	profile.balance = 80
 	page.update_profile(profile, true)
 	await _tap("Primary")
 	_check(page._primary.text == "确认支付 80 币" and page._secondary.text == "取消", "purchase cost confirmation")
+	_check(page._hint.visible and page._hint.text.contains("余额"), "confirmation gives the remaining balance")
 	await _tap("Trial")
 	_check(page._primary.text == "解锁 · 80 币", "cancel purchase")
 	await _tap("Primary")

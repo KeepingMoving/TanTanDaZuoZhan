@@ -8,9 +8,9 @@ const DEEP := Color("#137e79")
 const GOLD := Color("#ffd85c")
 const WHITE := Color("#fafff8")
 
-static func backdrop(parent: Control) -> void:
+static func backdrop(parent: Control, scenery: Texture2D = SKY) -> void:
 	var sky := TextureRect.new()
-	sky.texture = SKY
+	sky.texture = scenery
 	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE

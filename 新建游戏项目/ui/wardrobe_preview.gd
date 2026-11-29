@@ -6,6 +6,7 @@ const Catalog := preload("res://cosmetics/catalog.tres")
 const STEP := 1.0 / 60.0
 var ball := Ball.new()
 var title_space := 0.0
+var platform: Texture2D
 var _skin := "milk_frog"
 var _trail := "basic"
 var _pose := "still"
@@ -37,6 +38,7 @@ class TrailIcon extends Control:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var light := Gradient.new()
 	light.offsets = PackedFloat32Array([0.0, 0.57, 1.0])
 	light.colors = PackedColorArray([Color("#fffcdfdc"), Color("#fff5c59a"), Color("#fff2a600")])
@@ -59,9 +61,11 @@ func outfit(skin: String, trail: String) -> void:
 	if is_visible_in_tree() and is_inside_tree():
 		if _arrival:
 			_arrival.kill()
-		ball.modulate.a = 0.58
-		_arrival = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		ball.modulate.a = 0.70
+		ball.scale = Vector2.ONE * 0.93
+		_arrival = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_arrival.tween_property(ball, "modulate:a", 1.0, 0.16)
+		_arrival.tween_property(ball, "scale", Vector2.ONE, 0.23)
 	_reset_motion()
 	queue_redraw()
 
@@ -69,11 +73,16 @@ func motion(id: String) -> void:
 	_pose = id
 	_reset_motion()
 
+func _display_radius() -> float:
+	return minf(size.x * 0.25, maxf(0, size.y - title_space) * 0.32)
+
 func _radius() -> float:
-	var display_radius := minf(size.x * 0.25, maxf(0, size.y - title_space) * 0.32)
-	return display_radius * 0.56 if _pose in ["roll", "bounce"] else display_radius
+	return _display_radius() * 0.56 if _pose in ["roll", "bounce"] else _display_radius()
 
 func _origin() -> Vector2:
+	if platform:
+		var lift := (_display_radius() - _radius()) * 0.91
+		return Vector2(size.x * 0.5, title_space + (size.y - title_space) * 0.45 + lift)
 	return Vector2(size.x * 0.50, title_space + (size.y - title_space) * 0.54)
 
 func _reset_motion() -> void:
@@ -97,7 +106,7 @@ func _process(delta: float) -> void:
 func _sample_motion() -> void:
 	_age += STEP
 	var point := _origin()
-	var span := size.x * 0.30
+	var span := size.x * (0.26 if platform else 0.30)
 	match _pose:
 		"roll":
 			point.x += span * sin(_age * 4.1)
@@ -116,14 +125,16 @@ func _sample_motion() -> void:
 	ball.advance(point, (point - ball.position) / STEP, STEP)
 
 func _draw() -> void:
-	if size.x < 1.0 or size.y < 1.0:
+	if size.x < 1.0 or size.y <= title_space:
 		return
 	var tint: Color = Catalog.item(ball.skin_id).preview_color
 	var center := _origin()
 	var orbit := minf(size.x * 0.40, (size.y - title_space) * 0.48)
 	var halo_center := center - Vector2(0, orbit * 0.08)
+	if platform:
+		halo_center.y = title_space + (size.y - title_space) * 0.42
 	draw_texture_rect(_glow, Rect2(halo_center - Vector2.ONE * orbit * 1.45, Vector2.ONE * orbit * 2.9), false)
-	draw_arc(halo_center, orbit, 0, TAU, 96, Color("#fffde07a"), 3, true)
+	draw_arc(halo_center, orbit, 0, TAU, 96, Color("#fffde07a"), 2, true)
 	draw_arc(halo_center, orbit * 1.06, -0.81 * PI, 0.15 * PI, 64, Color("#ffffffaa"), 1.4, true)
 	for offset: Vector2 in [Vector2(-0.91, -0.50), Vector2(0.90, -0.64), Vector2(1.10, 0.08)]:
 		var spark := halo_center + orbit * offset
@@ -134,6 +145,14 @@ func _draw() -> void:
 		draw_colored_polygon(points, Color("#fffcea"))
 	var base := center + Vector2(0, _radius() * 0.93)
 	var radius := minf(size.x * 0.36, orbit * 1.05)
+	if platform:
+		var stand_width := minf(size.x * 0.75, (size.y - base.y) * 5.6)
+		var extent := platform.get_size() * (stand_width / platform.get_width())
+		draw_set_transform(base + Vector2(0, extent.y * 0.43), 0.0, Vector2(1, 0.12))
+		draw_circle(Vector2.ZERO, stand_width * 0.43, Color("#47342229"), true, -1, true)
+		draw_set_transform(Vector2.ZERO)
+		draw_texture_rect(platform, Rect2(base - Vector2(extent.x * 0.5, extent.y * 0.43), extent), false)
+		return
 	draw_set_transform(base + Vector2(0, 8), 0.0, Vector2(1, 0.16))
 	draw_circle(Vector2.ZERO, radius, Color("#378f95"), true, -1, true)
 	draw_set_transform(base + Vector2(0, 4), 0.0, Vector2(1, 0.16))
