@@ -1,0 +1,23 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://app/drum_game.gd" id="1_game"]
+[ext_resource type="Script" path="res://arena/drum_court.gd" id="2_court"]
+[ext_resource type="Script" path="res://input/sling_input.gd" id="3_sling"]
+[ext_resource type="Script" path="res://ui/drum_hud.gd" id="4_hud"]
+[ext_resource type="Resource" path="res://modes/drum/drum_tuning.tres" id="5_rules"]
+
+[node name="DrumGame" type="Node2D"]
+script = ExtResource("1_game")
+tuning = ExtResource("5_rules")
+
+[node name="Court" type="Node2D" parent="."]
+script = ExtResource("2_court")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(740, 420)
+
+[node name="Sling" type="Node" parent="."]
+script = ExtResource("3_sling")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("4_hud")
