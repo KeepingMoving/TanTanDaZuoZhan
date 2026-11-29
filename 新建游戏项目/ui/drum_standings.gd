@@ -1,77 +1,192 @@
 extends Control
-
-const Ball = preload("res://ball/milk_ball.gd")
-const INK := Color("#234943")
-const MUTED := Color("#45665e")
-const SELF_INK := Color("#1167a4")
+## Renders only the leaders and local seat during play; the results scroll shows every entrant.
+const Ball := preload("res://ball/milk_ball.gd")
+const WHITE := Color("#fff8e6")
+const MUTED := Color("#b4d1d3")
+const BLUE := Color("#9ddeff")
+const GOLD := Color("#ffd780")
+const INK := Color("#183e49")
+const SEAT_MEDALS := [Color("#ffd780"), Color("#d2e2e3"), Color("#ecb38d")]
 const STATE_TEXT := {"withdrawn": "中退", "disconnected": "掉线", "eliminated": "淘汰"}
+const SWAP_SECONDS := 0.20
+const RESULT_ROW_HEIGHT := 25.0
 
 var rows: Array[Dictionary] = []
 var final_board := false
-var my_seat := 0
-var unit := "分"
+var my_seat := 0:
+	set(value):
+		my_seat = value
+		queue_redraw()
+var unit := "分":
+	set(value):
+		unit = value
+		queue_redraw()
 var regular: Font
 var bold: Font
+
+var _seats := PackedInt32Array()
+var _displayed_values := []
+var _starts := {}
+var _elapsed := SWAP_SECONDS
+var _name_lines := {}
+var _name_styles := {}
 
 func configure(is_final: bool, regular_font: Font, bold_font: Font) -> void:
 	final_board = is_final
 	regular = regular_font
 	bold = bold_font
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_process(false)
+	visibility_changed.connect(_finish_hidden_motion)
 
 func set_standings(ordered: Array[Dictionary]) -> void:
-	rows.clear()
+	var visible_rows: Array[Dictionary] = []
+	var seats := PackedInt32Array()
+	var values := []
 	for row in ordered:
-		if final_board or rows.size() < 3 or row.seat == my_seat:
-			rows.append(row)
-	# The final board's ScrollContainer can accommodate larger practice rosters.
+		if final_board or visible_rows.size() < 3 or row.seat == my_seat:
+			visible_rows.append(row)
+			seats.append(row.seat)
+			values.append([row.seat, row.rank, row.name, _points(row), row.get("color"), row.get("status", "")])
+	if seats != _seats:
+		_start_reorder(seats)
+	rows = visible_rows
 	if final_board:
-		custom_minimum_size.y = 29 + 18 * rows.size()
+		custom_minimum_size.y = 36 + RESULT_ROW_HEIGHT * rows.size()
+	# Snapshots also carry survival time and combo history. Neither changes these rows.
+	if values != _displayed_values:
+		_displayed_values = values
+		queue_redraw()
+
+func _points(row: Dictionary) -> int:
+	return int(row.get("rank_lives", row.score) if final_board else row.score)
+
+func _start_reorder(next: PackedInt32Array) -> void:
+	var starts := {}
+	if not final_board and not _seats.is_empty() and not next.is_empty() and is_visible_in_tree():
+		for index in next.size():
+			var seat := next[index]
+			var old_index := _seats.find(seat)
+			if old_index >= 0:
+				starts[seat] = _lane(seat, old_index)
+	_elapsed = 0.0 if not starts.is_empty() else SWAP_SECONDS
+	_starts = starts
+	_seats = next
+	set_process(_elapsed < SWAP_SECONDS)
+
+func _lane(seat: int, index: int) -> float:
+	if _elapsed >= SWAP_SECONDS:
+		return float(index)
+	var start := float(_starts.get(seat, index))
+	var t := _elapsed / SWAP_SECONDS
+	return lerpf(start, index, 1.0 - pow(1.0 - t, 3.0))
+
+func _process(delta: float) -> void:
+	_elapsed = minf(SWAP_SECONDS, _elapsed + delta)
+	if _elapsed >= SWAP_SECONDS:
+		_starts.clear()
+		set_process(false)
 	queue_redraw()
 
+func _finish_hidden_motion() -> void:
+	if not is_visible_in_tree():
+		_elapsed = SWAP_SECONDS
+		_starts.clear()
+		set_process(false)
+
 func _draw() -> void:
-	if not bold:
+	if not bold or size.x < 50 or size.y < 24:
 		return
-	var pad := 10.0 if size.x >= 145 else 5.0
-	var heading_size := 16 if final_board else 13
+	var pad := 8.0 if size.x < 170 else 11.0
+	var top := 30.0 if final_board else 24.0
+	var compact := size.x < 165
 	var heading := "最终排名" if final_board else "实时排名"
-	var available := size.x - 2 * pad
-	draw_string(bold, Vector2(pad, 19), heading, HORIZONTAL_ALIGNMENT_LEFT, available, heading_size, INK)
-	draw_string(regular, Vector2(pad, 19), unit, HORIZONTAL_ALIGNMENT_RIGHT, available, 12, MUTED)
-	var count := maxi(rows.size(), 1)
-	var row_h := minf(32 if final_board else 20, (size.y - 27) / count)
-	var y := 24.0
-	for row in rows:
-		var seat := int(row.seat)
-		var ink: Color = row.get("color", Ball.seat_color(seat))
-		var status: String = row.get("status", "")
-		var center_y := y + row_h * 0.5
-		var font_size := 12 if size.x < 143 or row_h < 20 else 15
-		var base_y := center_y + (regular.get_ascent(font_size) - regular.get_descent(font_size)) * 0.5
-		if seat == my_seat:
-			draw_rect(Rect2(2, y, size.x - 4, row_h), Color("#5abeff25"))
-		draw_string(bold, Vector2(pad, base_y), str(row.rank), HORIZONTAL_ALIGNMENT_LEFT, 20, font_size, INK)
-		var dot_x := pad + 20
-		draw_circle(Vector2(dot_x, center_y), 3.5, ink, true, -1, true)
-		var score := str(row.get("rank_lives", row.score)) if final_board else str(row.score)
-		var score_w := ceilf(bold.get_string_size(score, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-		var name_x := dot_x + 8
-		var name_width := size.x - pad - score_w - 5 - name_x
-		var display_name := str(row.name)
-		if STATE_TEXT.has(status):
-			var state_font_size := mini(font_size, 11)
-			var state_text: String = STATE_TEXT[status]
-			var state_width := regular.get_string_size(state_text, HORIZONTAL_ALIGNMENT_LEFT, -1, state_font_size).x
-			draw_string(regular, Vector2(name_x, base_y), state_text, HORIZONTAL_ALIGNMENT_RIGHT,
-					name_width, state_font_size, MUTED)
-			name_width -= state_width + 3
-		var text_color := SELF_INK if seat == my_seat else (MUTED if not status.is_empty() else INK)
-		if name_width > 0:
-			if regular.get_string_size(display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > name_width:
-				while not display_name.is_empty() and regular.get_string_size(display_name + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > name_width:
-					display_name = display_name.left(-1)
-				display_name += "…"
-			draw_string(regular, Vector2(name_x, base_y), display_name, HORIZONTAL_ALIGNMENT_LEFT,
-					name_width, font_size, text_color)
-		draw_string(bold, Vector2(pad, base_y), score, HORIZONTAL_ALIGNMENT_RIGHT, available, font_size, INK)
-		y += row_h
+	var middle := top * 0.53
+	var crest := Vector2(pad, middle)
+	draw_rect(Rect2(crest.x, crest.y - 1, 3, 6), GOLD)
+	draw_rect(Rect2(crest.x + 4, crest.y - 6, 3, 11), GOLD)
+	draw_rect(Rect2(crest.x + 8, crest.y - 3, 3, 8), GOLD)
+	var heading_size := 15 if final_board else (12 if compact else 14)
+	var label_x := pad + 17.0
+	_draw_text(bold, heading, Rect2(label_x, 0, size.x - label_x - pad, top), heading_size, WHITE)
+	_draw_text(regular, "生命" if unit == "命" else "得分", Rect2(pad, 0, size.x - pad * 2, top), 11, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	if unit == "命":
+		var heart := Vector2(size.x - pad - regular.get_string_size("生命", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x - 8, middle)
+		var coral := Color("#ffaea6")
+		draw_circle(heart + Vector2(-2, -1.5), 2.6, coral, true, -1, true)
+		draw_circle(heart + Vector2(2, -1.5), 2.6, coral, true, -1, true)
+		draw_colored_polygon(PackedVector2Array([heart + Vector2(-4.5, -1), heart + Vector2(4.5, -1), heart + Vector2(0, 4.2)]), coral)
+	draw_line(Vector2(pad, top), Vector2(size.x - pad, top), Color("#b4e3d939"), 1)
+	var row_h := RESULT_ROW_HEIGHT if final_board else minf(23.0, (size.y - top - 5.0) / maxi(1, rows.size()))
+	if row_h <= 0:
+		return
+	for i in rows.size():
+		var row := rows[i]
+		var y := top + 2 + row_h * _lane(int(row.seat), i)
+		var is_moving := _starts.has(row.seat) and not is_equal_approx(float(_starts[row.seat]), float(i))
+		_draw_entry(row, Rect2(pad, y, size.x - pad * 2, row_h), compact, is_moving)
+
+func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -> void:
+	var seat := int(row.seat)
+	var rank := int(row.rank)
+	var mine := seat == my_seat
+	var center := rect.get_center()
+	var status: String = STATE_TEXT.get(row.get("status", ""), "")
+	var text_size := 12 if compact or rect.size.y < 20 else 14
+	var name_color := BLUE if mine else (MUTED if not status.is_empty() else WHITE)
+	if mine or is_moving:
+		# A solid moving strip keeps names legible as two rows cross.
+		var strip_color := Color("#245a72") if mine else INK
+		_capsule(Rect2(rect.position.x - 3, rect.position.y + 1, rect.size.x + 6, rect.size.y - 2), strip_color)
+	var radius := minf(8.4, rect.size.y * 0.36)
+	var medal := Vector2(rect.position.x + radius, center.y)
+	if rank >= 1 and rank <= SEAT_MEDALS.size():
+		draw_circle(medal, radius, SEAT_MEDALS[rank - 1], true, -1, true)
+	_draw_text(bold, str(rank), Rect2(medal.x - radius, rect.position.y, 2 * radius, rect.size.y),
+			11 if rank < 10 else 10, INK if rank <= 3 else MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var dot := Vector2(medal.x + radius + 6, center.y)
+	var color: Color = row.get("color", Ball.seat_color(seat))
+	draw_circle(dot, 4.0, Color("#f0ffffb5"), true, -1, true)
+	draw_circle(dot, 3.1, color, true, -1, true)
+	var points := str(_points(row))
+	var right := rect.end.x - 2
+	var score_width := ceilf(bold.get_string_size(points, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x)
+	_draw_text(bold, points, Rect2(right - score_width, rect.position.y, score_width, rect.size.y),
+			text_size, GOLD if rank == 1 else WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	right -= score_width + 5
+	if not status.is_empty():
+		var status_width := regular.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var status_box := Rect2(right - status_width - 5, center.y - 7, status_width + 5, 14)
+		_capsule(status_box, Color("#344f58"))
+		_draw_text(regular, status, status_box, 10, Color("#ffdcc3"), HORIZONTAL_ALIGNMENT_CENTER)
+		right = status_box.position.x - 3
+	var name_x := dot.x + 7
+	var name_width := floori(right - name_x)
+	if name_width > 0:
+		_draw_name(seat, str(row.name), Vector2(name_x, center.y), name_width, text_size, name_color)
+
+func _draw_name(seat: int, value: String, middle: Vector2, width: int, font_size: int, color: Color) -> void:
+	# Let the text server measure graphemes and ellipsize once per text/width change.
+	var style := [value, font_size, width, seat == my_seat]
+	if _name_styles.get(seat) != style:
+		var line := TextLine.new()
+		line.add_string(value, bold if seat == my_seat else regular, font_size)
+		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		line.width = width
+		_name_lines[seat] = line
+		_name_styles[seat] = style
+	var line: TextLine = _name_lines[seat]
+	line.draw(get_canvas_item(), Vector2(middle.x, roundf(middle.y - line.get_size().y * 0.5)), color)
+
+func _draw_text(font: Font, text: String, rect: Rect2, font_size: int, color: Color,
+		align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var baseline := rect.get_center().y + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
+	draw_string(font, Vector2(rect.position.x, roundf(baseline)), text, align, rect.size.x, font_size, color)
+
+func _capsule(rect: Rect2, color: Color) -> void:
+	var r := minf(rect.size.y, rect.size.x) * 0.5
+	var left := Vector2(rect.position.x + r, rect.get_center().y)
+	var right := Vector2(rect.end.x - r, left.y)
+	draw_rect(Rect2(left.x, rect.position.y, right.x - left.x, rect.size.y), color)
+	draw_circle(left, r, color, true, -1, true)
+	draw_circle(right, r, color, true, -1, true)

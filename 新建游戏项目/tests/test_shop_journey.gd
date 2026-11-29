@@ -81,7 +81,7 @@ func _try_once(skin: String, trail: String) -> bool:
 		return false
 	if not await _shop_click("Item_" + skin) or not await _shop_click("Slot_trail") or not await _shop_click("Item_" + trail):
 		return false
-	if not await _shop_click("Trial") or not await _press("开始击鼓"):
+	if not await _shop_click("Trial") or not await _press("开始" + Modes.title("drum")):
 		return false
 	var actor: Node = game.court._balls[0].view
 	_check(actor.skin_id == skin and actor.trail_id == trail, "practice applies both trial slots")

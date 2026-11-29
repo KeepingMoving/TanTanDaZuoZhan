@@ -11,6 +11,10 @@ const STAR := [Vector2(0,-1), Vector2(0.26,-0.38), Vector2(0.95,-0.31),
 	Vector2(0.43,0.14), Vector2(0.59,0.81), Vector2(0,0.46),
 	Vector2(-0.59,0.81), Vector2(-0.43,0.14), Vector2(-0.95,-0.31), Vector2(-0.26,-0.38)]
 static var _star_shape := PackedVector2Array(STAR)
+static var _arrow_tip := PackedVector2Array([Vector2(0, 0), Vector2(-16, 8), Vector2(-12, 0), Vector2(-16, -8)])
+const SIGHT_INK := Color("#163e50")
+const SIGHT_MINT := Color("#9af7dc")
+const SIGHT_GOLD := Color("#ffcd63")
 const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
 const SELF_NAME_COLOR := Color("#71cfff")
@@ -222,27 +226,43 @@ func _draw() -> void:
 	draw_texture_rect(_body.portrait, Rect2(-body_size * 0.5, body_size), false)
 	draw_set_transform(Vector2.ZERO)
 	if _cooldown > 0.0:
+		if _mine():
+			draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5, -PI * 0.5 + TAU * _cooldown, 40, SIGHT_INK, 4.5, true)
 		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
-			-PI * 0.5 + TAU * _cooldown, 40, Color("#368878"), 2.5, true)
+			-PI * 0.5 + TAU * _cooldown, 40, SIGHT_MINT, 2.5, true)
 	if _charge > 0.0:
+		if _mine():
+			draw_arc(Vector2.ZERO, _radius + 6.0, 0.0, TAU, 48, SIGHT_INK, 5.5, true)
 		draw_arc(Vector2.ZERO, _radius + 6.0, -PI * 0.5,
-			-PI * 0.5 + TAU * _charge, 48, Color("#ffcb58"), 3.4, true)
+			-PI * 0.5 + TAU * _charge, 48, SIGHT_GOLD, 3.4, true)
 	if protection > 0.0:
 		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#1b596e"), 5.0, true)
 		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#bcffff"), 2.8, true)
 
 
 func _draw_arrow() -> void:
-	var reach := _radius + 24.0 + _power * (88.0 if _mine() else 38.0)
+	var mine := _mine()
+	var reach := _radius + 24.0 + _power * (88.0 if mine else 38.0)
+	var tail := _aim_direction * (_radius + 3.0)
+	var neck := _aim_direction * (reach - 10.0)
+	var accent := SIGHT_MINT.lerp(SIGHT_GOLD, _charge) if mine else _tint()
+	draw_line(tail, neck, SIGHT_INK if mine else CREAM, 5.0 if mine else 3.5, true)
+	draw_line(tail, neck, accent, 2.0, true)
+	if mine:
+		# Three lit studs give the player a consistent power scale on any court surface.
+		for tick in 3:
+			if _power < (tick + 1) / 3.0:
+				break
+			var notch := _aim_direction * (_radius + 9.0 + tick * 27.0)
+			draw_circle(notch, 3.5, SIGHT_INK, true, -1.0, true)
+			draw_circle(notch, 2.1, accent, true, -1.0, true)
 	var head := _aim_direction * reach
-	var normal := _aim_direction.orthogonal()
-	var accent := Color("#ed9759") if _charge >= 1.0 else _tint()
-	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, CREAM, 8.0, true)
-	draw_line(_aim_direction * _radius, head - _aim_direction * 7.0, accent, 4.4, true)
-	var shoulder := head - _aim_direction * 16.0
-	var arrow := PackedVector2Array([head, shoulder + normal * 7.0, shoulder - normal * 7.0])
-	draw_colored_polygon(arrow, accent)
-	draw_polyline(PackedVector2Array([arrow[1], head, arrow[2]]), CREAM, 2.0, true)
+	var tip_scale := 1.0 if mine else 0.72
+	draw_set_transform(head, _aim_direction.angle(), Vector2.ONE * tip_scale)
+	draw_colored_polygon(_arrow_tip, SIGHT_INK if mine else CREAM)
+	draw_set_transform(head - _aim_direction * 3.0, _aim_direction.angle(), Vector2.ONE * tip_scale * 0.65)
+	draw_colored_polygon(_arrow_tip, accent)
+	draw_set_transform(Vector2.ZERO)
 
 
 static func seat_color(id: int) -> Color:

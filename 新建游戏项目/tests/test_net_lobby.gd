@@ -98,8 +98,26 @@ func _run() -> void:
 	var ordered: Array[Dictionary] = []
 	for i in 6:
 		ordered.append({"seat": i, "name": "玩家 %d" % (i+1), "rank": i+1, "score": 600-100*i, "best_combo":8})
+	hud.show_play()
 	hud.update_standings(ordered)
 	_check(hud._live_board.rows.back().seat == 3 and hud._live_board.rows.size() == 4, "online leaderboard keeps this player's seat")
+	var reordered := ordered.duplicate(true)
+	reordered[1].score = 650
+	var leader: Dictionary = reordered.pop_at(1)
+	reordered.push_front(leader)
+	reordered[0].rank = 1
+	reordered[1].rank = 2
+	hud.update_standings(reordered)
+	var board := hud._live_board
+	_check(board.rows.front().seat == 1 and is_equal_approx(board._lane(1, 0), 1.0), "rank changes immediately, row starts in its previous lane")
+	board._process(board.SWAP_SECONDS * 0.5)
+	var halfway := board._lane(1, 0)
+	hud.update_standings(reordered)
+	_check(halfway > 0.0 and halfway < 1.0 and is_equal_approx(board._lane(1, 0), halfway), "repeated snapshot preserves the active glide")
+	hud.update_standings(ordered)
+	_check(is_equal_approx(board._lane(1, 1), halfway), "another lead change starts from the visible position")
+	board._process(board.SWAP_SECONDS)
+	_check(not board.is_processing() and is_equal_approx(board._lane(1, 1), 1.0), "stationary rankings stop animating")
 	hud.show_result(300,8)
 	_check(hud._headline.text.contains("第 4 名") and hud._eyebrow.text.contains("在线") and hud._change.text == "返回大厅", "online personal result")
 	hud.show_paused()

@@ -19,6 +19,8 @@ const SKY := preload("res://ui/sky/cloud_sea.png")
 const Sound = preload("res://ui/drum_sound.gd")
 const Postcard = preload("res://ui/drum_postcard.gd")
 const Standings = preload("res://ui/drum_standings.gd")
+const Instrument := preload("res://ui/match/instrument.gd")
+const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const INK := Color("#193e59")
 const MUTED := Color("#40687a")
 const PAPER := Color("#fffdf3")
@@ -52,7 +54,7 @@ var _online_art := LobbyButtonArt.new()
 var _change := Button.new()
 var _boutique := preload("res://ui/sky/boutique_badge.gd").new()
 var _pause := Button.new()
-var _count_box: Panel
+var _count_box: Instrument
 var _count: Label
 var _paused := false
 var _postcard := Postcard.new()
@@ -71,22 +73,33 @@ var _home_box := Rect2()
 var _home_stacked := false
 var _entry_tween: Tween
 var _copy := VBoxContainer.new()
+var _sheet_header := HBoxContainer.new()
+var _sheet_title := Lettering.new()
 var _copy_space := Vector2.ZERO
 var _side_padding := 0.0
 var _preferred_card_height := 0.0
 var _available_card_height := 0.0
-var _brand: Panel
-var _brand_value: Label
+var _brand: Instrument
+var _skin_icon := TextureRect.new()
+var _mode_mark := Lettering.new()
+var _points_label: Label
+var _points_unit: Label
 var _online_seat := -1
 var _own_loops := -1
-var _clock: Panel
+var _clock: Instrument
 var _ranking: Panel
-var _combo_box: Panel
+var _combo_box: Instrument
 var _hint_box: Panel
 var _items_box: Panel
-var _items: Label
+var _grow_chip: Instrument
+var _speed_chip: Instrument
+var _grow_label: Label
+var _speed_label: Label
 var _pickup_box: Panel
 var _pickup: Label
+var _pause_glyph := Instrument.new()
+var _count_tween: Tween
+var _notice_tween: Tween
 var _pickup_timer := Timer.new()
 var _shown_big := -1
 var _shown_speed := -1
@@ -99,7 +112,6 @@ var _description: Label
 var _detail: Label
 var _combo_tween: Tween
 var _results := false
-var _in_ice := false
 var _seconds_left := 0
 var _ice_caption := "双倍"
 
@@ -139,45 +151,74 @@ func _ready() -> void:
 	show_intro()
 
 func _build_play_hud() -> void:
-	_brand = _panel(_play, PAPER)
-	_brand_value = _stat(_brand, "弹弹大作战", "离线击鼓")
-	_clock = _panel(_play, PAPER)
-	_time = _stat(_clock, "常规时间", "03:00")
-	_phase = _clock.get_node("Caption")
-	_ranking = _panel(_play, PAPER)
+	_brand = _instrument(_play, "player", 19)
+	_skin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_skin_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_skin_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_skin_icon.texture = _postcard.portrait
+	_brand.add_child(_skin_icon)
+	_brand.add_child(_mode_mark)
+	_points_label = _label(_brand, "0", 26, Instrument.IVORY, true)
+	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_points_unit = _label(_brand, "分", 12, Instrument.GOLD, true)
+	_clock = _instrument(_play, "timer", 19)
+	_time = _label(_clock, "03:00", 27, Instrument.IVORY, true)
+	_phase = _label(_clock, "", 12, Instrument.GOLD, true)
+	for line in [_time, _phase]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ranking = _instrument(_play, "ranking", 15)
 	_live_board.configure(false, _font, _bold)
 	_ranking.add_child(_live_board)
 	_live_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause.text = "暂停"
-	_style_button(_pause, false)
+	_pause.tooltip_text = "暂停比赛"
+	_pause.accessibility_name = "暂停比赛"
+	_pause.add_theme_font_override("font", _bold)
+	_pause.add_theme_font_size_override("font_size", 14)
+	_button_palette(_pause, Instrument.BODY, Instrument.RIM, Instrument.IVORY)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		_pause.get_theme_stylebox(state).content_margin_right = 9
+	_pause.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_pause.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_play.add_child(_pause)
+	_pause_glyph.build("pause")
+	_pause_glyph.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_pause.add_child(_pause_glyph)
 	_pause.pressed.connect(func() -> void: pause_requested.emit())
-	_count_box = _panel(_play, INK, 20)
+	_count_box = _instrument(_play, "count", 48)
 	_count = _pill_label(_count_box, "", PAPER, true)
-	_count.add_theme_font_size_override("font_size", 38)
+	_count.add_theme_font_size_override("font_size", 42)
 	_count_box.hide()
-	_combo_box = _panel(_play, INK, 13)
-	_combo = _pill_label(_combo_box, "", PAPER, true)
-	_hint_box = _panel(_play, PAPER, 13)
-	_pill_label(_hint_box, "空白处反向拖动，松手弹射", MUTED)
-	_items_box = _panel(_play, PAPER, 13)
-	_items = _pill_label(_items_box, "", INK, true)
-	_pickup_box = _panel(_play, INK, 13)
-	_pickup = _pill_label(_pickup_box, "", PAPER, true)
+	_combo_box = _instrument(_play, "combo", 15)
+	_combo = _chip_label(_combo_box)
+	_hint_box = _instrument(_play, "guide", 15)
+	_pill_label(_hint_box, "反向拖动  ·  松手弹射", Instrument.IVORY)
+	_items_box = Panel.new()
+	_items_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_items_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(_items_box)
+	_grow_chip = _instrument(_items_box, "grow", 14)
+	_grow_chip.accent = Instrument.PINK
+	_grow_label = _chip_label(_grow_chip)
+	_speed_chip = _instrument(_items_box, "speed", 14)
+	_speed_chip.accent = Instrument.BLUE
+	_speed_label = _chip_label(_speed_chip)
+	_pickup_box = _instrument(_play, "notice", 15)
+	_pickup = _chip_label(_pickup_box)
 
-func _stat(panel: Panel, caption: String, value: String) -> Label:
-	var name_label := _label(panel, caption, 13, MUTED)
-	name_label.name = "Caption"
-	var value_label := _label(panel, value, 24, INK, true)
-	for line: Label in [name_label, value_label]:
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		line.anchor_right = 1.0
-	name_label.anchor_bottom = 0.43
-	name_label.offset_top = 3
-	value_label.anchor_top = 0.39
-	value_label.anchor_bottom = 1.0
-	value_label.offset_bottom = -3
-	return value_label
+func _instrument(parent: Control, kind: String, radius: int) -> Instrument:
+	var part := Instrument.new()
+	part.build(kind, radius)
+	parent.add_child(part)
+	return part
+
+func _chip_label(parent: Panel) -> Label:
+	var line := _pill_label(parent, "", Instrument.IVORY, true)
+	line.offset_left = 26
+	line.offset_right = -6
+	line.add_theme_font_size_override("font_size", 13)
+	return line
 
 func _pill_label(panel: Panel, value: String, color: Color, bold: bool = false) -> Label:
 	var label := _label(panel, value, 15, color, bold)
@@ -201,6 +242,13 @@ func _build_card() -> void:
 	_art.add_child(_final_scroll)
 	_final_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_final_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scrollbar := _final_scroll.get_v_scroll_bar()
+	var track := _surface(Color("#11313c"), 4)
+	track.content_margin_left = 4
+	track.content_margin_right = 4
+	scrollbar.add_theme_stylebox_override("scroll", track)
+	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		scrollbar.add_theme_stylebox_override(state, _surface(Instrument.RIM if state == "grabber" else Instrument.MINT, 4))
 	_final_board.configure(true, _font, _bold)
 	_final_scroll.add_child(_final_board)
 	_final_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,7 +260,7 @@ func _build_card() -> void:
 	var modes_group := ButtonGroup.new()
 	for id: String in Modes.ENTRIES:
 		var tab := ModeCard.new()
-		tab.configure(id, Modes.title(id), _bold, modes_group)
+		tab.configure(id, Modes.title(id), modes_group)
 		_mode_buttons.add_child(tab)
 		tab.button_pressed = id == selected_mode
 		tab.pressed.connect(_select_mode.bind(id))
@@ -221,7 +269,11 @@ func _build_card() -> void:
 	_menu.add_child(_copy)
 	_copy.minimum_size_changed.connect(_fit_copy, CONNECT_DEFERRED)
 	_copy.add_child(_mode_buttons)
-	_eyebrow = _label(_copy, "", 15, CORAL, true)
+	_copy.add_child(_sheet_header)
+	_sheet_title.custom_minimum_size = Vector2(115, 31)
+	_sheet_header.add_child(_sheet_title)
+	_sheet_header.add_theme_constant_override("separation", 9)
+	_eyebrow = _label(_sheet_header, "", 13, MUTED, true)
 	_headline = _label(_copy, "", 40, INK, true)
 	_description = _label(_copy, "", 18, INK)
 	_detail = _label(_copy, "", 15, MUTED)
@@ -308,6 +360,7 @@ func set_outfit(skin: String, trail: String, trying := false) -> void:
 	if product == null or product.slot != "skin":
 		product = Catalog.item(Catalog.DEFAULT_SKIN)
 	_postcard.portrait = product.portrait
+	_skin_icon.texture = product.portrait
 	_postcard.avatar_button.accessibility_name = "%s，打开商店与衣柜" % product.label
 	_boutique.tooltip_text = "商店与衣柜"
 	if trying:
@@ -322,7 +375,15 @@ func set_playing_mode(id: String) -> void:
 	_playing_mode = id
 	for board in [_live_board, _final_board]:
 		board.unit = "命" if id == "escape" else "分"
-	_brand_value.text = ("在线" if _online_seat >= 0 else "离线") + Modes.title(id)
+	_mode_mark.texture = Lettering.texture_for(id)
+	_mode_mark.accessibility_name = Modes.title(id)
+	_sheet_title.texture = _mode_mark.texture
+	_sheet_title.accessibility_name = _mode_mark.accessibility_name
+	_points_unit.text = "命" if id == "escape" else "分"
+	_brand.accent = Lettering.ACCENTS[id]
+	_combo_box.accent = _brand.accent
+	_brand.queue_redraw()
+	_combo_box.queue_redraw()
 
 func _activate_card() -> void:
 	if _paused:
@@ -361,7 +422,10 @@ func show_intro(_round_seconds: int = 180, _ice_seconds: int = 30, multiplier: i
 
 func update_standings(rows: Array[Dictionary], live_update := false) -> void:
 	_standings.assign(rows)
+	var previous_count := _live_board.rows.size()
 	_live_board.set_standings(rows)
+	if _live_board.rows.size() != previous_count:
+		_size_live_board()
 	if _playing_mode == "paint":
 		for row in rows:
 			if row.seat != maxi(0, _online_seat):
@@ -380,6 +444,9 @@ func set_online_seat(seat: int) -> void:
 		board.set_standings(_standings)
 	set_playing_mode(_playing_mode)
 	_pause.text = "菜单" if seat >= 0 else "暂停"
+	_pause.accessibility_name = "对局菜单" if seat >= 0 else "暂停比赛"
+	_pause.tooltip_text = _pause.accessibility_name
+	_pause_glyph.update_dial(1 if seat >= 0 else 0, Instrument.IVORY)
 
 func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "") -> void:
 	_set_home(false)
@@ -421,7 +488,7 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 				summary = "%s %d 条命   ·   存活 %.1f 秒" % [life_text, row.get("rank_lives", score), row.get("survival", 0.0)]
 	if not wallet_text.is_empty():
 		winner += "\n" + wallet_text
-	_show_card(_brand_value.text + "   /   本局结算", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
+	_show_card("在线结算" if _online_seat >= 0 else "自由练习", "你获得第 %d 名" % my_rank, summary, winner, "再来一局")
 	_animate_card()
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
@@ -429,6 +496,7 @@ func _show_card(eyebrow: String, title: String, body: String, detail: String, ac
 	_headline.text = title
 	_description.text = body
 	_detail.text = detail
+	_detail.visible = not detail.is_empty()
 	_button.text = action
 	_play.hide()
 	_shade.visible = not _home
@@ -443,6 +511,7 @@ func _set_home(value: bool) -> void:
 	_sky.visible = value
 	_tag.visible = value
 	_best_badge.visible = value
+	_sheet_header.visible = not value
 	for label: Label in [_eyebrow, _headline, _description, _detail]:
 		label.visible = not value
 	_practice_art.visible = value
@@ -455,7 +524,7 @@ func _set_home(value: bool) -> void:
 	else:
 		_actions.vertical = false
 		_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true, Color.WHITE))
-		_art.add_theme_stylebox_override("panel", _surface(MINT, 16))
+		_art.add_theme_stylebox_override("panel", _surface(Instrument.BODY, 16, false, Instrument.RIM))
 	_style_button(_button, true)
 	_style_button(_change, false)
 	for action: Button in [_button, _change]:
@@ -479,6 +548,9 @@ func show_play() -> void:
 	_boutique.hide()
 	_mode_buttons.hide()
 	_own_loops = -1
+	_phase.text = ""
+	_count.text = ""
+	_points_label.text = "0"
 	_results = false
 	_paused = false
 	_count_box.hide()
@@ -496,7 +568,16 @@ func show_play() -> void:
 
 func show_countdown(seconds: int) -> void:
 	_count_box.visible = seconds > 0
+	if seconds <= 0 or _count.text == str(seconds):
+		return
 	_count.text = str(seconds)
+	_count_box.update_dial(seconds, _brand.accent)
+	if _count_tween:
+		_count_tween.kill()
+	_count.pivot_offset = _count_box.size * 0.5
+	_count.scale = Vector2.ONE * 1.18
+	_count_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_count_tween.tween_property(_count, "scale", Vector2.ONE, 0.19)
 
 func show_paused() -> void:
 	_set_home(false)
@@ -511,9 +592,9 @@ func show_paused() -> void:
 	_change.text = "离开比赛" if _online_seat >= 0 else "返回设置"
 	_change.show()
 	if _online_seat >= 0:
-		_show_card(_brand_value.text, "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
+		_show_card("在线对战", "对局菜单", "线上比赛仍在继续。", "离开比赛会放弃本局席位。", "继续对局")
 	else:
-		_show_card(_brand_value.text, "已暂停", "本局时间与选手位置已保留。", "返回设置可重新选择模式和难度。", "继续对局")
+		_show_card("自由练习", "已暂停", "剩余时间  " + _time.text, "", "继续对局")
 
 func hide_paused() -> void:
 	_paused = false
@@ -530,13 +611,12 @@ func update_items(big_remaining: float, speed_remaining: float) -> void:
 		return
 	_shown_big = big_seconds
 	_shown_speed = speed_seconds
-	var effects := PackedStringArray()
-	if big_seconds > 0:
-		effects.append("变大  %d 秒" % big_seconds)
-	if speed_seconds > 0:
-		effects.append("加速  %d 秒" % speed_seconds)
-	_items.text = "  ·  ".join(effects)
-	_items_box.visible = not effects.is_empty()
+	_grow_chip.visible = big_seconds > 0
+	_speed_chip.visible = speed_seconds > 0
+	_items_box.visible = _grow_chip.visible or _speed_chip.visible
+	_grow_label.text = "变大 %d 秒" % big_seconds
+	_speed_label.text = "加速 %d 秒" % speed_seconds
+	_layout_effects()
 
 func show_pickup(kind: StringName) -> void:
 	_sound.pickup(kind)
@@ -544,44 +624,58 @@ func show_pickup(kind: StringName) -> void:
 
 func _notice(message: String) -> void:
 	_pickup.text = message
+	if _notice_tween:
+		_notice_tween.kill()
 	_pickup_box.show()
+	_pickup_box.modulate.a = 0.55
+	_notice_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_notice_tween.tween_property(_pickup_box, "modulate:a", 1.0, 0.14)
 	_pickup_timer.start(1.2)
 
-func update_status(seconds_left: int, _score: int, combo: int, best_combo: int, ice: bool) -> void:
-	_seconds_left = seconds_left
+func update_status(seconds_left: int, score: int, combo: int, best_combo: int, ice: bool) -> void:
 	var safe_seconds := maxi(0, seconds_left)
-	@warning_ignore("integer_division")
-	_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
-	_combo.text = "%d 连击   ·   最高 %d" % [combo, best_combo]
-	_combo_box.visible = best_combo > 0
-	if _playing_mode != "drum":
-		_combo_box.show()
-		if _playing_mode == "paint":
-			_combo.text = "我的持地  %d 分" % _score
-			_phase.text = "新占双倍" if ice else "涂色时间"
-		else:
-			_combo.text = "剩余  %d  条命" % _score if _score > 0 else "已淘汰 · 观战中"
-			if _score == 0:
-				_hint_box.hide()
-	if _in_ice != ice or _playing_mode == "drum" and _phase.text not in ["常规时间", "冰面  ·  " + _ice_caption]:
-		_in_ice = ice
-		_clock.add_theme_stylebox_override("panel", _hud_surface(ICE if ice else PAPER, 14))
-		if _playing_mode == "drum":
-			_phase.text = "冰面  ·  %s" % _ice_caption if ice else "常规时间"
+	if _seconds_left != safe_seconds or _phase.text.is_empty():
+		@warning_ignore("integer_division")
+		_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
+	_seconds_left = safe_seconds
+	_points_label.text = str(score)
+	_brand.accessibility_name = "%s，%d %s" % [_mode_mark.accessibility_name, score, _points_unit.text]
+	if _playing_mode == "escape":
+		if score == 0:
+			_hint_box.hide()
+		return
+	var caption: String
+	if _playing_mode == "paint":
+		_combo.text = "闭环  %d 次" % maxi(_own_loops, 0)
+		_combo_box.visible = _own_loops > 0
+		caption = "新占双倍" if ice else "自由着色"
+	else:
+		_combo.text = "%d 连击  ·  最高 %d" % [combo, best_combo]
+		_combo_box.visible = best_combo > 0
+		caption = "冰面 · " + _ice_caption if ice else "常规时间"
+	_set_phase(caption, Instrument.BLUE if ice else _brand.accent)
+
+func _set_phase(caption: String, color: Color) -> void:
+	if _phase.text != caption:
+		var transition := not _phase.text.is_empty() and _play.is_visible_in_tree() and not _paused and not _results
+		_phase.text = caption
+		_phase.add_theme_color_override("font_color", color)
+		if transition:
+			_notice(caption)
+	_clock.update_dial(_seconds_left, color)
 
 func escape_status(state: Dictionary, seat: int) -> void:
 	if _playing_mode != "escape":
 		return
 	match state.phase:
-		"open": _phase.text = "安全时间"
-		"warning": _phase.text = "即将缩圈"
-		_: _phase.text = "最后缩圈" if _seconds_left <= 30 else "安全圈收缩"
+		"open": _set_phase("安全时间", Instrument.MINT)
+		"warning": _set_phase("即将缩圈", Instrument.GOLD)
+		_: _set_phase("最后缩圈" if _seconds_left <= 30 else "安全圈收缩", Instrument.PINK)
 	var health: int = state.lives[seat]
 	var grace := ceili(float(state.protected_left[seat]))
-	if grace > 0 and health > 0:
-		_combo.text = "%d 命   ·   保护 %d 秒" % [health, grace]
-	else:
-		_combo.text = "剩余  %d  条命" % health if health > 0 else "已淘汰 · 观战中"
+	_points_label.text = str(health)
+	_combo_box.visible = grace > 0 or health == 0
+	_combo.text = "复活保护  %d 秒" % grace if health > 0 else "已淘汰 · 观战中"
 
 func show_respawn() -> void:
 	_notice("出圈 · 已复活")
@@ -591,8 +685,11 @@ func hit_feedback(combo: int, _points: int) -> void:
 	if _combo_tween:
 		_combo_tween.kill()
 	_combo.modulate = Color("#ffd199")
-	_combo_tween = create_tween()
+	_points_label.pivot_offset = _points_label.size * 0.5
+	_points_label.scale = Vector2.ONE * 1.09
+	_combo_tween = create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	_combo_tween.tween_property(_combo, "modulate", Color.WHITE, 0.32)
+	_combo_tween.tween_property(_points_label, "scale", Vector2.ONE, 0.21)
 
 func other_drum_hit(combo: int, proximity: float) -> void:
 	_sound.rival_hit(combo, proximity)
@@ -772,26 +869,60 @@ func _fit_copy() -> void:
 		_copy.size.y = _art.size.y
 
 func _layout_play(area: Vector2) -> void:
-	var edge := clampf(minf(area.x, area.y) * 0.026, 8.0, 18.0)
-	var gap := 8.0
-	var bar_height := 52.0 if area.y < 420 or area.x < 450 else 60.0
-	var cell := (area.x - 2.0 * edge - 2.0 * gap) / 3.0
-	var brand_width := minf(cell, 150.0)
-	var rank_width := minf(cell, 155.0)
-	var clock_width := minf(cell, 134.0)
-	_place(_brand, edge, edge, brand_width, bar_height)
-	_place(_clock, (area.x - clock_width) * 0.5, edge, clock_width, bar_height)
-	var rank_height := 105.0
-	_place(_ranking, area.x - edge - rank_width, edge, rank_width, rank_height)
-	var bottom := area.y - edge - 40.0
-	var compact := area.x < 620
-	_place(_hint_box, (area.x - 210.0) * 0.5, bottom - (40 if compact else 0), 210, 34)
-	_place(_combo_box, edge, bottom, minf(160.0, area.x * 0.36), 34)
-	var effect_width := 199.0
-	_place(_items_box, area.x - edge - effect_width, edge + rank_height + gap, effect_width, 32)
-	_place(_pickup_box, edge, edge + bar_height + gap, 115, 32)
-	_place(_pause, area.x - edge - 64, bottom, 64, 40)
-	_place(_count_box, (area.x - 90) * 0.5, (area.y - 72) * 0.5, 90, 72)
+	var edge := clampf(minf(area.x, area.y) * 0.025, 8.0, 16.0)
+	var narrow := area.x < 490
+	var compact := area.y < 440 or narrow
+	var h := 52.0 if compact else 63.0
+	var player_w := 155.0 if compact else 185.0
+	var board_w := 148.0 if compact else 188.0
+	var clock_w := 117.0 if compact else 148.0
+	var clock_x := area.x - edge - clock_w if narrow else (area.x - clock_w) * 0.5
+	var board_y := edge + h + 9.0 if narrow else edge
+	_place(_brand, edge, edge, player_w, h)
+	var face_x := h * 0.47
+	var icon_size := h * 0.58
+	_place(_skin_icon, face_x - icon_size * 0.5, (h - icon_size) * 0.5, icon_size, icon_size)
+	var text_left := h * 0.90
+	var text_w := player_w - text_left - 8
+	_place(_mode_mark, text_left, 4, text_w, h * 0.45)
+	var score_top := h * 0.46
+	_points_label.add_theme_font_size_override("font_size", 20 if compact else 24)
+	_place(_points_label, text_left, score_top, text_w - 16, h - score_top - 2)
+	_place(_points_unit, player_w - 24, score_top + 1, 18, h - score_top - 2)
+	_place(_clock, clock_x, edge, clock_w, h)
+	var dial_w := h * 0.78
+	_time.add_theme_font_size_override("font_size", 21 if compact else 27)
+	_place(_time, dial_w, 1, clock_w - dial_w - 6, h * 0.60)
+	_place(_phase, dial_w - 2, h * 0.57, clock_w - dial_w - 2, h * 0.35)
+	_place(_ranking, area.x - edge - board_w, board_y, board_w, _ranking.size.y)
+	_size_live_board()
+	_place(_pickup_box, edge, edge + h + 8, 121, 29)
+	_place(_combo_box, edge, area.y - edge - 33, 148, 33)
+	var hint_w := 166.0
+	var tip_y := area.y - edge - (76.0 if area.x < 545 else 35.0)
+	_place(_hint_box, (area.x - hint_w) * 0.5, tip_y, hint_w, 32)
+	_place(_pause, area.x - edge - 70, area.y - edge - 44, 70, 44)
+	_place(_pause_glyph, 6, 0, 21, 44)
+	var count_w := 68 if compact else 84
+	_place(_count_box, (area.x - count_w) * 0.5, area.y * 0.43 - count_w * 0.5, count_w, count_w)
+
+func _size_live_board() -> void:
+	var row_height := 20.0 if _ranking.size.x < 170 else 23.5
+	_ranking.size.y = 30.0 + row_height * maxi(1, _live_board.rows.size())
+	_layout_effects()
+
+func _layout_effects() -> void:
+	if not _ranking or not _items_box:
+		return
+	var dual := _grow_chip.visible and _speed_chip.visible
+	var stack := _ranking.size.x < 170
+	var chip_w := 89.0
+	var chip_h := 29.0
+	var width := chip_w * 2 + 5 if dual and not stack else chip_w
+	var height := chip_h * 2 + 4 if dual and stack else chip_h
+	_place(_items_box, _ranking.position.x + _ranking.size.x - width, _ranking.position.y + _ranking.size.y + 7, width, height)
+	_place(_grow_chip, 0, 0, chip_w, chip_h)
+	_place(_speed_chip, width - chip_w, height - chip_h, chip_w, chip_h)
 
 func _panel(parent: Control, color: Color, radius: int = 14) -> Panel:
 	var panel := Panel.new()

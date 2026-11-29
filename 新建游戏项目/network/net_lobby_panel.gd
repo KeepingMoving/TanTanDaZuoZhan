@@ -1,5 +1,6 @@
 extends Control
 const Modes := preload("res://modes/match_modes.gd")
+const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const SkyStyle := preload("res://ui/sky_surface.gd")
 const Preview := preload("res://ui/wardrobe_preview.gd")
 ## A scrollable lobby sheet. All actions go through its controller.
@@ -208,9 +209,20 @@ func _row(options: Array, primary := true, parent: Control = null) -> void:
 			fill = SkyStyle.GOLD
 			ink = Color("#774710")
 		SkyStyle.button(button, fill, ink)
-		if button.disabled and str(option[1]).begins_with("mode_"):
+		if str(option[1]).begins_with("mode_"):
 			button.add_theme_stylebox_override("disabled", SkyStyle.box(SkyStyle.DEEP, 14, Color.WHITE, 2))
-			button.add_theme_color_override("font_disabled_color", Color.WHITE)
+			button.accessibility_name = button.text
+			button.clip_text = true
+			for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
+				button.add_theme_color_override(key, Color.TRANSPARENT)
+			var mark := Lettering.new()
+			mark.texture = Lettering.texture_for(str(option[1]).trim_prefix("mode_"))
+			button.add_child(mark)
+			mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			mark.offset_left = 5
+			mark.offset_right = -5
+			mark.offset_top = 3
+			mark.offset_bottom = -4
 		button.pressed.connect(func() -> void: action.emit(option[1]))
 		row.add_child(button)
 

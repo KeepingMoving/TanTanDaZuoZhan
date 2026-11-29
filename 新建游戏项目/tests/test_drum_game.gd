@@ -4,6 +4,7 @@ extends SceneTree
 ## Add --resize-check after -- to exercise live resizing of the same desktop window.
 
 const Game := preload("res://app/drum_game.gd")
+const ModeCatalog := preload("res://modes/match_modes.gd")
 const PersonalRecord := preload("res://profile/personal_record.gd")
 const RoundState := preload("res://modes/drum/drum_round.gd")
 const Settings := preload("res://modes/drum/drum_tuning.tres")
@@ -169,7 +170,7 @@ func _press_action(label: String) -> bool:
 	for button: Button in game.hud.find_children("*", "Button", true, false):
 		if button.text == label and button.is_visible_in_tree():
 			_click(button.get_global_rect().get_center())
-			if label == "开始击鼓" and game.screen == Game.Screen.INTRO:
+			if label == "开始" + ModeCatalog.title("drum") and game.screen == Game.Screen.INTRO:
 				var hovered := root.gui_get_hovered_control()
 				errors.append("Start click at %s over %s in %s, card %s" % [button.get_global_rect(),
 						hovered.get_path() if hovered else "outside", root.get_visible_rect(), game.hud.modal_card.get_global_rect()])
@@ -198,7 +199,7 @@ func _test_competitions() -> void:
 			player_outfit = {"skin": "milk_mouse", "trail": "stars"}
 			game._open_wardrobe()
 			game._shop_action("try", player_outfit)
-		if not await _press_action("开始击鼓"):
+		if not await _press_action("开始" + ModeCatalog.title("drum")):
 			return
 		game.suspended = false
 		_check(game.hud.selected_difficulty == level, "difficulty button did not select " + label)
@@ -295,7 +296,8 @@ func _resize_window(size_to_test: Vector2i) -> void:
 	root.size = size_to_test
 	await process_frame
 	await process_frame
-	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
 
 
 func _check_pickup_and_resize() -> void:

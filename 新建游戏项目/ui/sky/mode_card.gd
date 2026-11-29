@@ -2,6 +2,7 @@ extends Button
 ## The native button owns selection, focus and its accessible name. The painted scene
 ## inside it moves independently of the touch target.
 const COVER_SHADER := preload("res://ui/sky/mode_cover.gdshader")
+const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const COVERS := {
 	"drum": {"art": preload("res://ui/sky/modes/drum.webp"), "ink": Color("#852c22"), "motif": 0},
 	"paint": {"art": preload("res://ui/sky/modes/paint.webp"), "ink": Color("#552878"), "motif": 1},
@@ -10,13 +11,14 @@ const COVERS := {
 
 var _image := TextureRect.new()
 var _surface := ShaderMaterial.new()
-var _caption := Label.new()
+var _wordmark := Lettering.new()
 var _transition: Tween
 var _selected_amount := 0.0
 
-func configure(id: String, title: String, font: Font, group: ButtonGroup) -> void:
+func configure(id: String, title: String, group: ButtonGroup) -> void:
 	name = id
 	text = title
+	clip_text = true
 	accessibility_name = title
 	toggle_mode = true
 	button_group = group
@@ -38,18 +40,8 @@ func configure(id: String, title: String, font: Font, group: ButtonGroup) -> voi
 	_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_image)
 	_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_caption.text = title
-	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_caption.add_theme_font_override("font", font)
-	_caption.add_theme_color_override("font_color", Color("#fffdf2"))
-	_caption.add_theme_color_override("font_outline_color", ink.darkened(0.38))
-	_caption.add_theme_constant_override("outline_size", 3)
-	_caption.add_theme_color_override("font_shadow_color", Color("#20131b9c"))
-	_caption.add_theme_constant_override("shadow_offset_y", 2)
-	_caption.add_theme_constant_override("shadow_offset_x", 0)
-	add_child(_caption)
+	_wordmark.texture = Lettering.texture_for(id)
+	add_child(_wordmark)
 	resized.connect(_layout)
 	toggled.connect(_select)
 	mouse_entered.connect(_refresh_hover)
@@ -59,9 +51,8 @@ func configure(id: String, title: String, font: Font, group: ButtonGroup) -> voi
 
 func _layout() -> void:
 	_surface.set_shader_parameter("card_size", size)
-	_caption.position = Vector2(2, size.y * 0.68)
-	_caption.size = Vector2(maxf(0, size.x - 4), size.y * 0.27)
-	_caption.add_theme_font_size_override("font_size", roundi(clampf(size.x * 0.19, 16, 33)))
+	_wordmark.position = Vector2(size.x * 0.045, size.y * 0.66)
+	_wordmark.size = size * Vector2(0.91, 0.30)
 
 func _select(pressed_now: bool) -> void:
 	if _transition:

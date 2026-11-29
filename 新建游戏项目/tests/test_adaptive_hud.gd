@@ -101,6 +101,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			var bounds := tile.get_global_rect()
 			if not gallery.grow(1).encloses(bounds) or bounds.size.y < 76 or tile._image.texture == null:
 				errors.append("mode cover clipped, blank or too small at %s" % shape)
+			if tile._wordmark.texture == null or tile.accessibility_name != hud.Modes.title(str(tile.name)) or not bounds.grow(1).encloses(tile._wordmark.get_global_rect()):
+				errors.append("illustrated mode title missing, clipped or inaccessible at %s" % shape)
 		for level in 3:
 			var option: Button = hud._levels.get_child(level)
 			option.button_pressed = true
@@ -143,8 +145,18 @@ static func run(tree: SceneTree) -> PackedStringArray:
 				if box.intersects(other):
 					errors.append("HUD panels overlap at %s" % shape)
 			occupied.append(box)
-		if not hud._items.text.contains("7 秒") or not hud._items.text.contains("3 秒"):
+		if hud._grow_label.text != "变大 7 秒" or hud._speed_label.text != "加速 3 秒":
 			errors.append("concurrent pickup timers not visible")
+		if hud._points_label.text != "12340" or hud._mode_mark.texture == null or not hud._phase.text.contains("双倍"):
+			errors.append("personal points, illustrated match title or phase missing")
+		hud.set_playing_mode("escape")
+		hud.escape_status({"phase":"warning", "lives":[2], "protected_left":[1.5]}, 0)
+		if hud._phase.text != "即将缩圈" or hud._points_label.text != "2" or not hud._combo.text.contains("保护  2 秒"):
+			errors.append("escape phase, lives or protection missing")
+		hud.escape_status({"phase":"shrink", "lives":[0], "protected_left":[0]}, 0)
+		if not hud._combo.text.contains("观战") or not hud._combo_box.visible:
+			errors.append("eliminated player lost spectator feedback")
+		hud.set_playing_mode("drum")
 		hud._pause.pressed.emit()
 		hud.show_paused()
 		if not hud.blocks_input(Vector2.ONE) or not hud._pickup_timer.paused or hud._change.text != "返回设置":
