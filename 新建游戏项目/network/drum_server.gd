@@ -314,7 +314,9 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 func _room_rows(room: State.Room) -> Array:
 	var rows := []
 	for member in room.members:
-		rows.append({"seat": member.lobby_seat, "name": member.nickname, "ready": member.ready, "connected": member.peer != 0})
+		var equipped := _economy.appearance(member.account)
+		rows.append({"seat": member.lobby_seat, "name": member.nickname, "skin": equipped.skin,
+				"ready": member.ready, "connected": member.peer != 0})
 	return rows
 
 

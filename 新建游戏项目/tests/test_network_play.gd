@@ -93,7 +93,7 @@ func _exercise() -> void:
 		return
 	for peer in peers:
 		peer.request("room_return")
-	if not await _press("离开房间") or not await _until(func(): return _button("加入房间") != null, "host returned to online lobby"):
+	if not await _press("离开房间") or not await _press("输入房间码"):
 		return
 	# Joining the same room again puts the main scene in the last match seat.
 	if not await _type_in("RoomCode", code) or not await _press("加入房间"):

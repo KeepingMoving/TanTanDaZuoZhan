@@ -1,150 +1,122 @@
 extends Control
+## The controller owns the session. This view renders its snapshots and emits player choices.
 const Modes := preload("res://modes/match_modes.gd")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
-const SkyStyle := preload("res://ui/sky_surface.gd")
-const Preview := preload("res://ui/wardrobe_preview.gd")
-const DEFAULT_OUTFIT := preload("res://cosmetics/catalog.gd").DEFAULT_OUTFIT
-## A scrollable lobby sheet. All actions go through its controller.
+const RoomRoster := preload("res://network/room_roster.gd")
+const QueueDial := preload("res://network/match_queue_dial.gd")
+const RoomClipboard := preload("res://network/net_lobby_clipboard.gd")
+const GameLogo := preload("res://ui/sky/game_title.png")
+const Catalog := preload("res://cosmetics/catalog.tres")
+const Arena := preload("res://network/art/cloud_arena.webp")
+const Beacon := preload("res://network/art/match_beacon.webp")
+const Club := preload("res://network/art/cloud_club.webp")
+const Covers := {
+	"drum": preload("res://ui/sky/modes/drum.webp"),
+	"paint": preload("res://ui/sky/modes/paint.webp"),
+	"escape": preload("res://ui/sky/modes/escape.webp"),
+}
+const IVORY := Color("#fcf5df")
+const GOLD := Color("#f5cf88")
+const MINT := Color("#8eedcf")
+const MUTED := Color("#a0c0c7")
+const PANEL := Color("#102938ef")
+const TEAL := Color("#224b58")
+const EDGE := Color("#50717a")
 
 signal action(name: String)
 signal endpoint_changed(value: String)
 signal code_changed(value: String)
 
-const INK := SkyStyle.INK
-const MUTED := SkyStyle.MUTED
-const PAPER := SkyStyle.WHITE
-const MINT := Color("#d3f6eb")
-const CORAL := Color("#98502c")
-var _face := SystemFont.new()
-var _bold := SystemFont.new()
 var _card := PanelContainer.new()
-var _display := Preview.new()
+var _backdrop := TextureRect.new()
+var _logo := TextureRect.new()
 var _scroll := ScrollContainer.new()
 var _body := VBoxContainer.new()
 var _footer := VBoxContainer.new()
+var _face := SystemFont.new()
+var _bold := SystemFont.new()
+var _body_font: Font
+var _heavy_font: Font
 var _last_page := ""
+var clipboard := RoomClipboard.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(clipboard)
 	_face.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
 	_bold.font_names = _face.font_names
 	_bold.font_weight = 800
-	SkyStyle.backdrop(self)
-	add_child(_display)
+	_body_font = _face
+	_heavy_font = _bold
+	if OS.has_feature("web"):
+		_body_font = preload("res://ui/fonts/NotoSansSC-Regular.woff")
+		var strong := FontVariation.new()
+		strong.base_font = _body_font
+		strong.variation_embolden = 0.55
+		_heavy_font = strong
+	_backdrop.texture = Arena
+	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_backdrop)
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_logo.texture = GameLogo
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_logo)
 	add_child(_card)
-	var panel := SkyStyle.box(Color("#f4fff0ec"), 25, Color.WHITE, 5)
-	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
-		panel.set_content_margin(side, 16)
-	_card.add_theme_stylebox_override("panel", panel)
+	var bezel := _box(PANEL, Color("#b29d72cb"), 18, 1)
+	bezel.shadow_color = Color("#020d2590")
+	bezel.shadow_size = 15
+	bezel.shadow_offset = Vector2(0, 7)
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		bezel.set_content_margin(side, 20)
+	for side in [SIDE_TOP, SIDE_BOTTOM]:
+		bezel.set_content_margin(side, 15)
+	_card.add_theme_stylebox_override("panel", bezel)
 	var form := VBoxContainer.new()
-	form.add_theme_constant_override("separation", 6)
+	form.add_theme_constant_override("separation", 9)
 	_card.add_child(form)
 	form.add_child(_scroll)
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	_scroll.add_child(_body)
-	form.add_child(_footer)
-	_footer.add_theme_constant_override("separation", 5)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_theme_constant_override("separation", 6)
+	_body.add_theme_constant_override("separation", 9)
+	form.add_child(_footer)
+	_footer.add_theme_constant_override("separation", 8)
 	_body.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	resized.connect(_layout)
 	get_window().size_changed.connect(_layout)
 	_layout()
 
 func present(page: String, data: Dictionary) -> void:
-	var mode: String = data.get("mode", "drum")
-	var outfit: Dictionary = data.get("outfit", {})
-	_display.outfit(outfit.get("skin", DEFAULT_OUTFIT.skin), outfit.get("trail", DEFAULT_OUTFIT.trail),
-			outfit.get("impact", DEFAULT_OUTFIT.impact))
-	var title := Modes.title(mode)
 	var old_scroll := _scroll.scroll_vertical if page == _last_page else 0
 	_last_page = page
-	for group: VBoxContainer in [_body, _footer]:
+	for group in [_body, _footer]:
 		for child in group.get_children():
 			group.remove_child(child)
 			child.queue_free()
-	_footer.visible = page == "room"
 	match page:
-		"address":
-			_header("在线对战", "连接服务器")
-			if not data.get("browser", false):
-				_label(_body, "输入主机地址和端口，或完整的 WebSocket 地址。", 15, MUTED)
-				_edit("Endpoint", "主机名:端口 或 wss://…/ws", data.endpoint, endpoint_changed, "connect")
-			_row([["连接服务器", "connect"], ["返回离线练习", "back"]])
-		"connecting":
-			_header("在线对战", "正在恢复对局" if data.recovering else "正在连接")
-			if not data.get("browser", false):
-				_label(_body, data.endpoint, 16, INK)
-			_row([["取消连接", "disconnect"]])
-		"home":
-			_header("在线对战", "对战大厅")
-			if data.get("balance", -1) >= 0:
-				_row([["商店与衣柜", "wardrobe"]])
-				update_balance(data.balance)
-			_mode_row(mode)
-			_row([["匹配%s对局" % title, "queue"]])
-			_label(_body, "好友房", 16, INK, true)
-			_edit("RoomCode", "输入房间码", data.code_input, code_changed, "join")
-			_row([["加入房间", "join"], ["创建房间", "create"]])
-			if data.get("browser", false):
-				_row([["返回离线练习", "back"]], false)
-			else:
-				_row([["更换服务器", "disconnect"], ["返回离线练习", "back"]], false)
-		"queue":
-			_header(title + "匹配", "正在寻找对手")
-			_label(_body, "已就位  %d / %d 人" % [data.queued, data.target], 22, INK, true)
-			_row([["取消匹配", "cancel"]])
-		"room":
-			var room: Dictionary = data.room
-			_header(title + "好友房   /   房间码", str(room.code))
-			if room.host == room.self:
-				_mode_row(mode)
-			var members: Array = room.members
-			var own_ready := false
-			var all_ready := true
-			_label(_body, "席位  %d / %d   ·   至少 %d 人开局" % [members.size(), room.max, room.min], 15, MUTED)
-			var seats := GridContainer.new()
-			seats.columns = 2
-			seats.add_theme_constant_override("h_separation", 8)
-			seats.add_theme_constant_override("v_separation", 2)
-			_body.add_child(seats)
-			for member: Dictionary in members:
-				var mine: bool = member.seat == room.self
-				var name_tag := str(member.get("name", "弹友"))
-				if member.seat == room.host:
-					name_tag += " · 房主"
-				if mine:
-					own_ready = member.ready
-				var present_now: bool = member.get("connected", true)
-				var status := "掉线" if not present_now else ("已准备" if member.ready else "待准备")
-				all_ready = all_ready and member.ready and present_now
-				var seat := PanelContainer.new()
-				seat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				seat.add_theme_stylebox_override("panel", SkyStyle.box(Color("#d6f0f8") if mine else Color("#fafff7"), 8))
-				seats.add_child(seat)
-				var line := HBoxContainer.new()
-				line.add_theme_constant_override("separation", 5)
-				seat.add_child(line)
-				var label := _label(line, name_tag, 15, Color("#086db5") if mine else INK, mine)
-				label.autowrap_mode = TextServer.AUTOWRAP_OFF
-				label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-				label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				var tag := _label(line, status, 13, SkyStyle.DEEP if member.ready else MUTED)
-				tag.autowrap_mode = TextServer.AUTOWRAP_OFF
-			var options := [["取消准备" if own_ready else "准备", "ready"]]
-			if room.host == room.self:
-				options.append(["开始对局", "start", members.size() < room.min or not all_ready])
-			_row(options, true, _footer)
-			_row([["复制房间码", "copy"], ["离开房间", "leave"]], false, _footer)
-		"interrupted":
-			_header("在线对战", "连接中断")
-			_label(_body, "正在尝试恢复原席位。", 17, INK)
-			_row([["立即重试", "retry"], ["返回连接页", "disconnect"]])
+		"queue": _backdrop.texture = Beacon
+		"room", "join": _backdrop.texture = Club
+		_: _backdrop.texture = Arena
+	_footer.visible = page == "room"
+	var mode: String = data.get("mode", "drum")
+	match page:
+		"home": _show_home(mode, data)
+		"join": _show_join(data)
+		"room": _show_room(mode, data.room)
+		"queue": _show_queue(mode, data)
+		"address", "connecting", "interrupted": _show_connection(page, data)
 	if not str(data.message).is_empty():
-		_label(_body, data.message, 15, CORAL, true)
+		var message := _label(_footer if _footer.visible else _body, data.message, 15, GOLD)
+		message.name = "PageMessage"
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		message.max_lines_visible = 2
 	if data.pending:
 		for button in _card.find_children("*", "Button", true, false):
 			if button.name != &"disconnect":
@@ -152,122 +124,390 @@ func present(page: String, data: Dictionary) -> void:
 	_scroll.set_deferred("scroll_vertical", old_scroll)
 	_layout.call_deferred()
 
-func _header(section: String, title: String) -> void:
-	_label(_body, section, 14, SkyStyle.DEEP, true)
-	_label(_body, title, 31, INK, true)
+func clear_message() -> void:
+	var message := _card.find_child("PageMessage", true, false) as Label
+	if message:
+		message.hide()
 
-func _mode_row(current: String) -> void:
-	var options := []
+func _show_home(mode: String, data: Dictionary) -> void:
+	var head := _strip(_body)
+	_heading(head, "对战大厅")
+	if data.get("balance", -1) >= 0:
+		var shop := _button(head, "商店与衣柜", "wardrobe", "quiet")
+		shop.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var item := Catalog.item(data.get("outfit", {}).get("skin", Catalog.DEFAULT_SKIN))
+		if item and item.portrait:
+			shop.icon = item.portrait
+			shop.add_theme_constant_override("icon_max_width", 24)
+		update_balance(data.balance)
+	_section("公开匹配", "6 人同场")
+	_modes(mode, true)
+	_button(_body, "匹配%s对局" % Modes.title(mode), "queue", "gold")
+	_section("好友房", "4–10 人")
+	var join_row := _strip(_body)
+	_button(join_row, "输入房间码", "open_join", "jade")
+	_button(join_row, "创建房间", "create", "neutral")
+	var nav := _strip(_body)
+	_button(nav, "返回离线练习", "back", "quiet")
+	if not data.get("browser", false):
+		_button(nav, "更换服务器", "disconnect", "quiet")
+
+func _show_join(data: Dictionary) -> void:
+	_heading(_body, "加入好友房")
+	_line(_body)
+	var prompt := _strip(_body)
+	_label(prompt, "输入房主分享的六位房间码", 19, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var paste := _button(prompt, "粘贴", "paste", "quiet")
+	paste.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var field := _edit(_body, "RoomCode", "······", data.code_input)
+	field.editable = not data.pending
+	clipboard.use_editor(field)
+	var digits_font := FontVariation.new()
+	digits_font.base_font = _heavy_font
+	digits_font.spacing_glyph = 8
+	field.add_theme_font_override("font", digits_font)
+	field.add_theme_font_size_override("font_size", 40)
+	field.custom_minimum_size.y = 83
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_button(_body, "加入房间", "join", "gold")
+	_button(_body, "返回大厅", "back_home", "quiet")
+
+func _show_room(mode: String, room: Dictionary) -> void:
+	var top := HFlowContainer.new()
+	top.add_theme_constant_override("h_separation", 12)
+	top.add_theme_constant_override("v_separation", 5)
+	_body.add_child(top)
+	_heading(top, "好友房")
+	var ticket := _strip(top)
+	_label(ticket, "房间码", 15, MUTED)
+	var code := _label(ticket, str(room.code), 31, GOLD, true)
+	code.name = "RoomCodeDisplay"
+	var copy := _button(ticket, "复制房间码", "copy", "quiet")
+	copy.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var members: Array = room.members
+	if room.host == room.self:
+		_modes(mode, false)
+	else:
+		_section(Modes.title(mode), "")
+	var ready_count := 0
+	var own_ready := false
+	for member: Dictionary in members:
+		if member.ready and member.get("connected", true):
+			ready_count += 1
+		if member.seat == room.self:
+			own_ready = member.ready
+	_section("参赛席位  %d / %d" % [members.size(), room.max], "%d 人已准备" % ready_count)
+	var roster := RoomRoster.new()
+	_body.add_child(roster)
+	roster.set_room(room, _body_font, _heavy_font)
+	var toolbar := _strip(_footer)
+	var leave := _button(toolbar, "离开房间", "leave", "quiet")
+	leave.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_button(toolbar, "取消准备" if own_ready else "准备", "ready", "neutral" if own_ready else "jade")
+	if room.host == room.self:
+		var start := _button(toolbar, "开始对局", "start", "gold")
+		start.disabled = members.size() < room.min or ready_count != members.size()
+	var rule := "至少 %d 人，全员准备后由房主开赛" % room.min
+	_label(_footer, rule, 14, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _show_queue(mode: String, data: Dictionary) -> void:
+	var head := _strip(_body)
+	_heading(head, "匹配中")
+	_label(head, Modes.title(mode), 20, GOLD, true)
+	_line(_body)
+	var dial := QueueDial.new()
+	_body.add_child(dial)
+	dial.configure(data.queued, data.target)
+	var count := _label(dial, "%d / %d" % [data.queued, data.target], 46, IVORY, true)
+	count.name = "QueueCount"
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	count.offset_top = -83
+	count.offset_bottom = -23
+	var desc := _label(dial, "已匹配玩家", 15, MINT)
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	desc.offset_top = -26
+	_line(_body)
+	_label(_body, "同玩法凑齐 %d 人后自动开赛" % data.target, 17, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_button(_body, "取消匹配", "cancel", "neutral")
+
+func _show_connection(page: String, data: Dictionary) -> void:
+	var heading := {"address":"连接服务器", "connecting":"正在恢复对局" if data.recovering else "正在连接", "interrupted":"连接中断"}
+	_heading(_body, heading[page])
+	_line(_body)
+	match page:
+		"address":
+			if not data.get("browser", false):
+				_label(_body, "服务器地址", 16, MUTED)
+				_edit(_body, "Endpoint", "主机名:端口 或 wss://…/ws", data.endpoint)
+			_button(_body, "连接服务器", "connect", "gold")
+			_button(_body, "返回离线练习", "back", "quiet")
+		"connecting":
+			if not data.get("browser", false):
+				_label(_body, data.endpoint, 18, MUTED)
+			_button(_body, "取消连接", "disconnect", "neutral")
+		"interrupted":
+			_label(_body, "正在尝试恢复原席位。", 18, MUTED)
+			_button(_body, "立即重试", "retry", "gold")
+			_button(_body, "返回连接页", "disconnect", "quiet")
+
+func _modes(selected: String, illustrated: bool) -> void:
+	var row := _strip(_body)
 	for id: String in Modes.ENTRIES:
-		options.append([Modes.title(id), "mode_" + id, id == current])
-	_row(options, false)
+		var button := _button(row, Modes.title(id), "mode_" + id, "neutral")
+		button.disabled = id == selected
+		button.accessibility_name = button.text
+		button.clip_text = true
+		button.add_theme_stylebox_override("disabled", _box(TEAL, GOLD, 7, 2))
+		if not illustrated:
+			button.add_theme_color_override("font_disabled_color", GOLD)
+			continue
+		button.custom_minimum_size.y = 115
+		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color","font_disabled_color"]:
+			button.add_theme_color_override(key, Color.TRANSPARENT)
+		var clip := Panel.new()
+		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip.add_theme_stylebox_override("panel", _box(Color.WHITE, Color.TRANSPARENT, 5, 0))
+		clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		button.add_child(clip)
+		clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		clip.offset_left = 3
+		clip.offset_right = -3
+		clip.offset_top = 3
+		clip.offset_bottom = -3
+		var cover := TextureRect.new()
+		cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var portrait := AtlasTexture.new()
+		portrait.atlas = Covers[id]
+		portrait.region = Rect2(0, 36 if id == "paint" else 0, 640, 310)
+		portrait.filter_clip = true
+		cover.texture = portrait
+		cover.modulate = Color.WHITE if id == selected else Color("#c8d2da")
+		cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip.add_child(cover)
+		cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cover.offset_bottom = -26
+		var ink := ColorRect.new()
+		ink.color = Color("#153240")
+		ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip.add_child(ink)
+		ink.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		ink.offset_top = -26
+		var mark := Lettering.new()
+		mark.texture = Lettering.texture_for(id)
+		ink.add_child(mark)
+		mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		mark.offset_top = 2
+		mark.offset_bottom = -2
+
+func _section(title: String, value: String) -> void:
+	var row := _strip(_body)
+	_label(row, title, 20, IVORY, true)
+	_line(row)
+	if not value.is_empty():
+		_label(row, value, 15, MINT)
+
+func _line(parent: Control) -> void:
+	var line := ColorRect.new()
+	line.color = Color("#6089938a")
+	line.custom_minimum_size.y = 1
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(line)
+
+func _heading(parent: Control, title: String) -> void:
+	var title_row := _strip(parent)
+	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(LobbyMedal.new())
+	_label(title_row, title, 35, IVORY, true)
+
+func _strip(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	return row
 
 func _label(parent: Control, value: String, font_size: int, color: Color, heavy := false) -> Label:
 	var label := Label.new()
 	label.text = value
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_override("font", _bold if heavy else _face)
+	label.add_theme_font_override("font", _heavy_font if heavy else _body_font)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 	return label
 
-func _edit(node_name: String, placeholder: String, value: String, changed: Signal, enter_action: String) -> void:
+func _edit(parent: Control, node_name: String, placeholder: String, value: String) -> LineEdit:
 	var field := LineEdit.new()
 	field.name = node_name
 	field.text = value
 	field.placeholder_text = placeholder
-	field.max_length = 512 if node_name == "Endpoint" else 16
-	field.custom_minimum_size = Vector2(100, 42)
-	field.add_theme_font_override("font", _face)
-	field.add_theme_font_size_override("font_size", 17)
-	field.add_theme_color_override("font_color", INK)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.custom_minimum_size = Vector2(100, 46)
+	field.add_theme_font_override("font", _heavy_font)
+	field.add_theme_font_size_override("font_size", 18)
+	field.add_theme_color_override("font_color", IVORY)
 	field.add_theme_color_override("font_placeholder_color", MUTED)
-	field.add_theme_color_override("caret_color", INK)
-	field.add_theme_stylebox_override("normal", SkyStyle.box(Color("#e4f6f3"), 13, Color("#b0dcd3")))
-	field.add_theme_stylebox_override("focus", SkyStyle.box(Color("#fffefa"), 13, SkyStyle.AQUA))
-	field.text_changed.connect(func(text: String) -> void: changed.emit(text))
-	field.text_submitted.connect(func(_text: String) -> void: action.emit(enter_action))
-	_body.add_child(field)
+	field.add_theme_color_override("caret_color", MINT)
+	field.add_theme_stylebox_override("normal", _box(Color("#0a202d"), EDGE, 7, 1))
+	field.add_theme_stylebox_override("focus", _box(Color("#102d3b"), MINT, 7, 2))
+	if node_name == "RoomCode":
+		field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		field.accessibility_name = "六位房间码"
+		field.text_changed.connect(func(raw: String) -> void:
+			var digits := _digits(raw)
+			if digits != raw:
+				var caret := _digits(raw.left(field.caret_column)).length()
+				field.text = digits
+				field.caret_column = caret
+			code_changed.emit(digits))
+		field.text_submitted.connect(func(_v: String): action.emit("join"))
+	else:
+		field.max_length = 512
+		field.text_changed.connect(func(raw: String): endpoint_changed.emit(raw))
+		field.text_submitted.connect(func(_v: String): action.emit("connect"))
+	parent.add_child(field)
+	return field
+
+static func _digits(value: String) -> String:
+	var result := ""
+	for c in value:
+		var n := c.unicode_at(0)
+		if n >= 0xff10 and n <= 0xff19:
+			n -= 0xfee0
+		if n >= 48 and n <= 57:
+			result += String.chr(n)
+			if result.length() == 6:
+				break
+	return result
+
+func _button(parent: Control, title: String, verb: String, kind: String) -> Button:
+	var button := Button.new()
+	button.name = verb
+	button.text = title
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 43
+	button.add_theme_font_override("font", _heavy_font if kind != "quiet" else _body_font)
+	button.add_theme_font_size_override("font_size", 16 if kind == "quiet" else 18)
+	var fill := Color("#234351")
+	var edge := EDGE
+	var ink := IVORY
+	match kind:
+		"gold":
+			fill = Color("#efc982")
+			edge = Color("#ffe8ac")
+			ink = Color("#322b23")
+		"jade":
+			fill = Color("#3b877d")
+			edge = Color("#8bd8ba")
+		"quiet":
+			fill = Color("#15313b70")
+			edge = Color("#52717b77")
+			ink = MUTED
+			button.custom_minimum_size.y = 34
+	for key in ["font_color", "font_focus_color", "font_hover_color", "font_hover_pressed_color", "font_pressed_color"]:
+		button.add_theme_color_override(key, ink)
+	button.add_theme_color_override("font_disabled_color", Color("#8aa2a8"))
+	button.add_theme_stylebox_override("normal", _box(fill, edge, 7, 1))
+	button.add_theme_stylebox_override("hover", _box(fill.lightened(0.13), IVORY, 7, 1))
+	button.add_theme_stylebox_override("pressed", _box(fill.darkened(0.13), edge, 7, 1))
+	button.add_theme_stylebox_override("disabled", _box(Color("#293e48"), Color("#526874"), 7, 1))
+	button.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, IVORY, 7, 2))
+	if kind == "gold":
+		var detail := GoldButtonEtching.new()
+		button.add_child(detail)
+		detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	button.pressed.connect(func(): action.emit(verb))
+	parent.add_child(button)
+	return button
+
+static func _box(fill: Color, edge: Color, radius: int, thickness: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(thickness)
+	box.set_corner_radius_all(radius)
+	box.corner_detail = 8
+	box.content_margin_left = 9
+	box.content_margin_right = 9
+	box.content_margin_top = 3
+	box.content_margin_bottom = 3
+	return box
 
 func update_balance(balance: int) -> void:
-	var entry := _body.find_child("wardrobe", true, false) as Button
-	if entry:
-		entry.text = "商店与衣柜  ·  %d 币" % balance
-
-func _row(options: Array, primary := true, parent: Control = null) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	(parent if parent else _body).add_child(row)
-	for option in options:
-		var button := Button.new()
-		var highlighted: bool = primary and row.get_child_count() == 0
-		button.text = option[0]
-		button.name = option[1]
-		button.disabled = option.size() > 2 and option[2]
-		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		button.custom_minimum_size.y = 42
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_override("font", _bold)
-		button.add_theme_font_size_override("font_size", 16)
-		var fill := SkyStyle.AQUA if highlighted else MINT
-		var ink := Color.WHITE if highlighted else INK
-		if option[1] in ["queue", "start", "connect"]:
-			fill = SkyStyle.GOLD
-			ink = Color("#774710")
-		SkyStyle.button(button, fill, ink)
-		if str(option[1]).begins_with("mode_"):
-			button.add_theme_stylebox_override("disabled", SkyStyle.box(SkyStyle.DEEP, 14, Color.WHITE, 2))
-			button.accessibility_name = button.text
-			button.clip_text = true
-			for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
-				button.add_theme_color_override(key, Color.TRANSPARENT)
-			var mark := Lettering.new()
-			mark.texture = Lettering.texture_for(str(option[1]).trim_prefix("mode_"))
-			button.add_child(mark)
-			mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			mark.offset_left = 5
-			mark.offset_right = -5
-			mark.offset_top = 3
-			mark.offset_bottom = -4
-		button.pressed.connect(func() -> void: action.emit(option[1]))
-		row.add_child(button)
+	var shop := _body.find_child("wardrobe", true, false) as Button
+	if shop:
+		shop.text = "商店与衣柜  ·  %d 币" % balance
 
 func _layout() -> void:
-	if not is_inside_tree() or size.x <= 0 or size.y <= 0:
+	if not is_inside_tree() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var bounds := Rect2(Vector2.ZERO, size)
 	if OS.has_feature("mobile"):
-		var display_size := Vector2(DisplayServer.screen_get_size())
-		if display_size.x > 0 and display_size.y > 0:
-			var screen_area := Rect2(DisplayServer.get_display_safe_area())
-			var ratio := size / display_size
-			var clipped := bounds.intersection(Rect2(screen_area.position * ratio, screen_area.size * ratio))
+		var screen := Vector2(DisplayServer.screen_get_size())
+		if screen.x > 0 and screen.y > 0:
+			var safe := DisplayServer.get_display_safe_area()
+			var clipped := bounds.intersection(Rect2(Vector2(safe.position) * size / screen, Vector2(safe.size) * size / screen))
 			if clipped.has_area():
 				bounds = clipped
-	var scale_factor := minf(bounds.size.x / 880, bounds.size.y / 530)
+	var wide := bounds.size.x >= bounds.size.y * 1.25
+	var factor := minf(bounds.size.x / 1080, bounds.size.y / 600) if wide else minf(bounds.size.x / 455, bounds.size.y / 605)
+	factor = clampf(factor, 0.28, 1.65 if wide else 3.0)
+	var safe_size := bounds.size / factor
+	var space := safe_size - Vector2(36, 36)
+	var width := minf(space.x, 625)
+	if wide:
+		width = minf(space.x * (0.67 if _last_page == "room" else 0.55), 745 if _last_page == "room" else 600)
+	_card.scale = Vector2.ONE * factor
+	var footer_height := _footer.get_combined_minimum_size().y + 9.0 if _footer.visible else 0.0
+	var height := minf(space.y, _body.get_combined_minimum_size().y + footer_height + 32.0)
+	_card.size = Vector2(width, height)
+	var right := bounds.end.x - 22 * factor
+	_card.position.x = roundf(right - _card.size.x * factor) if wide else roundf(bounds.get_center().x - _card.size.x * factor / 2.0)
+	_card.position.y = roundf(bounds.get_center().y - _card.size.y * factor / 2.0)
+	_logo.scale = Vector2.ONE * factor
+	_logo.size = Vector2(158, 56)
+	_logo.position = bounds.position + Vector2(24, 15) * factor
+	_logo.visible = wide or _card.position.y - bounds.position.y > 82 * factor
 	var pixels := Vector2(get_window().size)
-	if pixels.x > 0:
-		scale_factor = maxf(scale_factor, size.x / pixels.x)
-	scale_factor = minf(scale_factor, minf(bounds.size.x / 285, bounds.size.y / 225))
-	var density := clampf(ceilf(scale_factor * pixels.x / size.x), 1.0, 4.0)
+	var density := clampf(ceilf(factor * pixels.x / size.x), 1.0, 4.0)
 	if not is_equal_approx(_face.oversampling, density):
 		_face.oversampling = density
 		_bold.oversampling = density
-	_card.scale = Vector2.ONE * scale_factor
-	var space := bounds.size / scale_factor - Vector2(24, 20)
-	var wide := space.x >= 670 and bounds.size.x > 1.25 * bounds.size.y
-	_display.visible = wide
-	var width := minf(space.x * 0.58, 575.0) if wide else minf(space.x, 535)
-	var footer_h := _footer.get_combined_minimum_size().y + 6 if _footer.visible else 0.0
-	var height := minf(space.y, _body.get_combined_minimum_size().y + footer_h + 36)
-	_card.size = Vector2(width, height)
-	_card.position = (bounds.get_center() - _card.size * _card.scale * 0.5).round()
-	if wide:
-		var group_w := minf(space.x, 1000)
-		var left := bounds.get_center().x - group_w * scale_factor * 0.5
-		var hero_width := group_w - width - 15
-		_card.position.x = left + (hero_width + 15) * scale_factor
-		_display.scale = Vector2.ONE * scale_factor
-		_display.size = Vector2(hero_width, minf(space.y, 390))
-		_display.position = Vector2(left, bounds.get_center().y - _display.size.y * scale_factor * 0.5)
+
+
+class LobbyMedal extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(35, 35)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var brass := Color("#ecc58a")
+		draw_circle(c, 15.5, Color("#314d56"), true, -1, true)
+		draw_arc(c, 15.5, -PI * 0.45, PI * 1.22, 48, brass, 1.5, true)
+		draw_arc(c, 15.5, PI * 1.32, PI * 1.48, 10, Color("#a8e5cc"), 2, true)
+		var star := PackedVector2Array()
+		for i in 8:
+			var radius := (11.0 if i % 4 == 0 else 8.0) if i % 2 == 0 else 3.0
+			star.append(c + Vector2.UP.rotated(i * PI / 4.0) * radius)
+		draw_colored_polygon(star, brass)
+		draw_circle(c, 2.1, Color("#fff2c7"), true, -1, true)
+
+
+class GoldButtonEtching extends Control:
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		if (get_parent() as Button).disabled:
+			return
+		draw_line(Vector2(10, 3), Vector2(size.x - 10, 3), Color("#fff3caaa"), 1)
+		var c := Vector2(size.x - 16.0, size.y * 0.5)
+		draw_polyline(PackedVector2Array([c + Vector2(-3, -4), c + Vector2(1, 0), c + Vector2(-3, 4)]),
+				Color("#785a31"), 1.7, true)

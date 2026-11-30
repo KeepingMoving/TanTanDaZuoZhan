@@ -221,6 +221,18 @@ func _authorized_session() -> void:
 	var key := crypto.generate_rsa(2048)
 	var view := _login(lobby, 10, key)
 	_login(lobby, 20, key)
+	lobby.request(10, "shop_equip", {"item": "chubby", "op": "1b".repeat(16)})
+	lobby.request(10, "room_create", {"skin": "whale_girl"})
+	lobby.request(11, "room_join", {"code": lobby.wire.last(10, "room").code})
+	var room: Dictionary = lobby.wire.last(11, "room")
+	var host: Dictionary = room.members[0]
+	_check(host.skin == "chubby" and room.members[1].skin == Store.DEFAULT_GEAR.skin,
+			"room sends the equipped skin for verified and guest seats")
+	_check(host.size() == 5 and host.has_all(["seat", "name", "skin", "ready", "connected"]),
+			"room exposes only the public seat fields")
+	lobby.request(10, "leave")
+	lobby.request(11, "leave")
+	lobby.request(10, "shop_equip", {"item": Store.DEFAULT_GEAR.skin, "op": "1c".repeat(16)})
 	for peer in range(10, 16):
 		lobby.request(peer, "queue_join")
 	var info: Dictionary = lobby.wire.last(10, "match")

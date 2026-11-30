@@ -141,6 +141,8 @@ func _equip_starters() -> bool:
 	return _check(game.account.profile.coins == 0, "fresh account equipped both starters for free") and await _shop_click("Back")
 
 func _earn_and_buy() -> void:
+	if not await _press("输入房间码"):
+		return
 	var field: LineEdit = game.lobby._panel.find_child("RoomCode", true, false)
 	field.grab_focus()
 	field.text = "123"
@@ -148,6 +150,8 @@ func _earn_and_buy() -> void:
 	game.account.changed.emit()
 	_check(root.gui_get_focus_owner() == field and field.text == "123" and field.caret_column == 2,
 			"wallet refresh preserves active room-code editor")
+	if not await _press("返回大厅"):
+		return
 	var last_skin_match := 14 + 6 * PAID_SKINS.size()
 	var final_match := last_skin_match + 11
 	var unlocks := PAID_SKINS.duplicate()

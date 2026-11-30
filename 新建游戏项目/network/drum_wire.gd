@@ -80,23 +80,31 @@ func send_request(verb: String, payload: Dictionary = {}) -> void:
 		_request.rpc_id(1, verb, payload)
 
 func send_event(peer_id: int, verb: String, payload: Dictionary) -> void:
-	if _online() and multiplayer.is_server():
+	if _can_send_to(peer_id, false):
 		_event.rpc_id(peer_id, verb, payload)
 
 func send_frame(peer_id: int, payload: Dictionary) -> void:
-	if _online() and multiplayer.is_server():
-		# A slow TCP link can omit superseded motion samples. Reliable events
-		# (paint patches, room changes and results) still pass through send_event.
-		var peer := multiplayer.multiplayer_peer as WebSocketMultiplayerPeer
-		if peer:
-			var socket := peer.get_peer(peer_id)
-			if socket == null or socket.get_current_outbound_buffered_amount() > MAX_FRAME_BYTES:
-				return
-		# Compress each match sample once for all recipients.
-		if not is_same(_cached_frame, payload):
-			_cached_frame = payload
-			_compressed = var_to_bytes(payload).compress(FileAccess.COMPRESSION_DEFLATE)
-		_frame.rpc_id(peer_id, _compressed)
+	if not _can_send_to(peer_id, true):
+		return
+	# Compress each match sample once for all recipients.
+	if not is_same(_cached_frame, payload):
+		_cached_frame = payload
+		_compressed = var_to_bytes(payload).compress(FileAccess.COMPRESSION_DEFLATE)
+	_frame.rpc_id(peer_id, _compressed)
+
+func _can_send_to(peer_id: int, motion_sample: bool) -> bool:
+	if not _online() or not multiplayer.is_server():
+		return false
+	var peer := multiplayer.multiplayer_peer as WebSocketMultiplayerPeer
+	if not peer:
+		return true
+	# Several tabs can close together. A room update may run before the
+	# disconnect notification for the next socket in the same poll.
+	var socket := peer.get_peer(peer_id)
+	if socket == null or socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return false
+	# Only superseded motion samples can be skipped on a congested live link.
+	return not motion_sample or socket.get_current_outbound_buffered_amount() <= MAX_FRAME_BYTES
 
 func _online() -> bool:
 	var peer := multiplayer.multiplayer_peer

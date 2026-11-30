@@ -69,26 +69,93 @@ func _run() -> void:
 	_button("queue")
 	_check(last_verb() == "queue_join", "public queue")
 	wire.event_received.emit("queued", {"count":1,"target":6})
+	var count_label := lobby._panel.find_child("QueueCount", true, false) as Label
+	_check(count_label != null and count_label.text.replace(" ", "") == "1/6", "queue displays the first real seat")
+	wire.event_received.emit("queued", {"count":3,"target":6})
+	count_label = lobby._panel.find_child("QueueCount", true, false) as Label
+	_check(count_label != null and count_label.text.replace(" ", "") == "3/6", "queue refreshes server-reported progress")
+	await _capture("lobby_queue")
 	_button("cancel")
 	_check(last_verb() == "queue_cancel", "cancel public queue")
 	wire.event_received.emit("idle", {})
+	_button("open_join")
+	_check(lobby._page == "join", "open dedicated room code entry")
+	await process_frame
+	var focused_code := lobby._panel.find_child("RoomCode", true, false) as LineEdit
+	_check(focused_code != null and focused_code.has_focus(), "room code editor focused on entry")
+	_button("back_home")
+	_check(lobby._page == "home", "return from room code entry")
+	_button("open_join")
 	_button("join")
 	_check(lobby._message.contains("请输入") or lobby._message.contains("请先输入"), "empty code")
+	var code_input := lobby._panel.find_child("RoomCode", true, false) as LineEdit
+	_check(code_input != null, "room code field available on join page")
+	if code_input:
+		code_input.text = "12345A"
+		code_input.text_changed.emit(code_input.text)
+		var requests_before_invalid := wire.requests.size()
+		code_input.text_submitted.emit(code_input.text)
+		_check(wire.requests.size() == requests_before_invalid and lobby._message.contains("6 位数字"), "invalid code is rejected before sending")
+		code_input = lobby._panel.find_child("RoomCode", true, false) as LineEdit
+		await process_frame
+		code_input.text = " ０８２６４１ "
+		code_input.text_changed.emit(code_input.text)
+		var old_message := lobby._panel.find_child("PageMessage", true, false) as Label
+		_check(code_input.text == "082641" and code_input.has_focus() and lobby._panel.find_child("RoomCode", true, false) == code_input, "pasted full-width digits normalized without replacing focused editor")
+		_check(lobby._message.is_empty() and (not old_message or not old_message.visible), "editing room code clears stale error")
+		await _capture("lobby_code")
+		code_input.text_submitted.emit(code_input.text)
+		_check(last_verb() == "room_join" and wire.requests.back().payload.get("code") == "082641", "submit preserves six room digits including leading zero")
+		wire.event_received.emit("error", {"code":"unknown_room","message":"没有找到这个房间，请核对房间码。"})
+		await process_frame
+		code_input = lobby._panel.find_child("RoomCode", true, false) as LineEdit
+		_check(lobby._page == "join" and lobby._message == "没有找到这个房间，请核对房间码。" and code_input != null and code_input.text == "082641" and code_input.has_focus(), "failed join keeps focused editable code and server error")
+	_button("back_home")
 	_button("create")
 	_check(last_verb() == "room_create", "create room")
-	var aliases := ["弹弹云", "冠军选手", "大杯奶茶", "枕头吐司", "小恐龙", "海盐芝士", "弯弯月", "好天气", "薄荷糖", "月亮船"]
+	var aliases := ["弹弹云", "冠军选手", "大杯奶茶", "今晚要和朋友一起弹", "小恐龙", "海盐芝士", "弯弯月", "好天气", "薄荷糖", "月亮船"]
+	var skins := ["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi"]
 	for i in aliases.size():
-		room.members.append({"seat":i,"name":aliases[i],"ready":false,"connected":true})
+		var member := {"seat":i,"name":aliases[i],"ready":i == 1,"connected":i != 2}
+		if i < skins.size():
+			member.skin = skins[i]
+		room.members.append(member)
 	wire.event_received.emit("session", {"token":"example"})
+	var four := room.duplicate(true)
+	four.members.resize(4)
+	wire.event_received.emit("room", four)
+	for i in four.members.size():
+		var seat := lobby._panel.find_child("Seat%d" % i, true, false)
+		var player_name := seat.find_child("PlayerName", true, false) as Label if seat else null
+		_check(player_name != null and player_name.text == aliases[i], "occupied seat keeps nickname %d" % i)
+	var host_seat := lobby._panel.find_child("Seat0", true, false)
+	var host_tag := host_seat.find_child("Host", true, false) as Control if host_seat else null
+	_check(host_tag != null and host_tag.visible, "host seat identified")
+	var ready_seat := lobby._panel.find_child("Seat1", true, false)
+	var ready_status := ready_seat.find_child("Status", true, false) as Label if ready_seat else null
+	_check(ready_status != null and ready_status.text.contains("已准备"), "ready seat identified")
+	var away_seat := lobby._panel.find_child("Seat2", true, false)
+	var away_status := away_seat.find_child("Status", true, false) as Label if away_seat else null
+	_check(away_status != null and ("掉线" in away_status.text or "离线" in away_status.text), "disconnected seat identified")
+	await _capture("lobby_room_four")
+	four.self = 1
+	wire.event_received.emit("room", four)
+	_check(lobby._panel.find_child("start", true, false) == null, "guests cannot start the room")
+	await _capture("lobby_room_guest")
+	for member: Dictionary in room.members:
+		member.connected = true
 	wire.event_received.emit("room", room)
 	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "host waits for other players")
+	var equipped := lobby._panel.find_child("Seat0", true, false)
+	var legacy := lobby._panel.find_child("Seat9", true, false)
+	_check(equipped.get("portrait") != null and legacy.get("portrait") == null, "known skin portrait and legacy neutral fallback")
 	var hud := Hud.new()
 	viewport.add_child(hud)
 	hud.show_intro()
 	hud.online_requested.connect(func() -> void: seen.append("online"))
 	hud._change.pressed.emit()
 	_check(seen.back() == "online", "online entry is accessible from the main card")
-	for size_to_test: Vector2i in [Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(640,360),Vector2i(960,432),Vector2i(480,720)]:
+	for size_to_test: Vector2i in [Vector2i(1152,648),Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(640,360),Vector2i(960,432),Vector2i(480,720)]:
 		viewport.set("size", size_to_test)
 		await process_frame
 		await process_frame

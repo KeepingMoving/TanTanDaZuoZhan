@@ -45,8 +45,10 @@ func _ready() -> void:
 	hide()
 	add_child(_panel)
 	_panel.action.connect(_on_action)
+	_panel.clipboard.copy_finished.connect(_room_code_copied)
+	_panel.clipboard.paste_unavailable.connect(_paste_unavailable)
 	_panel.endpoint_changed.connect(func(value: String) -> void: endpoint = value)
-	_panel.code_changed.connect(func(value: String) -> void: _room_input = value)
+	_panel.code_changed.connect(_on_room_code_changed)
 	for timer in [_timeout, _retry]:
 		timer.one_shot = true
 		add_child(timer)
@@ -118,10 +120,16 @@ func _on_action(verb: String) -> void:
 			_request("queue_cancel")
 		"create":
 			_request("room_create", {"mode": selected_mode})
+		"open_join":
+			_show_join()
+		"back_home":
+			_show_page("home")
 		"join":
-			var code := _room_input.strip_edges().to_upper()
+			var code := _room_input.strip_edges()
 			if code.is_empty():
-				_show_page("home", "请先输入房间码。")
+				_show_join("请先输入房间码。")
+			elif not _valid_room_code(code):
+				_show_join("房间码需要 6 位数字（0–9）。")
 			else:
 				_request("room_join", {"code": code})
 		"ready":
@@ -134,8 +142,38 @@ func _on_action(verb: String) -> void:
 		"leave":
 			_request("leave")
 		"copy":
-			DisplayServer.clipboard_set(_room.code)
-			_show_page("room", "已复制房间码。")
+			_panel.clipboard.copy_code(_room.code)
+		"paste":
+			_panel.clipboard.paste_code()
+
+func _room_code_copied(code: String, success: bool) -> void:
+	if _page == "room" and code == str(_room.get("code", "")):
+		_show_page("room", "已复制房间码。" if success else "请手动分享上方六位房间码。")
+
+func _paste_unavailable() -> void:
+	if _page == "join" and _pending.is_empty():
+		_show_join("请在输入框中粘贴，或手动输入六位房间码。")
+
+static func _valid_room_code(code: String) -> bool:
+	if code.length() != 6:
+		return false
+	for digit in code:
+		if digit not in "0123456789":
+			return false
+	return true
+
+func _on_room_code_changed(value: String) -> void:
+	_room_input = value
+	if _page == "join" and _pending.is_empty() and not _message.is_empty():
+		_message = ""
+		_panel.clear_message()
+
+func _show_join(message := "") -> void:
+	_show_page("join", message)
+	var input := _panel.find_child("RoomCode", true, false) as LineEdit
+	if input:
+		input.grab_focus()
+		input.caret_column = input.text.length()
 
 static func parse_endpoint(value: String) -> Dictionary:
 	var raw := value.strip_edges()
@@ -374,6 +412,8 @@ func _on_event(verb: String, info: Dictionary) -> void:
 			if previous_request == "reconnect" or info.get("code") == "reconnect_failed":
 				_clear_seat()
 				_show_page("home", message)
+			elif previous_request == "room_join" and _page == "join":
+				_show_join(message)
 			elif _page not in ["play", "result"]:
 				_after_room_ready = false
 				_show_page(_page, message)
