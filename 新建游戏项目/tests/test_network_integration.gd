@@ -280,36 +280,36 @@ func _rooms(clients: Array[Client]) -> bool:
 	var founder := clients[6]
 	var initial := founder.latest("room")
 	var code := str(initial.code)
-	if not _check(initial.get("min") == 4 and initial.get("max") == 10, "room capacity configuration"):
+	if not _check(initial.get("min") == 2 and initial.get("max") == 10, "room capacity configuration"):
 		return false
 	var host := clients[0]
-	var roster: Array[Client] = [founder, host, clients[1]]
-	for newcomer in roster.slice(1):
-		newcomer.request("room_join", {"code": code})
-		if not await _until(func(): return newcomer.latest("room").get("code") == code, "join private code"):
-			return false
-	for member in roster:
-		member.request("room_ready", {"ready": true})
-	if not await _until(func(): return _all_ready(founder, 3), "three prospective players ready"):
+	founder.request("room_ready", {"ready":true})
+	if not await _until(func(): return _all_ready(founder, 1), "solo host is ready"):
 		return false
 	var prior_errors := founder.amount("error")
 	founder.request("room_start")
-	if not await _until(func(): return founder.amount("error") > prior_errors, "room below minimum rejected"):
+	if not await _until(func(): return founder.amount("error") > prior_errors and founder.latest("error").code == "not_enough", "solo ready host cannot start"):
+		return false
+	host.request("room_join", {"code":code})
+	if not await _until(func(): return _member_count(founder) == 2, "second player joined by code"):
+		return false
+	prior_errors = founder.amount("error")
+	founder.request("room_start")
+	if not await _until(func(): return founder.amount("error") > prior_errors and founder.latest("error").code == "not_ready", "both members must ready"):
+		return false
+	clients[1].request("room_join", {"code":code})
+	if not await _until(func(): return _member_count(founder) == 3, "third player joined for host transfer"):
 		return false
 	# The earliest joined guest inherits this room when its founder leaves.
 	founder.request("leave")
 	if not await _until(func(): return _member_count(host) == 2 and host.latest("room").host == host.latest("room").self,
 			"room host transferred to earliest guest"):
 		return false
-	roster = [host, clients[1], clients[2], clients[3]]
-	for member in roster.slice(2):
-		member.request("room_join", {"code": code})
-	if not await _until(func(): return _member_count(host) == 4, "minimum four-member roster"):
-		return false
+	var roster: Array[Client] = [host, clients[1]]
 	var first_room_id := await _play_room(roster, host, code)
 	if first_room_id == "":
 		return false
-	# Reuse the same room after results; add six seats, then check overflow.
+	# Reuse the two-player room after results and fill it to capacity.
 	var host_updates := host.amount("room")
 	for member in roster:
 		member.request("room_return")
@@ -318,7 +318,7 @@ func _rooms(clients: Array[Client]) -> bool:
 	for row: Dictionary in host.latest("room").members:
 		if not _check(not row.ready, "ready state cleared for rematch"):
 			return false
-	var extras: Array[Client] = [clients[4], clients[5], founder, clients[7], clients[8], clients[9]]
+	var extras: Array[Client] = [clients[2], clients[3], clients[4], clients[5], founder, clients[7], clients[8], clients[9]]
 	for member in extras:
 		member.request("room_join", {"code": code})
 	roster.append_array(extras)
@@ -334,7 +334,7 @@ func _rooms(clients: Array[Client]) -> bool:
 		return false
 	if not _check(outsider.frames.is_empty() and outsider.amount("result") == 0, "idle peer received no room data"):
 		return false
-	print("PASS rooms: minimum four, host migration, rematch with ten, capacity and session isolation")
+	print("PASS rooms: two-player start with both ready, host migration, rematch with ten, capacity and session isolation")
 	return true
 
 
@@ -353,6 +353,15 @@ func _play_room(roster: Array[Client], host: Client, code: String) -> String:
 	if not await _until(received_by_all, "private match delivered to its whole roster"):
 		return ""
 	var id := str(host.latest("match").id)
+	if roster.size() == 2:
+		if not await _until(func(): return host.frames.get(id, {}).get("tick", 0) > 1, "two-player room entered play"):
+			return ""
+		for member in roster:
+			var seat := int(member.latest("match").seat)
+			var other := roster[1] if member == roster[0] else roster[0]
+			member.request("shot", {"id": id, "seq": 1, "direction": Vector2.RIGHT, "power": 1.0, "charge": 0.0})
+			if not await _until(func(): return _launch_count(other, id, seat) == 1, "friend saw the other player's shot"):
+				return ""
 	if not _check_roster(roster, id, code) or not await _compare_results(roster, id):
 		return ""
 	return id

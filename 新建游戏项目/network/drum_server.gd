@@ -16,7 +16,7 @@ var _tuning: Resource
 var _match_size := 6
 var _quick_wait_seconds := Hosting.quick_wait_seconds
 var _editor_local_enet := false
-var _room_min := 4
+var _room_min := 2
 var _room_max := 10
 var _reconnect_seconds := 30.0
 var _frame_stride := 3
@@ -45,7 +45,7 @@ func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> bool:
 	_quick_wait_seconds = clampf(float(options.get("quick_wait_seconds", Hosting.quick_wait_seconds)), 0.0, 5.0)
 	_editor_local_enet = options.get("editor_local_enet", false)
 	_room_max = clampi(int(options.get("room_max", 10)), 2, 20)
-	_room_min = clampi(int(options.get("room_min", 4)), 2, _room_max)
+	_room_min = clampi(int(options.get("room_min", 2)), 2, _room_max)
 	_reconnect_seconds = clampf(float(options.get("reconnect_seconds", 30.0)), 1.0, 300.0)
 	var hz := clampi(int(options.get("snapshot_hz", 20)), 1, _ticks_per_second)
 	_frame_stride = ceili(float(_ticks_per_second) / hz)
@@ -391,13 +391,16 @@ func _fill_quick_seats(game: State.Game, match_seed: int) -> Array[Dictionary]:
 		return bot_outfits
 	var rng := RandomNumberGenerator.new()
 	rng.seed = match_seed
-	var names := Names.practice_roster("", count, rng)
+	var players := PackedStringArray()
+	for member in game.seats:
+		players.append(member.nickname)
+	var names := Names.draw_opponents(players, count, rng)
 	var skins := Catalog.draw_bot_skins(count, _economy.appearance(game.seats[0].account).skin, rng)
 	var trails := Catalog.draw_bot_trails(count, rng)
 	var impacts := Catalog.draw_bot_impacts(count, rng)
 	for i in count:
 		var bot := State.Player.new()
-		bot.nickname = "人机·" + names[i + 1]
+		bot.nickname = names[i]
 		bot.is_bot = true
 		bot.mode = game.mode
 		game.seats.append(bot)

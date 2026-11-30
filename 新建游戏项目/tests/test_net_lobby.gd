@@ -26,7 +26,7 @@ var failures := 0
 var lobby := Lobby.new()
 var wire := TestWire.new()
 var seen := []
-var room := {"code":"123456","self":0,"host":0,"min":4,"max":10,"version":7,"members":[]}
+var room := {"code":"123456","self":0,"host":0,"min":2,"max":10,"version":7,"members":[]}
 var match_info := {"id":"m1","count":4,"code":"123456","seat":0,"token":"example"}
 var standings := {"id":"m1","code":"123456","snapshot":{"tick":10800}}
 var capture_dir := ""
@@ -130,6 +130,16 @@ func _run() -> void:
 			member.skin = skins[i]
 		room.members.append(member)
 	wire.event_received.emit("session", {"token":"example"})
+	var pair := room.duplicate(true)
+	pair.members.resize(2)
+	wire.event_received.emit("room", pair)
+	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "a waiting player keeps the two-member room from starting")
+	pair.members[0].ready = true
+	wire.event_received.emit("room", pair)
+	_check(not (lobby._panel.find_child("start", true, false) as Button).disabled, "host can start when both members are ready")
+	pair.members.resize(1)
+	wire.event_received.emit("room", pair)
+	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "a ready host alone cannot start")
 	var four := room.duplicate(true)
 	four.members.resize(4)
 	wire.event_received.emit("room", four)

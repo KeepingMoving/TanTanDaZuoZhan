@@ -1,15 +1,11 @@
-extends SceneTree
+extends "res://tests/test_drum_game.gd"
 ## Offline nickname storage, practice roster, ball labels and the three leaderboards.
 const Account := preload("res://profile/client_account.gd")
 const Names := preload("res://profile/player_names.gd")
-const Game := preload("res://app/drum_game.gd")
-
-var errors := PackedStringArray()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1152, 648)
 	_check(Names.clean("　海  盐\n汽\t水　") == "海 盐汽水", "whitespace and multiline normalization")
 	_check(Names.clean(7).is_empty() and Names.clean("\u202e\u200b").is_empty(), "invalid or invisible names")
 	_check(Names.clean("一二三四五六七八九十十一") == "一二三四五六七八九十", "ten-character limit")
@@ -21,10 +17,15 @@ func _run() -> void:
 		unique[value] = true
 	_check(unique.size() == names.size() and names.size() == 31 and names[0] == "冠军选手", "larger bot roster with a player using a curated name")
 	_check(names != Names.practice_roster("冠军选手", 30, rng), "next round samples new bot names")
+	var real_names := PackedStringArray(["冠军选手", "大杯奶茶", Names.guest(0)])
+	var opponents := Names.draw_opponents(real_names, 30, rng)
+	_check(opponents.size() == 30 and not Array(real_names).any(func(value: String) -> bool: return opponents.has(value)), "opponent names exclude every real player even when the pool expands")
 	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
-	var game: Game = scene.instantiate()
+	game = scene.instantiate()
 	game.account.storage = "user://test_runs/names_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	root.add_child(game)
+	current_scene = game
+	await process_frame
 	var edit := game.find_child("PlayerNickname", true, false) as LineEdit
 	_check(edit != null and not game.account.nickname.is_empty() and edit.text == game.account.nickname, "new player has a home nickname")
 	edit.grab_focus()
@@ -52,7 +53,8 @@ func _run() -> void:
 	reader.free()
 	for mode: String in ["drum", "paint", "escape"]:
 		game.hud._select_mode(mode)
-		game.hud.start_button.pressed.emit()
+		if not await _start_trial_from_shop():
+			break
 		var rows := game.simulation.standings()
 		var seen := {}
 		for row in rows:
@@ -71,7 +73,3 @@ func _run() -> void:
 		printerr("FAIL ", error)
 	print("PLAYER_NAMES_ERRORS=", errors.size())
 	quit(0 if errors.is_empty() else 1)
-
-func _check(ok: bool, message: String) -> void:
-	if not ok:
-		errors.append(message)

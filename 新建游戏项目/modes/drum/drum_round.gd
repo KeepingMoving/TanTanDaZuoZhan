@@ -84,7 +84,7 @@ func record_hit(seat: int = 0) -> int:
 func standings() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for seat in seats.size():
-		rows.append({"seat": seat, "name": "奶蛙" if seat == 0 else "人机 %d" % seat,
+		rows.append({"seat": seat, "name": "选手 %d" % (seat + 1),
 				"score": seats[seat].score, "best_combo": seats[seat].best_combo})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.score == b.score:

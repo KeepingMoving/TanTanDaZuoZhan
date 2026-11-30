@@ -17,6 +17,13 @@ func _exercise() -> void:
 		var snapshot: Dictionary = game.lobby._match.snapshot
 		if not _check(game.remote_play.mode == mode and game.remote_play.match_id != previous_id and snapshot.seats.size() == 6 and snapshot.bot_seats.size() == 5, "new match uses selected mode, one human and five server bots"):
 			return
+		var names_by_seat := {}
+		for row: Dictionary in game.hud._standings:
+			names_by_seat[row.seat] = row.name
+			if snapshot.bot_seats.has(row.seat) and not _check(row.name in Game.Names.BOT_NAMES and game.court._balls[row.seat].view.display_name == row.name, "opponent uses the same plain nickname on court and in live standings"):
+				return
+		if not _check(names_by_seat.size() == snapshot.seats.size() and game.hud._live_board.rows.all(func(row: Dictionary) -> bool: return names_by_seat.get(row.seat) == row.name), "visible live leaderboard uses the competitors' nicknames"):
+			return
 		previous_id = game.remote_play.match_id
 		var point := root.get_visible_rect().size * Vector2(0.47, 0.62)
 		_touch_at(point, true)
@@ -26,6 +33,8 @@ func _exercise() -> void:
 		if index == 0:
 			await _capture("quick_match")
 		if not await _until(func(): return game.screen == Game.Screen.NET_RESULT, "quick reaches the sealed results", 15.0):
+			return
+		if not _check(game.hud._final_board.rows.size() == names_by_seat.size() and game.hud._final_board.rows.all(func(row: Dictionary) -> bool: return names_by_seat.get(row.seat) == row.name), "every competitor keeps the same nickname through results"):
 			return
 		if index == 0:
 			await _capture("quick_result")

@@ -36,12 +36,14 @@ static func guest(serial: int) -> String:
 	return PREFIXES[posmod(serial, prefix_count)] + SUFFIXES[posmod(noun, SUFFIXES.size())]
 
 static func practice_roster(player: String, count: int, rng: RandomNumberGenerator) -> PackedStringArray:
-	var roster := PackedStringArray([player])
+	var players := PackedStringArray([player])
+	return players + draw_opponents(players, count, rng)
+
+static func draw_opponents(players: PackedStringArray, count: int, rng: RandomNumberGenerator) -> PackedStringArray:
+	var opponents := PackedStringArray()
 	var pool := PackedStringArray(BOT_NAMES)
-	var own_index := pool.find(player)
-	if own_index >= 0:
-		pool.remove_at(own_index)
-	# Configurable practice sizes beyond the curated list get additional nicknames.
+	for player in players:
+		pool.erase(player)
 	var extra := 0
 	while pool.size() < count:
 		var candidate := guest(extra)
@@ -49,11 +51,11 @@ static func practice_roster(player: String, count: int, rng: RandomNumberGenerat
 		if cycle > 0:
 			candidate += str(cycle + 1)
 		extra += 1
-		if candidate != player and not pool.has(candidate):
+		if not players.has(candidate) and not pool.has(candidate):
 			pool.append(candidate)
 	for index in count:
 		var pick := rng.randi_range(0, pool.size() - 1)
-		roster.append(pool[pick])
+		opponents.append(pool[pick])
 		pool[pick] = pool[pool.size() - 1]
 		pool.resize(pool.size() - 1)
-	return roster
+	return opponents

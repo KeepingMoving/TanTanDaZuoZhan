@@ -128,7 +128,8 @@ static func _check_quick(lobby: Lobby) -> void:
 				and game.sim.quick_bots[1].profile.contact_budget == 2, "前两个人机档位不正确")
 		for seat in info.snapshot.bot_seats:
 			var bot = game.seats[seat]
-			lobby.check(bot.account.is_empty() and bot.token.is_empty() and bot.nickname.begins_with("人机·"), "人机占用账户或有重连凭据")
+			lobby.check(bot.is_bot and bot.account.is_empty() and bot.token.is_empty(), "补位席位占用账户或有重连凭据")
+			lobby.check(bot.nickname in Server.Names.BOT_NAMES, "补位对手应直接显示昵称库里的名字")
 	lobby.request(10, "quick_join")
 	lobby.check(lobby.server._games.size() == 3, "开赛重试产生重复快速比赛")
 	lobby.server.peer_lost(10)
@@ -321,17 +322,18 @@ static func _check_rooms(lobby: Lobby) -> void:
 	lobby.server.peer_lost(3)
 	lobby.tick(61)
 	lobby.check(wire.last(4, "room").host == wire.last(4, "room").self, "房主断线超时后管理权未转移")
-	for peer in range(8, 12):
+	for peer in range(5, 12):
 		lobby.request(peer, "leave")
-	lobby.request(7, "leave")
+	lobby.request(4, "room_ready", {"ready": true})
 	lobby.request(4, "room_start")
-	lobby.check(wire.last(4, "error").code == "not_enough", "好友房少于四人可以开局")
-	lobby.request(7, "room_join", {"code": code})
-	for peer in range(4, 8):
-		lobby.request(peer, "room_ready", {"ready": true})
+	lobby.check(wire.last(4, "error").code == "not_enough", "单人就绪后仍应等待第二位玩家")
+	lobby.request(5, "room_join", {"code": code})
+	lobby.request(4, "room_start")
+	lobby.check(wire.last(4, "error").code == "not_ready", "两人好友房应等待全员就绪")
+	lobby.request(5, "room_ready", {"ready": true})
 	lobby.request(4, "room_start")
 	var first: Dictionary = wire.last(4, "match")
-	lobby.check(first.count == 4 and first.code == code, "第 4 名成员准备后未能开局")
+	lobby.check(first.count == 2 and first.code == code, "两名成员都准备后未能开局")
 	lobby.request(12, "room_join", {"code": code})
 	lobby.check(wire.last(12, "error").code == "room_started", "正在比赛的房间允许旁人加入")
 	for peer in range(20, 26):
@@ -343,11 +345,11 @@ static func _check_rooms(lobby: Lobby) -> void:
 	lobby.check(wire.last(4, "result").id == first.id and wire.last(20, "result").id == other.id, "并发房间的结算发生串场")
 	lobby.request(4, "room_return")
 	lobby.check(not wire.last(4, "room").members[0].ready, "返回房间后沿用了上局准备")
-	for peer in range(4, 8):
+	for peer in range(4, 6):
 		lobby.request(peer, "room_ready", {"ready": true})
 	lobby.request(4, "room_start")
 	lobby.check(wire.last(4, "match").id != first.id and wire.last(4, "match").code == code, "好友再来一局未沿用房间或未新建比赛")
-	for peer in range(4, 8):
+	for peer in range(4, 6):
 		lobby.request(peer, "leave")
 	lobby.request(30, "room_join", {"code": code})
 	lobby.check(wire.last(30, "error").code == "unknown_room", "所有成员离房后房间未释放")

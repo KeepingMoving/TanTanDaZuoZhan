@@ -1,6 +1,7 @@
 extends Control
 ## The controller owns the session. This view renders its snapshots and emits player choices.
 const Modes := preload("res://modes/match_modes.gd")
+const Hosting := preload("res://network/hosting_config.tres")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const RoomRoster := preload("res://network/room_roster.gd")
 const Flight := preload("res://network/net_lobby_flight.gd")
@@ -176,7 +177,7 @@ func _show_home(mode: String, data: Dictionary) -> void:
 		update_balance(data.balance)
 	_section("选择玩法", Modes.title(mode))
 	_modes(mode, true)
-	_section("好友房间", "4–10 人")
+	_section("好友房间", "%d–%d 人" % [Hosting.room_min, Hosting.room_max])
 	var join_row := _strip(_body)
 	_button(join_row, "创建房间", "create", "gold").disabled = not status.is_empty()
 	_button(join_row, "输入房间码", "open_join", "jade").disabled = not status.is_empty()

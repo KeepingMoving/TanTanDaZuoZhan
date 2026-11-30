@@ -2,7 +2,7 @@ extends Resource
 ## Server operator settings. Each room reads a frozen roster when it starts.
 @export_range(2, 20) var match_size := 6
 @export_range(0.0, 5.0, 0.05) var quick_wait_seconds := 0.5
-@export_range(2, 20) var room_min := 4
+@export_range(2, 20) var room_min := 2
 @export_range(2, 20) var room_max := 10
 @export_range(1, 300) var reconnect_seconds := 30
 @export_range(1, 60) var snapshot_hz := 20
