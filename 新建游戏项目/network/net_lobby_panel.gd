@@ -23,6 +23,8 @@ const MUTED := Color("#a0c0c7")
 const PANEL := Color("#102938ef")
 const TEAL := Color("#224b58")
 const EDGE := Color("#50717a")
+const LOGO_SIZE := Vector2(316, 112)
+const LOGO_INSET := Vector2(24, 15)
 
 signal action(name: String)
 signal endpoint_changed(value: String)
@@ -134,7 +136,10 @@ func clear_message() -> void:
 func _show_home(mode: String, data: Dictionary) -> void:
 	var head := _strip(_body)
 	_heading(head, "好友同玩")
-	if data.get("balance", -1) >= 0:
+	var status: String = data.get("connection_status", "")
+	if not status.is_empty():
+		_label(head, status, 16, MINT)
+	elif data.get("balance", -1) >= 0:
 		var shop := _button(head, "商店与衣柜", "wardrobe", "quiet")
 		shop.size_flags_horizontal = Control.SIZE_SHRINK_END
 		var item := Catalog.item(data.get("outfit", {}).get("skin", Catalog.DEFAULT_SKIN))
@@ -146,9 +151,9 @@ func _show_home(mode: String, data: Dictionary) -> void:
 	_modes(mode, true)
 	_section("好友房间", "4–10 人")
 	var join_row := _strip(_body)
-	_button(join_row, "创建房间", "create", "gold")
-	_button(join_row, "输入房间码", "open_join", "jade")
-	_button(_body, "六人真人匹配", "queue", "neutral")
+	_button(join_row, "创建房间", "create", "gold").disabled = not status.is_empty()
+	_button(join_row, "输入房间码", "open_join", "jade").disabled = not status.is_empty()
+	_button(_body, "六人真人匹配", "queue", "neutral").disabled = not status.is_empty()
 	var nav := _strip(_body)
 	_button(nav, "返回主大厅", "back", "quiet")
 	if not data.get("browser", false):
@@ -226,21 +231,23 @@ func _show_queue(mode: String, data: Dictionary) -> void:
 	_line(_body)
 	var dial := QueueDial.new()
 	_body.add_child(dial)
-	dial.configure(data.queued, data.target)
-	var count := _label(dial, "%d / %d" % [data.queued, data.target], 46, IVORY, true)
+	var connection_status: String = data.get("connection_status", "")
+	var status := "正在加入匹配" if data.get("awaiting_quick", false) else connection_status
+	dial.configure(data.queued if status.is_empty() else 0, data.target)
+	var count := _label(dial, "%d / %d" % [data.queued, data.target] if status.is_empty() else "···", 46, IVORY, true)
 	count.name = "QueueCount"
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	count.offset_top = -83
 	count.offset_bottom = -23
-	var desc := _label(dial, "已匹配真人", 15, MINT)
+	var desc := _label(dial, "已匹配真人" if status.is_empty() else status, 15, MINT)
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	desc.offset_top = -26
 	_line(_body)
 	var hint := "真人优先，空位由人机补齐" if quick else "同玩法凑齐 %d 名真人后自动开赛" % data.target
 	_label(_body, hint, 17, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_button(_body, "取消匹配", "cancel", "neutral")
+	_button(_body, "取消匹配", "cancel" if connection_status.is_empty() else "back", "neutral")
 
 func _show_connection(page: String, data: Dictionary) -> void:
 	var heading := {"address":"连接服务器", "connecting":"正在恢复对局" if data.recovering else "正在连接", "interrupted":"连接中断"}
@@ -487,17 +494,20 @@ func _layout() -> void:
 	var width := minf(space.x, 625)
 	if wide:
 		width = minf(space.x * (0.67 if _last_page == "room" else 0.55), 745 if _last_page == "room" else 600)
+	var logo_space := safe_size.x - LOGO_INSET.x * 2
+	if wide:
+		logo_space = safe_size.x - 22 - width - LOGO_INSET.x - 12
+	_logo.scale = Vector2.ONE * factor
+	_logo.size = LOGO_SIZE * clampf(logo_space / LOGO_SIZE.x, 0.0, 1.0)
+	_logo.position = bounds.position + LOGO_INSET * factor
+	var card_top := 18.0 if wide else LOGO_INSET.y + _logo.size.y + 12.0
 	_card.scale = Vector2.ONE * factor
 	var footer_height := _footer.get_combined_minimum_size().y + 9.0 if _footer.visible else 0.0
-	var height := minf(space.y, _body.get_combined_minimum_size().y + footer_height + 32.0)
+	var height := minf(safe_size.y - card_top - 18.0, _body.get_combined_minimum_size().y + footer_height + 32.0)
 	_card.size = Vector2(width, height)
 	var right := bounds.end.x - 22 * factor
 	_card.position.x = roundf(right - _card.size.x * factor) if wide else roundf(bounds.get_center().x - _card.size.x * factor / 2.0)
-	_card.position.y = roundf(bounds.get_center().y - _card.size.y * factor / 2.0)
-	_logo.scale = Vector2.ONE * factor
-	_logo.size = Vector2(158, 56)
-	_logo.position = bounds.position + Vector2(24, 15) * factor
-	_logo.visible = wide or _card.position.y - bounds.position.y > 82 * factor
+	_card.position.y = roundf(maxf(bounds.position.y + card_top * factor, bounds.get_center().y - _card.size.y * factor / 2.0))
 	var pixels := Vector2(get_window().size)
 	var density := clampf(ceilf(factor * pixels.x / size.x), 1.0, 4.0)
 	if not is_equal_approx(_face.oversampling, density):

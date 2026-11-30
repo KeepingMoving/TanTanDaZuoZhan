@@ -16,6 +16,10 @@ const MAX_FRAME_BYTES := 64 * 1024
 ## Along with regular snapshots, a socket can receive full paint boards and results.
 const SOCKET_BUFFER_BYTES := 256 * 1024
 const WEB_CONNECT_SECONDS := 20.0
+const EDITOR_HOST_CONNECT_SECONDS := 15.0
+const LedgerFiles := preload("res://profile/ledger_files.gd")
+var editor_host_error := ""
+var _editor_launch: LedgerFiles.Writer
 var _cached_frame: Dictionary = {}
 var _compressed := PackedByteArray()
 
@@ -26,6 +30,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(func(): connected.emit())
 	multiplayer.connection_failed.connect(func(): connection_failed.emit())
 	multiplayer.server_disconnected.connect(func(): connection_lost.emit())
+	connected.connect(_release_editor_launch)
 
 func listen(port: int, bind_address: String = "*", capacity: int = 128) -> Error:
 	var peer := ENetMultiplayerPeer.new()
@@ -48,6 +53,7 @@ func listen_websocket(port: int, bind_address: String, capacity: int) -> Error:
 
 func connect_websocket(url: String) -> Error:
 	close_connection()
+	editor_host_error = ""
 	var peer := _websocket_peer()
 	peer.handshake_timeout = WEB_CONNECT_SECONDS
 	var status := peer.create_client(url)
@@ -63,13 +69,49 @@ static func _websocket_peer() -> WebSocketMultiplayerPeer:
 
 func connect_host(host: String, port: int) -> Error:
 	close_connection()
+	editor_host_error = ""
 	var peer := ENetMultiplayerPeer.new()
 	var status := peer.create_client(host, port, CHANNELS)
 	if status == OK:
 		multiplayer.multiplayer_peer = peer
+		if uses_editor_host(host, port):
+			# Give an existing localhost authority time to answer before starting one.
+			get_tree().create_timer(0.35).timeout.connect(_start_editor_host.bind(peer))
 	return status
 
+static func uses_editor_host(host: String, port: int) -> bool:
+	return host == "127.0.0.1" and port == DEFAULT_PORT and OS.has_feature("editor") and OS.get_name() in ["Windows", "macOS", "Linux"]
+
+func _start_editor_host(peer: ENetMultiplayerPeer) -> void:
+	if not is_inside_tree() or multiplayer.multiplayer_peer != peer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTING:
+		return
+	# Multiple F5 windows may enter together. One launcher checks for an existing
+	# listener and keeps the startup lease until its ENet handshake or cancellation.
+	_editor_launch = LedgerFiles.claim_writer("user://editor_host_startup")
+	if _editor_launch == null:
+		return
+	var probe := PacketPeerUDP.new()
+	if probe.bind(DEFAULT_PORT, "127.0.0.1") != OK:
+		_release_editor_launch()
+		return
+	probe.close()
+	var pid := OS.create_process(OS.get_executable_path(), [
+		"--headless", "--path", ProjectSettings.globalize_path("res://"),
+		"--log-file", ProjectSettings.globalize_path("user://logs/editor-server.log"),
+		"--script", "res://network/server_main.gd", "--", "--editor-local"
+	], false)
+	if pid <= 0:
+		_release_editor_launch()
+		editor_host_error = "无法启动本机匹配服务，请检查 Godot 的运行权限后重试。"
+		connection_failed.emit()
+
+func _release_editor_launch() -> void:
+	if _editor_launch != null:
+		_editor_launch.close()
+		_editor_launch = null
+
 func close_connection() -> void:
+	_release_editor_launch()
 	var peer := multiplayer.multiplayer_peer
 	if peer != null and not peer is OfflineMultiplayerPeer:
 		peer.close()
@@ -95,7 +137,14 @@ func send_frame(peer_id: int, payload: Dictionary) -> void:
 func _can_send_to(peer_id: int, motion_sample: bool) -> bool:
 	if not _online() or not multiplayer.is_server():
 		return false
-	var peer := multiplayer.multiplayer_peer as WebSocketMultiplayerPeer
+	var transport := multiplayer.multiplayer_peer
+	if transport is ENetMultiplayerPeer:
+		# A room update can run between two disconnect notifications in the same poll.
+		if not motion_sample and not multiplayer.get_peers().has(peer_id):
+			return false
+		var remote: ENetPacketPeer = transport.get_peer(peer_id)
+		return remote != null and remote.is_active() and remote.get_state() == ENetPacketPeer.STATE_CONNECTED and remote.get_channels() > 0
+	var peer := transport as WebSocketMultiplayerPeer
 	if not peer:
 		return true
 	# Several tabs can close together. A room update may run before the

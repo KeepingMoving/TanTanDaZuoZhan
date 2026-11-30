@@ -53,6 +53,10 @@ func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> bool:
 	return true
 
 
+func has_live_sessions() -> bool:
+	return not _away.is_empty() or not _games.is_empty()
+
+
 func _physics_process(delta: float) -> void:
 	if _wire == null:
 		return

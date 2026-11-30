@@ -9,8 +9,10 @@ const LedgerFiles := preload("res://profile/ledger_files.gd")
 var wire := Wire.new()
 var server := Server.new()
 var _wallet_writer: LedgerFiles.Writer
+var _idle_seconds := 0.0
 
 func _ready() -> void:
+	set_physics_process(false)
 	_boot.call_deferred()
 
 func _boot() -> void:
@@ -19,7 +21,11 @@ func _boot() -> void:
 	var bind_ip := "*"
 	var transport := "enet"
 	var profile_dir := ""
+	var editor_local := false
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--editor-local":
+			editor_local = true
+			continue
 		var pair := arg.trim_prefix("--").split("=", true, 1)
 		if pair.size() != 2:
 			_fail("选项需要 --名称=值")
@@ -57,6 +63,8 @@ func _boot() -> void:
 	if port < 1 or port > 65535 or config.round_seconds <= 0 or config.ice_seconds < 0 or config.ice_seconds > config.round_seconds or config.ready_seconds < 0:
 		_fail("端口或比赛时间配置越界")
 		return
+	if editor_local:
+		bind_ip = "127.0.0.1"
 	wire.name = "DrumNet"
 	get_tree().root.add_child(wire)
 	var protocol := "WebSocket" if transport == "websocket" else "UDP"
@@ -75,7 +83,16 @@ func _boot() -> void:
 		_fail("账户账本或待发奖励无法打开，请检查 --profile-dir 指定目录的文件和权限。")
 		return
 	wire.multiplayer.peer_disconnected.connect(server.peer_lost)
+	set_physics_process(editor_local)
 	print("Drum server ready: %s:%d %s — %ds match, %ds ready, %ds ice" % [bind_ip, port, protocol, config.round_seconds, config.ready_seconds, config.ice_seconds])
+
+func _physics_process(delta: float) -> void:
+	if not wire.multiplayer.get_peers().is_empty() or server.has_live_sessions():
+		_idle_seconds = 0.0
+		return
+	_idle_seconds += delta
+	if _idle_seconds >= Hosting.reconnect_seconds:
+		get_tree().quit()
 
 func _exit_tree() -> void:
 	if _wallet_writer != null:

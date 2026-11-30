@@ -60,6 +60,8 @@ func _run() -> void:
 	lobby.match_ended.connect(func(_info: Dictionary) -> void: seen.append("result"))
 	lobby.open_lobby()
 	_check(lobby._page == "connecting" and wire.attempts == 1, "friends entry connects to the saved endpoint")
+	var create_room := lobby._panel.find_child("create", true, false) as Button
+	_check(create_room != null and create_room.disabled, "friend lobby is visible while connecting and waits for the server")
 	wire.connection_failed.emit()
 	await _capture("lobby_address")
 	_check(lobby._page == "address" and not lobby._message.is_empty(), "connection failure and retry path")
@@ -165,6 +167,10 @@ func _run() -> void:
 		await process_frame
 		var frame := viewport.get_visible_rect().grow(1)
 		_check(frame.encloses(lobby._panel._card.get_global_rect()), "lobby panel bounds at %s" % size_to_test)
+		var logo := lobby._panel._logo
+		_check(logo.visible and logo.size.is_equal_approx(Vector2(316, 112)), "double-size lobby logo at %s" % size_to_test)
+		_check(frame.encloses(logo.get_global_rect()) and not logo.get_global_rect().intersects(lobby._panel._card.get_global_rect()),
+				"lobby logo stays clear of room controls at %s" % size_to_test)
 		for key: String in ["ready", "start", "copy", "leave"]:
 			var action_button := lobby._panel.find_child(key, true, false) as Button
 			_check(frame.encloses(action_button.get_global_rect()), "room action clipped: %s at %s" % [key, size_to_test])
@@ -248,6 +254,12 @@ func _run() -> void:
 	lobby.selected_mode = "paint"
 	lobby.open_lobby(false, true)
 	_check(lobby._page == "connecting", "quick starts connecting immediately")
+	var connecting_count := lobby._panel.find_child("QueueCount", true, false) as Label
+	_check(connecting_count != null and connecting_count.text == "···", "quick opens the matching dial without claiming seats before connecting")
+	await _capture("lobby_quick_connecting")
+	_button("back")
+	_check(not lobby.is_open() and seen.back() == "back", "can cancel quick matchmaking before the transport connects")
+	lobby.open_lobby(false, true)
 	wire.connected.emit()
 	_check(last_verb() == "quick_join" and wire.requests.back().payload.mode == "paint" and wire.requests.back().payload.map_pool == Wire.MAP_POOL_REVISION, "quick binds mode and map pool")
 	_button("cancel")

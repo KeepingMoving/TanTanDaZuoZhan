@@ -345,7 +345,12 @@ func _play_room(roster: Array[Client], host: Client, code: String) -> String:
 		return ""
 	var previous := str(host.latest("match").get("id", ""))
 	host.request("room_start")
-	if not await _until(func(): return roster.all(func(c: Client): return c.latest("match").get("code") == code and str(c.latest("match").get("id")) != previous), "private match delivered to its whole roster"):
+	var received_by_all := func() -> bool:
+		var started: String = host.latest("match").get("id", "")
+		if started.is_empty() or started == previous:
+			return false
+		return roster.all(func(c: Client): return c.latest("match").get("id") == started)
+	if not await _until(received_by_all, "private match delivered to its whole roster"):
 		return ""
 	var id := str(host.latest("match").id)
 	if not _check_roster(roster, id, code) or not await _compare_results(roster, id):

@@ -258,7 +258,12 @@ func _attempt() -> void:
 		return
 	_connecting = true
 	_show_page("connecting")
-	_timeout.start(Wire.WEB_CONNECT_SECONDS if dest.has("url") else 6.0)
+	var timeout := 6.0
+	if dest.has("url"):
+		timeout = Wire.WEB_CONNECT_SECONDS
+	elif Wire.uses_editor_host(dest.host, dest.port):
+		timeout = Wire.EDITOR_HOST_CONNECT_SECONDS
+	_timeout.start(timeout)
 	var status := _wire.connect_websocket(dest.url) if dest.has("url") else _wire.connect_host(dest.host, dest.port)
 	if status != OK:
 		_on_failed()
@@ -277,6 +282,7 @@ func _on_connected() -> void:
 			var host := str(dest.host).to_lower()
 			endpoint = ("[%s]:%d" if host.contains(":") else "%s:%d") % [host, dest.port]
 		_timeout.start(9.0)
+		_render()
 		_account.bind(endpoint)
 	else:
 		_bound()
@@ -353,6 +359,8 @@ func _on_failed() -> void:
 		_retry.start(1.5)
 	else:
 		var reason := "暂时无法连接游戏服务器，请稍后重试。" if not _browser_endpoint.is_empty() else "连接失败。请检查地址、端口，以及服务器是否已启动。"
+		if not _wire.editor_host_error.is_empty():
+			reason = _wire.editor_host_error
 		_show_page("address", reason)
 
 func _on_timeout() -> void:
@@ -373,7 +381,7 @@ func _request(verb: String, data: Dictionary = {}) -> void:
 		if _account and verb != "reconnect":
 			data["nickname"] = _account.nickname
 	_pending = verb
-	_message = "正在等待服务器确认…"
+	_message = "" if verb == "quick_join" else "正在等待服务器确认…"
 	_render()
 	_timeout.start(9)
 	_wire.send_request(verb, data)
@@ -534,9 +542,14 @@ func _show_page(page: String, message: String = "") -> void:
 
 func _render() -> void:
 	if visible:
-		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "browser": not _browser_endpoint.is_empty(), "code_input": _room_input, "room": _room,
+		var page := _page
+		var connection_status := ""
+		if page == "connecting" and _recover_until == 0 and _token.is_empty() and not _open_shop_after_bind:
+			page = "queue" if _quick_route else "home"
+			connection_status = "正在验证玩家身份" if _connected else "正在连接比赛服务"
+		_panel.present(page, {"mode": selected_mode, "endpoint": endpoint, "browser": not _browser_endpoint.is_empty(), "code_input": _room_input, "room": _room,
 				"outfit": _account.outfit() if _account else {},
 				"balance": int(_account.profile.coins) if _account and _account.online else -1,
 				"queued": _queue_count, "target": _queue_target, "message": _message,
-				"quick": _quick_route, "awaiting_quick": _pending == "quick_join",
+				"quick": _quick_route, "awaiting_quick": _pending == "quick_join", "connection_status": connection_status,
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})
