@@ -421,7 +421,7 @@ func _check(condition: bool, reason: String) -> void:
 		errors.append(reason)
 
 
-func _finish() -> void:
+func _finish(success_message := "input, physics, pickups, responsive HUD, three difficulties, seven seats, full matches, pause and rematch.") -> void:
 	# The accelerated round can submit an entire series of hits in one audio buffer.
 	# Release the game and allow the mixer to retire those voices before shutting down.
 	game.queue_free()
@@ -429,5 +429,5 @@ func _finish() -> void:
 	for message in errors:
 		printerr("FAIL: " + message)
 	if errors.is_empty():
-		print("PASS: input, physics, pickups, responsive HUD, three difficulties, seven seats, full matches, pause and rematch.")
+		print("PASS: " + success_message)
 	quit(0 if errors.is_empty() else 1)

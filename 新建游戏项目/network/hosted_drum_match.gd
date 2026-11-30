@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared fixed-step authority for local practice and hosted matches.
 signal drum_scored(seat: int, drum: int, combo: int, points: int)
+signal unscored_drum_struck(seat: int, point: Vector2)
 const Court := preload("res://arena/drum_court.gd")
 const Rules := preload("res://modes/drum/drum_round.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
@@ -18,6 +19,8 @@ var _recent_hits: Array[Dictionary] = []
 var _event_serial := 0
 var _recent_impacts: Array[Array] = []
 var _impact_serial := 0
+var _recent_cues: Array[Dictionary] = []
+var _cue_serial := 0
 var _roster := PackedStringArray()
 var quick_bots: Array[RefCounted] = []
 var _first_bot := 0
@@ -36,6 +39,8 @@ func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 		court.render_vfx = false
 		court.configure(config)
 		court.impact_resolved.connect(_on_impact)
+		court.pair_bumped.connect(_on_pair_bump)
+		court.seat_item_collected.connect(_on_pickup)
 	court.reset_court(seed_value, seats - 1, layout_index)
 	if _owns_court:
 		court.distribute_online_pickups(seed_value)
@@ -164,6 +169,7 @@ func standings() -> Array[Dictionary]:
 	return rows
 
 func _on_transient_hit(seat: int, point: Vector2) -> void:
+	unscored_drum_struck.emit(seat, point)
 	_event_serial += 1
 	_recent_hits.append({"serial": _event_serial, "tick": rules.tick, "seat": seat, "pos": point})
 	if _recent_hits.size() > 12:
@@ -176,6 +182,20 @@ func _on_impact(seat: int, point: Vector2, normal: Vector2) -> void:
 	if _recent_impacts.size() > 12:
 		_recent_impacts.pop_front()
 
+func _on_pair_bump(first: int, second: int, speed: float) -> void:
+	_record_cue({"seat": first, "other": second, "speed": roundi(speed)})
+
+func _on_pickup(seat: int, kind: StringName) -> void:
+	_record_cue({"seat": seat, "pickup": String(kind)})
+
+func _record_cue(cue: Dictionary) -> void:
+	_cue_serial += 1
+	cue.serial = _cue_serial
+	cue.tick = rules.tick
+	_recent_cues.append(cue)
+	if _recent_cues.size() > 48:
+		_recent_cues.pop_front()
+
 func _on_hit(seat: int, drum: int) -> void:
 	if not court.is_seat_active(seat):
 		return
@@ -187,10 +207,14 @@ func _on_hit(seat: int, drum: int) -> void:
 				"combo": rules.seats[seat].combo, "points": points})
 		if _recent_hits.size() > 12:
 			_recent_hits.pop_front()
+	else:
+		_on_transient_hit(seat, court.drum_positions[drum])
 
 func snapshot(full: bool = true) -> Dictionary:
 	while not _recent_hits.is_empty() and rules.tick - int(_recent_hits[0].tick) > rules.ticks_per_second:
 		_recent_hits.pop_front()
+	while not _recent_cues.is_empty() and rules.tick - int(_recent_cues[0].tick) > rules.ticks_per_second * 0.5:
+		_recent_cues.pop_front()
 	var seats: Array[Dictionary] = []
 	for id in rules.seats.size():
 		var score := rules.seats[id]
@@ -206,7 +230,7 @@ func snapshot(full: bool = true) -> Dictionary:
 		seats[row.seat].score = row.score
 	var frame := {"mode": mode, "tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
 			"left": rules.seconds_left(), "ice": court.ice, "finished": finished(), "seats": seats,
-			"standings": table, "drops": drops, "hits": _recent_hits.duplicate()}
+			"standings": table, "drops": drops, "hits": _recent_hits.duplicate(), "cues": _recent_cues.duplicate()}
 	if full:
 		frame["layout_index"] = court.layout_index
 	while not _recent_impacts.is_empty() and rules.tick - int(_recent_impacts[0][1]) > rules.ticks_per_second * 0.25:

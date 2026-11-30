@@ -10,6 +10,7 @@ signal motion_segment(seat: int, origin: Vector2, destination: Vector2, radius: 
 signal seat_exited(seat: int)
 signal transient_drum_hit(seat: int, point: Vector2)
 signal impact_resolved(seat: int, point: Vector2, normal: Vector2)
+signal pair_bumped(first: int, second: int, closing_speed: float)
 
 const Surface := preload("res://arena/court_surface.gd")
 const Layout := preload("res://arena/arena_layout.gd")
@@ -35,6 +36,8 @@ var outline: PackedVector2Array:
 	get: return geometry.points
 var render_vfx := true
 var _impact_wait := PackedFloat32Array()
+var _impact_clock := 0.0
+var _last_pair_bump: Dictionary[Vector2i, float] = {}
 const FIXED_DRUMS := [
 	Vector2(548, 420), Vector2(932, 420),
 	Vector2(255, 195), Vector2(740, 155), Vector2(1225, 195),
@@ -106,6 +109,8 @@ func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int 
 	var count := maxi(1, 1 + bot_count)
 	_impact_wait.resize(count)
 	_impact_wait.fill(0.0)
+	_impact_clock = 0.0
+	_last_pair_bump.clear()
 	while _balls.size() > count:
 		var removed: Ball = _balls.pop_back()
 		removed.view.free()
@@ -471,6 +476,7 @@ func set_ice(enabled: bool) -> void:
 func step(delta: float) -> void:
 	if delta <= 0.0 or _active_balls.is_empty():
 		return
+	_impact_clock += delta
 	var half_drag := (_config.ice_drag if ice else _config.floor_drag) * delta * 0.5
 	for ball in _active_balls:
 		_impact_wait[ball.seat] = maxf(0.0, _impact_wait[ball.seat] - delta)
@@ -593,6 +599,11 @@ func _bounce_pair(a: Ball, b: Ball, normal: Vector2) -> void:
 	# One flash belongs to the player moving furthest into the contact.
 	var speed_a := -a.velocity.dot(normal)
 	var speed_b := b.velocity.dot(normal)
+	# A sliding graze sounds softer. A pinched pair can collide repeatedly in one solve.
+	var pair := Vector2i(a.seat, b.seat)
+	if _impact_clock - float(_last_pair_bump.get(pair, -1.0)) >= IMPACT_INTERVAL:
+		_last_pair_bump[pair] = _impact_clock
+		pair_bumped.emit(a.seat, b.seat, speed_a + speed_b)
 	if speed_a >= speed_b:
 		_contact_effect(a, normal, speed_a + speed_b)
 	else:

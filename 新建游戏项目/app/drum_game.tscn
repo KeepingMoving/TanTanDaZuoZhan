@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://app/drum_game.gd" id="1_game"]
 [ext_resource type="Script" path="res://arena/drum_court.gd" id="2_court"]
 [ext_resource type="Script" path="res://input/sling_input.gd" id="3_sling"]
 [ext_resource type="Script" path="res://ui/drum_hud.gd" id="4_hud"]
 [ext_resource type="Resource" path="res://modes/drum/drum_tuning.tres" id="5_rules"]
+[ext_resource type="Script" path="res://audio/game_music.gd" id="6_music"]
 
 [node name="DrumGame" type="Node2D"]
 script = ExtResource("1_game")
@@ -21,3 +22,6 @@ script = ExtResource("3_sling")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("4_hud")
+
+[node name="GameMusic" type="Node" parent="."]
+script = ExtResource("6_music")

@@ -14,6 +14,7 @@ const Account := preload("res://profile/client_account.gd")
 const PersonalRecord := preload("res://profile/personal_record.gd")
 const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
+const GameMusic := preload("res://audio/game_music.gd")
 
 enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
 
@@ -22,6 +23,7 @@ enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, 
 @onready var sling: SlingInput = $Sling
 @onready var hud: DrumHud = $HUD
 @onready var camera: Camera2D = $Camera
+@onready var music: GameMusic = $GameMusic
 
 var screen := Screen.INTRO
 var round_state: DrumRound
@@ -60,7 +62,7 @@ func _ready() -> void:
 	sling.configure(tuning)
 	sling.released.connect(_on_release)
 	sling.aim_changed.connect(_on_aim_changed)
-	court.transient_drum_hit.connect(_on_bumper)
+	court.pair_bumped.connect(_on_pair_bump)
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
 	hud.start_requested.connect(_open_network.bind(false, true))
@@ -77,6 +79,7 @@ func _ready() -> void:
 	_show_intro()
 
 func _show_intro() -> void:
+	music.play_group("lobby")
 	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier)
 	hud.set_nickname(account.nickname)
 	record.refresh()
@@ -122,6 +125,7 @@ func _open_network(for_shop := false, quick := false) -> void:
 		lobby.match_started.connect(_start_network_match)
 		lobby.match_ended.connect(_end_network_match)
 		lobby.match_interrupted.connect(_display_lobby)
+		lobby.menu_opened.connect(music.play_group.bind("lobby"))
 		wire.frame_received.connect(_accept_network_frame)
 		wire.event_received.connect(_accept_board_event)
 	lobby.selected_mode = hud.selected_mode
@@ -202,7 +206,9 @@ func _start_network_match(info: Dictionary) -> void:
 	screen = Screen.NET_MATCH
 	manual_pause = false
 	hud.show()
+	var new_match := remote_play.match_id != str(info.id)
 	remote_play.begin(info)
+	music.play_group(remote_play.mode, new_match)
 	_frame_court(0.0, true)
 
 func _accept_board_event(verb: String, payload: Dictionary) -> void:
@@ -289,6 +295,7 @@ func start_round() -> void:
 		court.set_seat_outfit(index + 1, bot_skins[index], trail, impact)
 	_practice_trial.clear()
 	simulation.drum_scored.connect(_on_drum_hit)
+	simulation.unscored_drum_struck.connect(_on_bumper)
 	round_state = simulation.rules
 	focus_seat = 0
 	own_respawns = 0
@@ -305,6 +312,7 @@ func start_round() -> void:
 	manual_pause = false
 	countdown_ticks = simulation.ready_ticks
 	screen = Screen.COUNTDOWN if countdown_ticks > 0 else Screen.PLAY
+	music.play_group(simulation.mode, true)
 	standings_dirty = false
 	hud.hide_paused()
 	hud.show_play(layout_index)
@@ -521,7 +529,16 @@ func _on_aim_changed(direction: Vector2, power: float, charge: float) -> void:
 	charge_complete = full
 
 
-func _on_bumper(_seat: int, point: Vector2) -> void:
+func _on_pair_bump(first: int, second: int, closing_speed: float) -> void:
+	if screen == Screen.PLAY and (first == 0 or second == 0):
+		hud.ball_bump(closing_speed)
+
+func _on_bumper(seat: int, point: Vector2) -> void:
+	if screen != Screen.PLAY:
+		return
+	if seat == 0:
+		hud.local_drum_hit()
+		return
 	var proximity := 1.0 - court.ball_position.distance_to(point) / 580.0
 	if proximity > 0.0:
 		hud.other_drum_hit(1, proximity)

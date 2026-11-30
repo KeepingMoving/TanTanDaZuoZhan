@@ -830,6 +830,12 @@ func hit_feedback(combo: int, _points: int) -> void:
 func other_drum_hit(combo: int, proximity: float) -> void:
 	_sound.rival_hit(combo, proximity)
 
+func local_drum_hit() -> void:
+	_sound.hit(1)
+
+func ball_bump(closing_speed: float) -> void:
+	_sound.ball_bump(closing_speed)
+
 func play_launch() -> void:
 	_hint_box.hide()
 	_sound.launch()

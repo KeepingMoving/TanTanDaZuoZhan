@@ -59,6 +59,8 @@ func _exercise() -> void:
 		return
 	if not _check(game.screen == Game.Screen.NET_LOBBY, "main scene opened online lobby"):
 		return
+	if not _check(game.music.group == "lobby", "friend lobby keeps the lobby playlist"):
+		return
 	if not await _until(func(): return _button("创建房间") != null, "connected game lobby buttons"):
 		return
 	if mode == "paint" and not await _press(Modes.title(mode)):
@@ -146,6 +148,8 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 			"same arena for remote observer, playing client and mixed-version room"):
 		return ""
 	if not _check(game.remote_play.mode == mode and game.hud._playing_mode == mode, "selected mode on HUD and authority"):
+		return ""
+	if not _check(game.music.group == mode and game.music.track_index > 0, "match music follows the authority's selected mode"):
 		return ""
 	for row: Dictionary in witness.latest("match").snapshot.standings:
 		var view := game.court._balls[int(row.seat)].view

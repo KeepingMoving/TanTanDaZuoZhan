@@ -1,0 +1,58 @@
+{
+  "schema": "sound-effects/1",
+  "title": "弹弹大作战 · 球场音色",
+  "seed": 24680,
+  "channels": 1,
+  "level": {"mode": "match", "target_lufs": -19, "ceiling_dbtp": -3, "limit_db": 2},
+  "sounds": [
+    {
+      "id": "ball_bump", "category": "impact", "variants": 3,
+      "notes": "软球相撞。指尖轻拍、受压后回弹的球胆、随即收住的木质共鸣。",
+      "vary": {"pitch_cents": 85, "gain_db": 1.4, "time_pct": 6},
+      "layers": [
+        {"source": {"type": "noise", "color": "pink"}, "length": 0.018, "gain_db": -5, "filter": {"type": "bandpass", "cutoff": 1950, "q": 0.9}, "env": {"attack": 0.001, "decay": 0.017}},
+        {"source": {"type": "fm", "ratio": 1.4, "index": [[0, 1.25], [0.056, 0.1]]}, "length": 0.142, "pitch": [[0, 315], [0.027, 142], [0.079, 224], [0.142, 205]], "env": [[0, 0], [0.003, 0.84], [0.033, 0.49], [0.064, 0.6], [0.142, 0, "db"]]},
+        {"source": {"type": "modal", "ratios": [1, 1.73, 2.67, 4.2], "t_d": 15, "hardness": 0.45}, "start": 0.005, "length": 0.125, "pitch": 478, "gain_db": -10}
+      ],
+      "chain": {"eq": {"low_cut_hz": 90, "high_cut_hz": 5800}, "fade": {"out": 0.008}}
+    },
+    {
+      "id": "drum_hit", "category": "impact", "variants": 3,
+      "notes": "鼓槌落在皮面，木边清脆，鼓腔保留厚度；给下一记留出空拍。",
+      "vary": {"pitch_cents": 32, "gain_db": 1.7, "time_pct": 4},
+      "layers": [
+        {"source": {"type": "noise", "color": "white"}, "length": 0.024, "gain_db": -4, "filter": {"type": "bandpass", "cutoff": 2700, "q": 0.85}, "env": {"attack": 0.0008, "decay": 0.0232}},
+        {"source": {"type": "modal", "shape": "membrane", "modes": 8, "t_d": 18, "hardness": 0.69}, "pitch": 174.6, "length": 0.275, "gain_db": -2},
+        {"source": {"type": "osc", "wave": "sine"}, "pitch": [[0, 197], [0.019, 119], [0.15, 99]], "length": 0.21, "gain_db": -4, "env": {"attack": 0.002, "decay": 0.208}},
+        {"source": {"type": "modal", "ratios": [1, 1.84, 3.17], "t_d": 13, "hardness": 0.58}, "start": 0.002, "pitch": 870, "length": 0.07, "gain_db": -7}
+      ],
+      "chain": {"eq": {"low_cut_hz": 67, "high_cut_hz": 7600}, "saturation": {"drive": 0.15, "mix": 0.2}, "fade": {"out": 0.012}}
+    },
+    {
+      "id": "pickup_grow", "category": "magic", "variants": 1,
+      "notes": "变大。圆润的低音从低 D 撑开，木琴敲出 D、A 与高八度 D，尾音像鼓起的气泡。",
+      "layers": [
+        {"source": {"type": "fm", "ratio": 1, "index": [[0, 0.25], [0.095, 2.4], [0.24, 0.15]]}, "length": 0.30, "pitch": [[0, 110], [0.065, 147], [0.155, 220], [0.27, 294]], "gain_db": -4, "env": [[0, 0], [0.012, 0.52], [0.08, 0.8], [0.145, 1], [0.30, 0]]},
+        {"source": {"type": "modal", "ratios": [1, 4, 9], "t_d": 32, "hardness": 0.55}, "length": 0.14, "pitch": 293.66},
+        {"source": {"type": "modal", "ratios": [1, 4, 9], "t_d": 40, "hardness": 0.58}, "start": 0.09, "length": 0.16, "pitch": 440, "gain_db": -1},
+        {"source": {"type": "fm", "ratio": 2, "index": [[0, 0.9], [0.17, 0.12]]}, "start": 0.186, "length": 0.24, "pitch": 587.33, "gain_db": -3, "env": {"attack": 0.003, "decay": 0.237}}
+      ],
+      "chain": {"eq": {"low_cut_hz": 78, "high_cut_hz": 6100}, "room": {"size": 0.53, "decay": 0.13, "mix": 0.035}}
+    },
+    {
+      "id": "pickup_speed", "category": "magic", "variants": 1,
+      "notes": "加速。按切分音依次拨响三颗亮音珠，风声向上掠过，再落到一个短促的高音。",
+      "layers": [
+        {"source": {"type": "noise", "color": "pink"}, "length": 0.26, "gain_db": -7, "filter": {"type": "bandpass", "cutoff": [[0, 670], [0.16, 3150], [0.26, 5200]], "q": 1.35}, "env": [[0, 0], [0.048, 0.3], [0.16, 0.8], [0.26, 0]]},
+        {"source": {"type": "fm", "ratio": 2.01, "index": [[0, 1.9], [0.06, 0.2]]}, "length": 0.086, "pitch": 660, "env": {"attack": 0.002, "decay": 0.084}},
+        {"source": {"type": "fm", "ratio": 2.01, "index": 1.1}, "start": 0.061, "length": 0.073, "pitch": 880, "gain_db": -2, "env": {"attack": 0.002, "decay": 0.071}},
+        {"source": {"type": "fm", "ratio": 1.5, "index": [[0, 1.6], [0.087, 0.16]]}, "start": 0.108, "length": 0.145, "pitch": [[0, 987.77], [0.04, 1318.5]], "gain_db": -2, "env": {"attack": 0.002, "decay": 0.143}}
+      ],
+      "chain": {"eq": {"low_cut_hz": 240, "high_cut_hz": 7100}, "delay": {"time": 0.058, "feedback": 0.06, "mix": 0.08, "damping_hz": 3100}}
+    }
+  ],
+  "flows": [
+    {"name": "弹射连击", "sounds": ["ball_bump", "drum_hit", "drum_hit", "pickup_grow"], "gap": 0.042},
+    {"name": "加速反击", "sounds": ["pickup_speed", "ball_bump", "drum_hit"], "gap": 0.035}
+  ]
+}

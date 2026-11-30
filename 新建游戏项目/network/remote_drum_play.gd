@@ -26,6 +26,7 @@ var _local_wait := 0.0
 var _cooldown := 0.8
 var _seen_hit := 0
 var _seen_impact := 0
+var _seen_cue := 0
 
 func _init(endpoint: Wire, field: Court, overlay: Hud) -> void:
 	wire = endpoint
@@ -41,6 +42,7 @@ func begin(info: Dictionary) -> void:
 	_next_seq = int(info.get("last_seq", 0)) + 1
 	_seen_hit = 0
 	_seen_impact = 0
+	_seen_cue = 0
 	_full_pull = false
 	_local_wait = 0.0
 	latest = {}
@@ -109,7 +111,8 @@ func accept(frame: Dictionary) -> bool:
 	if not first:
 		_interval = clampf((int(frame.tick) - int(latest.tick)) / float(Engine.physics_ticks_per_second), 1.0 / 60.0, 0.15)
 	var mine: Dictionary = players[seat]
-	if not first:
+	if not first and not frame.has("cues"):
+		# Older hosts only expose the remaining effect durations.
 		var previous: Dictionary = latest.seats[seat]
 		if float(mine.grow) > float(previous.grow) + 0.01:
 			hud.show_pickup(&"grow")
@@ -126,6 +129,16 @@ func accept(frame: Dictionary) -> bool:
 		hud.escape_status(state, seat)
 	hud.update_items(mine.grow, mine.speed)
 	hud.show_countdown(frame.ready)
+	for cue: Dictionary in frame.get("cues", []):
+		if cue.serial <= _seen_cue:
+			continue
+		_seen_cue = cue.serial
+		if first or int(frame.tick) - int(cue.tick) > Engine.physics_ticks_per_second * 0.5:
+			continue
+		if cue.has("pickup") and cue.seat == seat:
+			hud.show_pickup(StringName(cue.pickup))
+		elif cue.has("other") and (cue.seat == seat or cue.other == seat):
+			hud.ball_bump(cue.speed)
 	for event: Array in frame.get("impacts", []):
 		var serial := int(event[0])
 		if serial <= _seen_impact:
@@ -140,6 +153,9 @@ func accept(frame: Dictionary) -> bool:
 		if first or int(frame.tick) - int(hit.tick) > 20:
 			continue
 		if hit.has("pos"):
+			if hit.seat == seat:
+				hud.local_drum_hit()
+				continue
 			var proximity := clampf(1.0 - Vector2(mine.pos).distance_to(hit.pos) / 580.0, 0.0, 1.0)
 			if proximity > 0.0:
 				hud.other_drum_hit(1, proximity)

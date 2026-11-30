@@ -7,6 +7,7 @@ signal wardrobe_connection_failed(message: String)
 signal match_started(info: Dictionary)
 signal match_ended(info: Dictionary)
 signal match_interrupted
+signal menu_opened
 
 const Wire = preload("res://network/drum_wire.gd")
 const Account = preload("res://profile/client_account.gd")
@@ -568,6 +569,8 @@ func _clear_seat() -> void:
 func _show_page(page: String, message: String = "") -> void:
 	_page = page
 	_message = message
+	if _recover_until == 0:
+		menu_opened.emit()
 	visible = not _covered
 	_render()
 	if _covered and page == "address" and not message.is_empty():
