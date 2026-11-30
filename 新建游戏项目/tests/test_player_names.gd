@@ -34,8 +34,7 @@ func _run() -> void:
 	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = scene.instantiate()
 	game.account.storage = "user://test_runs/names_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	await process_frame
 	var edit := game.find_child("PlayerNickname", true, false) as LineEdit
 	_check(edit != null and not game.account.nickname.is_empty() and edit.text == game.account.nickname, "new player has a home nickname")

@@ -4,6 +4,7 @@ extends SceneTree
 ## Add --resize-check after -- to exercise live resizing of the same desktop window.
 
 const Game := preload("res://app/drum_game.gd")
+const LobbyFixture := preload("res://tests/lobby_fixture.gd")
 const ModeCatalog := preload("res://modes/match_modes.gd")
 const PersonalRecord := preload("res://profile/personal_record.gd")
 const RoundState := preload("res://modes/drum/drum_round.gd")
@@ -50,8 +51,7 @@ func _run() -> void:
 	_check(game.tuning.practice_difficulty == 1, "practice defaults to medium AI")
 	game.tuning.practice_bot_count = 0
 	game.tuning.practice_seed = 1
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	# Drive the same fixed-step callback explicitly to test all 10,800 ticks in seconds.
 	game.set_physics_process(false)
 	await process_frame

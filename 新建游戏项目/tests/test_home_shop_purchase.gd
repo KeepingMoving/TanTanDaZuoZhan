@@ -21,7 +21,8 @@ func _run() -> void:
 				await _restart()
 				await _verify_receipt_after_restart(before)
 	game.queue_free()
-	await process_frame
+	# The cold lobby can still have an Ogg voice on the audio thread after cleanup.
+	await create_timer(0.4).timeout
 	print("HOME_SHOP_PURCHASE_ERRORS=", failures.size())
 	_finish()
 

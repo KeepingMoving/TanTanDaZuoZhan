@@ -1,0 +1,282 @@
+extends "res://tests/test_drum_game.gd"
+## Exercise the first visit through the same viewport input used by real players.
+
+const Lesson := preload("res://tutorial/first_shot.gd")
+const Court := preload("res://arena/drum_court.gd")
+
+var profiles := "user://test_runs/first_shot_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+
+
+func _run() -> void:
+	root.size = Vector2i(1152, 648)
+	await _open("complete")
+	await _play_lesson()
+	await _reopen_in_lobby("complete")
+	for mode in ["drum", "paint", "escape"]:
+		await _practice_lesson(mode)
+		await _reopen_in_lobby("complete")
+		_check(not game.account.needs_mode_lesson(mode), "mode completion survives a fresh scene: " + mode)
+		if await _open_trial(mode):
+			_check(game.screen == Game.Screen.COUNTDOWN and _lesson() == null, "repeat trial enters gameplay: " + mode)
+		await _reopen_in_lobby("complete")
+	await _open("skip")
+	await _skip_lesson()
+	await _reopen_in_lobby("skip")
+	await _open("interrupted")
+	_check(_lesson() != null, "a separate profile gets its own first visit")
+	await _reopen_in_lobby("interrupted")
+
+	var returning := profiles.path_join("returning")
+	DirAccess.make_dir_recursive_absolute(returning)
+	var nickname := FileAccess.open(returning.path_join("nickname.json"), FileAccess.WRITE)
+	nickname.store_string(JSON.stringify({"name": "老朋友"}))
+	nickname.close()
+	await _open("returning")
+	_check(_lesson() == null and game.screen == Game.Screen.INTRO and game.account.nickname == "老朋友",
+			"an older profile with a saved name opens its existing lobby")
+	if await _open_trial("paint"):
+		_check(_lesson() != null and game.account.needs_mode_lesson("paint"), "legacy profiles can learn an unseen mode")
+	await _reopen_in_lobby("returning")
+	if await _open_trial("paint"):
+		var resumed := _lesson()
+		_check(resumed != null and resumed.step_index == 0, "interrupted mode restarts on its first objective")
+		if resumed:
+			await _launch_at_goal(resumed, true)
+			_check(await _wait_for(func(): return game.account.mode_lesson_steps("paint") == 1, 3),
+					"the completed loop is saved immediately, even during its celebration")
+	await _reopen_in_lobby("returning")
+	if await _open_trial("paint"):
+		var resumed := _lesson()
+		_check(resumed != null and resumed.step_index == 1, "after a restart, a previously learned step is not repeated")
+		if resumed:
+			var escape_key := InputEventKey.new()
+			escape_key.keycode = KEY_ESCAPE
+			escape_key.pressed = true
+			root.push_input(escape_key, true)
+			await process_frame
+			_check(game.screen == Game.Screen.COUNTDOWN and not game.account.needs_mode_lesson("paint"),
+					"Escape skips just the mode and resumes its wardrobe trial")
+			_check(game.account.needs_mode_lesson("escape"), "skipping a paint lesson leaves escape available")
+	var old_record := PersonalRecord.new(profiles.path_join("scored"))
+	old_record.finish("paint", 450)
+	await _open("scored")
+	_check(_lesson() == null and game.screen == Game.Screen.INTRO and game.record.score == 450,
+			"a returning player with a score but no nickname keeps the record and bypasses the lesson")
+	await _close_game()
+	# The last lobby track is released on the audio thread, after the scene is gone.
+	await create_timer(0.4).timeout
+	for error in errors:
+		printerr("FAIL ", error)
+	print("FIRST_SHOT_ERRORS=", errors.size())
+	quit(0 if errors.is_empty() else 1)
+
+
+func _open(slot: String) -> void:
+	await _close_game()
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.account.storage = profiles.path_join(slot)
+	root.add_child(game)
+	current_scene = game
+	await process_frame
+	await process_frame
+
+
+func _close_game() -> void:
+	if is_instance_valid(game):
+		game.queue_free()
+		await process_frame
+		await process_frame
+		game = null
+
+
+func _lesson() -> Lesson:
+	return game.get_node_or_null("FirstShotLayer/FirstShot") as Lesson
+
+
+func _reopen_in_lobby(slot: String) -> void:
+	await _open(slot)
+	_check(_lesson() == null and game.screen == Game.Screen.INTRO and game.hud.start_button.is_visible_in_tree(),
+			"next launch goes directly to the lobby: " + slot)
+
+
+func _play_lesson() -> void:
+	var lesson := _lesson()
+	_check(lesson != null and game.screen == Game.Screen.TUTORIAL, "fresh player starts in the lesson")
+	if lesson == null:
+		return
+	var skip := lesson.find_child("SkipLesson", true, false) as Button
+	var court := lesson.find_child("LessonCourt", true, false) as Court
+	if skip == null or court == null:
+		_check(false, "lesson needs a skip button and a real practice court")
+		return
+	var wallet := game.account.profile.duplicate(true)
+	_check(skip.is_visible_in_tree(), "skipping is possible before the first shot")
+	await _capture("01_第一次起手")
+	var start := court.get_global_transform_with_canvas() * court.ball_position
+	var pull := minf(root.get_visible_rect().size.x, root.get_visible_rect().size.y) * 0.20
+	if await _wait_for(func(): return lesson._marks.assisted, 7.0):
+		_check(lesson.phase == Lesson.Phase.AIM and lesson.step_index == 0,
+				"an idle player receives a stronger visual hint without advancing")
+	else:
+		_check(false, "idle hint missing")
+	_click(start)
+	await process_frame
+	_check(lesson.phase == Lesson.Phase.AIM, "a tap without pulling leaves the lesson ready")
+	var interrupted_pull := start - Vector2.RIGHT * pull
+	_mouse_button(start, true)
+	_mouse_motion(interrupted_pull)
+	lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_mouse_button(interrupted_pull, false)
+	_check(lesson.phase == Lesson.Phase.AIM, "leaving the app while aiming cancels the armed shot")
+	_mouse_button(start, true)
+	_mouse_motion(start + Vector2.DOWN * pull)
+	_mouse_button(start + Vector2.DOWN * pull, false)
+	_check(lesson.phase == Lesson.Phase.FLIGHT, "a real off-target release moves the ball")
+	await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
+	_check(lesson.phase == Lesson.Phase.AIM and lesson.step_index == 0, "a miss offers another shot")
+	await _launch_at_goal(lesson, false)
+	_check(lesson.phase == Lesson.Phase.FLIGHT, "completion waits for the physical impact")
+	await _wait_for_phase(lesson, Lesson.Phase.HIT, 3.0)
+	_check(lesson.phase == Lesson.Phase.HIT, "actual drum contact triggers the success feedback")
+	await _capture("02_第一声鼓点")
+	_check(await _wait_for(func(): return game.screen == Game.Screen.INTRO, 3.0) and game.hud.start_button.is_visible_in_tree(),
+			"finishing enters the lobby without another button")
+	_check(game.wire == null and game.record.score == 0 and game.account.profile == wallet,
+			"learning the shot has no wallet, record or network side effects")
+
+
+func _skip_lesson() -> void:
+	var lesson := _lesson()
+	if lesson == null:
+		_check(false, "skip case starts on a new tutorial")
+		return
+	await _resize_window(Vector2i(640, 360))
+	var skip := lesson.find_child("SkipLesson", true, false) as Button
+	if skip == null:
+		_check(false, "skip action missing")
+		return
+	_check(root.get_visible_rect().encloses(skip.get_global_rect()), "skip remains on screen in a small window")
+	var point := root.get_visible_rect().size * Vector2(0.50, 0.57)
+	_touch(point, true)
+	_touch(point - Vector2(0.20 * root.get_visible_rect().size.y, 0), false)
+	_check(lesson.phase == Lesson.Phase.FLIGHT, "a finger release launches in the lesson")
+	_click(skip.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(game.screen == Game.Screen.INTRO and game.wire == null and game.simulation == null,
+			"a mid-flight skip exits without starting a match behind the tutorial")
+
+
+func _wait_for_phase(lesson: Lesson, phase: int, seconds: float) -> void:
+	await _wait_for(func(): return is_instance_valid(lesson) and lesson.phase == phase, seconds)
+
+
+func _wait_for(condition: Callable, seconds: float) -> bool:
+	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await physics_frame
+	return condition.call()
+
+
+func _open_trial(mode: String) -> bool:
+	if not await _press_action(ModeCatalog.title(mode)) or not await _press_action("商店与衣柜"):
+		return false
+	await process_frame
+	var closet := game.wardrobe.find_child("Page_closet", true, false) as Button
+	_click(closet.get_global_rect().get_center())
+	await process_frame
+	var trial := game.wardrobe.find_child("Trial", true, false) as Button
+	if not trial or not trial.is_visible_in_tree():
+		_check(false, "missing trial button: " + mode)
+		return false
+	_click(trial.get_global_rect().get_center())
+	await process_frame
+	return true
+
+
+func _launch_at_goal(lesson: Lesson, finger: bool, charge := false) -> void:
+	var court := lesson.find_child("LessonCourt", true, false) as Court
+	var direction := court.ball_position.direction_to(lesson.goal_point())
+	var viewport_size := root.get_visible_rect().size
+	var anchor := viewport_size * Vector2(0.50, 0.55)
+	var release := anchor - direction * minf(viewport_size.x, viewport_size.y) * 0.20
+	if finger:
+		_touch(anchor, true)
+		_touch(release, false)
+	else:
+		_mouse_button(anchor, true)
+		_mouse_motion(release)
+		if charge:
+			await create_timer(0.8).timeout
+		_mouse_button(release, false)
+
+
+func _practice_lesson(mode: String) -> void:
+	var wallet := game.account.profile.duplicate(true)
+	if not await _open_trial(mode):
+		return
+	var lesson := _lesson()
+	if lesson == null:
+		_check(false, "first trial did not open mode lesson: " + mode)
+		return
+	_check(lesson.lesson_mode == StringName(mode) and game.wire == null and game.simulation == null,
+			"standalone lesson follows the actual trial route for " + mode)
+	var court := lesson.find_child("LessonCourt", true, false) as Court
+	var drums: Array[int] = []
+	var pickups: Array[StringName] = []
+	var exits: Array[int] = []
+	var bumps: Array[float] = []
+	court.seat_drum_hit.connect(func(_seat: int, drum: int) -> void: drums.append(drum))
+	court.seat_item_collected.connect(func(_seat: int, kind: StringName) -> void: pickups.append(kind))
+	court.seat_exited.connect(func(seat: int) -> void: exits.append(seat))
+	court.pair_bumped.connect(func(_a: int, _b: int, speed: float) -> void: bumps.append(speed))
+	var steps: Array[int] = []
+	lesson.step_learned.connect(func(completed: int) -> void: steps.append(completed))
+	var count := 2
+	for index in count:
+		if not await _wait_for(func(): return is_instance_valid(lesson) and lesson.step_index == index and lesson.phase == Lesson.Phase.AIM, 3.0):
+			_check(false, "next objective did not open: %s %d" % [mode, index])
+			return
+		await _capture("%s_%d_目标" % [mode, index + 1])
+		if index == 0 and mode == "escape":
+			var initial_lives: int = lesson._lane.escape.lives[0]
+			var position_before := court.ball_position
+			var anchor := root.get_visible_rect().size * 0.5
+			_touch(anchor, true)
+			_touch(anchor + Vector2.RIGHT * root.get_visible_rect().size.y * 0.2, false)
+			await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
+			_check(lesson.phase == Lesson.Phase.AIM and lesson.step_index == index and steps.is_empty()
+					and court.ball_position.is_equal_approx(position_before) and lesson._lane.escape.lives[0] == initial_lives,
+					"an outward shot resets the escape exercise with the same lives and progress")
+		var charged := mode == "drum" and index == 1
+		if charged:
+			await _launch_at_goal(lesson, false)
+			await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
+			_check(lesson.phase == Lesson.Phase.AIM and steps.size() == 1,
+					"an ordinary drum strike cannot satisfy the charged skill objective")
+		await _launch_at_goal(lesson, not charged and (mode == "paint" or index == 1), charged)
+		if not await _wait_for(func(): return is_instance_valid(lesson) and lesson.phase == Lesson.Phase.HIT, 3.5):
+			_check(false, "actual shot did not clear %s objective %d" % [mode, index + 1])
+			return
+		match mode:
+			"drum":
+				if index == 0:
+					_check(drums.size() >= 2 and drums[0] != drums[1], "two distinct real drums register a combo on one shot")
+				else:
+					_check(lesson.phase == Lesson.Phase.HIT and steps.size() == 2, "a fully charged shot hit the target")
+			"paint":
+				if index == 0:
+					_check(lesson._lane.paint.board.loops[0] > 0, "real board registered a closed loop")
+				else:
+					_check(&"grow" in pickups, "ball collected the growth item")
+			"escape":
+				if index == 0:
+					_check(court.ball_position.distance_to(lesson.goal_point()) < 125, "ball returned towards the highlighted safe center")
+				else:
+					_check(not bumps.is_empty() and 1 in exits, "real collision knocked the training rival out")
+		_check(steps.size() == index + 1, "exactly one lesson step event per objective")
+		await _capture("%s_%d_达标" % [mode, index + 1])
+	_check(await _wait_for(func(): return game.screen == Game.Screen.COUNTDOWN, 3.0), "mode lesson continues into its original trial")
+	_check(game.simulation != null and game.simulation.mode == mode and game.account.profile == wallet and game.record.score == 0,
+			"correct trial starts without taking tutorial points or currency")

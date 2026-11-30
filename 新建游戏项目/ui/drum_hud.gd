@@ -103,6 +103,7 @@ var _rank_width := 0.0
 var _rank_right := 0.0
 var _combo_box: Instrument
 var _hint_box: Panel
+var _hint_label: Label
 var _items_box: Panel
 var _grow_chip: Instrument
 var _speed_chip: Instrument
@@ -219,7 +220,7 @@ func _build_play_hud() -> void:
 	_combo_box = _instrument(_play, "combo", 15)
 	_combo = _chip_label(_combo_box)
 	_hint_box = _instrument(_play, "guide", 15)
-	_pill_label(_hint_box, "反向拖动  ·  松手弹射", Instrument.INK)
+	_hint_label = _pill_label(_hint_box, "", Instrument.INK)
 	_items_box = Panel.new()
 	_items_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_items_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -677,12 +678,22 @@ func show_play(layout_index := 0) -> void:
 	_shade.hide()
 	_menu.hide()
 	_play.show()
-	_hint_box.show()
+	_hint_box.hide()
 	_combo_box.hide()
 	_pickup_timer.stop()
 	_pickup_timer.paused = false
 	_pickup_box.hide()
 	update_items(0.0, 0.0)
+
+func show_mode_hint(mode: String, learned_steps := 0) -> void:
+	match mode:
+		"drum":
+			_hint_label.text = "借回弹连续敲鼓" if learned_steps == 0 else "拉满蓄力，再松手击鼓"
+		"paint":
+			_hint_label.text = "接回自己的墨迹，围地" if learned_steps == 0 else "拾取宝石，扩大笔触"
+		"escape":
+			_hint_label.text = "朝圈心弹，留在圈内" if learned_steps == 0 else "把对手撞出圈"
+	_hint_box.visible = not mode.is_empty()
 
 func show_countdown(seconds: int) -> void:
 	_count_box.visible = seconds > 0
@@ -837,7 +848,6 @@ func ball_bump(closing_speed: float) -> void:
 	_sound.ball_bump(closing_speed)
 
 func play_launch() -> void:
-	_hint_box.hide()
 	_sound.launch()
 
 func play_full_charge() -> void:
@@ -846,7 +856,7 @@ func play_full_charge() -> void:
 func blocks_input(screen_pos: Vector2) -> bool:
 	if _menu.visible or _count_box.visible:
 		return true
-	for region: Control in [_brand, _clock, _ranking, _combo_box, _hint_box, _items_box, _pickup_box, _pause]:
+	for region: Control in [_brand, _clock, _ranking, _combo_box, _items_box, _pickup_box, _pause]:
 		if region.is_visible_in_tree() and region.get_global_rect().has_point(screen_pos):
 			return true
 	return false

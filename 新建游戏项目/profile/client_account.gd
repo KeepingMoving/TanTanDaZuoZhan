@@ -24,6 +24,9 @@ var _local_wear := {}
 var _wear_file := ""
 var _retry := Timer.new()
 var _crypto := Crypto.new()
+var _first_visit := false
+var _finished_mode_lessons := {}
+var _mode_steps := {}
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -33,6 +36,9 @@ func _ready() -> void:
 				storage = "user://players/" + slot
 	nickname = Names.clean(_read(storage.path_join("nickname.json")).get("name"))
 	if nickname.is_empty():
+		# Older releases wrote a nickname on first launch. An older slot may also
+		# retain a match record or wardrobe if its nickname file was lost.
+		_first_visit = not _has_previous_activity()
 		nickname = Names.guest(RandomNumberGenerator.new().randi())
 		_save_nickname(nickname)
 	add_child(_retry)
@@ -41,6 +47,92 @@ func _ready() -> void:
 	var last := _read(storage.path_join("last.json"))
 	_last_synced = str(last.get("endpoint", endpoint))
 	_load_endpoint(_last_synced)
+
+func _has_previous_activity() -> bool:
+	if not DirAccess.dir_exists_absolute(storage):
+		return false
+	if FileAccess.file_exists(storage.path_join("last.json")) or FileAccess.file_exists(storage.path_join("first_outfit.json")):
+		return true
+	for folder in DirAccess.get_directories_at(storage):
+		if folder == "scores" or (folder.length() == 64 and folder.is_valid_hex_number(false)):
+			return true
+	return false
+
+func claim_first_shot() -> bool:
+	if not _first_visit:
+		return false
+	_first_visit = false
+	var marker := storage.path_join("first_shot.seen")
+	if DirAccess.dir_exists_absolute(marker):
+		return false
+	if _web_lesson_seen("first_shot", true):
+		return false
+	# Creating the marker directory is atomic across two local game processes.
+	if DirAccess.make_dir_absolute(marker) != OK:
+		if DirAccess.dir_exists_absolute(marker):
+			return false
+		push_warning("新手教程状态暂时无法保存。")
+	return true
+
+func needs_mode_lesson(mode: String) -> bool:
+	if mode not in ["drum", "paint", "escape"] or _finished_mode_lessons.has(mode):
+		return false
+	var key := "mode_" + mode
+	if _has_lesson_marker(key):
+		_finished_mode_lessons[mode] = true
+		return false
+	return true
+
+func finish_mode_lesson(mode: String) -> void:
+	if not needs_mode_lesson(mode):
+		return
+	_finished_mode_lessons[mode] = true
+	_save_lesson_marker("mode_" + mode)
+
+func mode_lesson_steps(mode: String) -> int:
+	if mode not in ["drum", "paint", "escape"]:
+		return 0
+	var count := int(_mode_steps.get(mode, 0))
+	while _has_lesson_marker("mode_%s_step_%d" % [mode, count + 1]):
+		count += 1
+	_mode_steps[mode] = count
+	return count
+
+func remember_mode_step(completed: int, mode: String, total: int) -> void:
+	if not needs_mode_lesson(mode) or completed <= 0:
+		return
+	if completed >= total:
+		finish_mode_lesson(mode)
+	elif completed > mode_lesson_steps(mode):
+		_mode_steps[mode] = completed
+		_save_lesson_marker("mode_%s_step_%d" % [mode, completed])
+
+func _has_lesson_marker(tag: String) -> bool:
+	return DirAccess.dir_exists_absolute(storage.path_join(tag + ".seen")) or _web_lesson_seen(tag, false)
+
+func _save_lesson_marker(tag: String) -> void:
+	_web_lesson_seen(tag, true)
+	if DirAccess.make_dir_recursive_absolute(storage.path_join(tag + ".seen")) != OK:
+		push_warning("模式教学记录暂时无法保存。")
+
+func _web_lesson_seen(tag: String, remember: bool) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	# A page reload can precede the IndexedDB flush. The Web template returns
+	# numeric Variants for JS booleans, so exchange an explicit string here.
+	var result: Variant = JavaScriptBridge.eval("""
+		(() => {
+			try {
+				const key = %s;
+				const seen = localStorage.getItem(key) === "1";
+				if (%s) localStorage.setItem(key, "1");
+				return seen ? "seen" : "new";
+			} catch {
+				return "new";
+			}
+		})()
+	""" % [JSON.stringify("tantan." + tag + ":" + storage), "true" if remember else "false"])
+	return str(result) == "seen"
 
 func set_nickname(value: String) -> bool:
 	var proposed := Names.clean(value)

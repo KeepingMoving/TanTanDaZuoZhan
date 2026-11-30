@@ -29,8 +29,7 @@ func _quit_from_matchmaking() -> void:
 	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
 	game = main.instantiate()
 	game.account.storage = "user://test_runs/network_shutdown_%d" % OS.get_process_id()
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	loopback = PacketPeerUDP.new()
 	if loopback.bind(0, "127.0.0.1") != OK:
 		printerr("Could not reserve a loopback port for the shutdown test")
@@ -53,4 +52,8 @@ func _quit_from_matchmaking() -> void:
 	game.wire.tree_exiting.connect(func() -> void:
 		if transport.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			print("MATCHMAKING_TRANSPORT_CLOSED"))
+	# Keep the live transport in the tree while the dummy mixer retires the lobby track.
+	for deck: AudioStreamPlayer in game.music.find_children("*", "AudioStreamPlayer", false, false):
+		deck.stop()
+	await create_timer(0.4).timeout
 	quit()

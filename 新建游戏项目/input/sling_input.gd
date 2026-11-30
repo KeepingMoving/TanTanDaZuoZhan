@@ -20,6 +20,10 @@ func configure(tuning: Resource) -> void:
 	_tuning = tuning
 
 
+func is_dragging() -> bool:
+	return _pointer != NO_POINTER
+
+
 # 起手归属取决于按下时的位置；越过按钮、第二根手指或冷却变化都不转交手势。
 func handle_event(event: InputEvent, viewport_size: Vector2, can_begin: bool) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:

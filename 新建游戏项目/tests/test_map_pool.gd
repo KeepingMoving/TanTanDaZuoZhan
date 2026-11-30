@@ -10,8 +10,7 @@ func _run() -> void:
 	game.tuning.round_seconds = 5
 	game.tuning.ice_seconds = 1
 	game.tuning.ready_seconds = 1
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	game.set_physics_process(false)
 	await _capture("大厅")
 	await _check_random_rounds()

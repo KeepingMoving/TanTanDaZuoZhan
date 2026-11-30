@@ -1,0 +1,96 @@
+extends "res://tests/test_network_play.gd"
+## New players reach a real server through either queue, or enter a friend's live room directly.
+
+func _run() -> void:
+	if not _launch_server(6, 0):
+		_finish()
+		return
+	if use_websocket and not await _wait_for_websocket_listener():
+		_finish()
+		return
+	root.size = Vector2i(1152, 648)
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.account.storage = "user://test_runs/lesson_routes_%d_%d" % [OS.get_process_id(), port]
+	root.add_child(game)
+	current_scene = game
+	game.account.endpoint = _client_endpoint()
+	await _exercise_routes()
+	game.queue_free()
+	await create_timer(0.4).timeout
+	print("LESSON_ENTRYPOINT_ERRORS=", failures.size())
+	_finish()
+
+
+func _exercise_routes() -> void:
+	if not await _press("跳过") or not await _press("快速匹配"):
+		return
+	if not _check(game.screen == Game.Screen.TUTORIAL and game.wire == null and game.simulation == null,
+			"home queue teaches before contacting the server or creating a live match"):
+		return
+	if not await _press("跳过") or not await _until(func(): return game.screen == Game.Screen.NET_MATCH, "drum queue after lesson"):
+		return
+	if not _check(game.remote_play.mode == "drum" and not game.account.needs_mode_lesson("drum")
+			and game.account.needs_mode_lesson("paint"), "skip applies only to the selected mode"):
+		return
+	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT, "drum result") or not await _press("返回大厅"):
+		return
+	if not await _press("好友同玩") or not await _press(Modes.title("paint")) or not await _press("快速匹配"):
+		return
+	if not _check(game.screen == Game.Screen.TUTORIAL and game.account.online, "friend lobby queue teaches while staying connected"):
+		return
+	if not await _press("跳过") or not await _until(func(): return game.screen == Game.Screen.NET_MATCH, "paint queue after lesson"):
+		return
+	if not _check(game.remote_play.mode == "paint", "friend lobby continued its selected mode"):
+		return
+	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT, "paint result") or not await _press("返回大厅"):
+		return
+	var host := _make_client()
+	if not await _until(func(): return host.online, "friend room creator connected"):
+		return
+	host.request("room_create", {"mode": "escape", "nickname": "约好的朋友", "map_pool": MapWire.MAP_POOL_REVISION})
+	if not await _until(func(): return host.latest("room").has("code"), "friend created a room"):
+		return
+	if not await _press("输入房间码") or not await _type_in("RoomCode", host.latest("room").code) or not await _press("加入房间"):
+		return
+	if not await _press("准备") or not await _until(func(): return _all_ready(host, 2), "new player ready inside the real room"):
+		return
+	host.request("room_start")
+	if not await _until(func(): return game.screen == Game.Screen.NET_MATCH and game.remote_play.can_aim(), "room starts without blocking friends"):
+		return
+	if not _check(game.remote_play.mode == "escape" and game.account.needs_mode_lesson("escape") and game.hud._hint_box.is_visible_in_tree(),
+			"room guest sees a non-blocking hint; joining alone does not mark mastery"):
+		return
+	if not await _until(_near_ring_edge, "the shrinking ring reaches the guest's position"):
+		return
+	var snapshot: Dictionary = game.remote_play.latest
+	var position: Vector2 = snapshot.seats[game.remote_play.seat].pos
+	var direction := position.direction_to(snapshot.mode_state.center)
+	var anchor := root.get_visible_rect().size * 0.5
+	_touch_at(anchor, true)
+	_touch_at(anchor - direction * root.get_visible_rect().size.y * 0.2, false)
+	if not await _until(func(): return game.account.mode_lesson_steps("escape") == 1 and game.hud._hint_box.visible,
+			"a verified inward shot advances the guest to the next non-blocking objective"):
+		return
+	game.queue_free()
+	await process_frame
+	await process_frame
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.account.storage = "user://test_runs/lesson_host_%d_%d" % [OS.get_process_id(), port]
+	root.add_child(game)
+	current_scene = game
+	game.account.endpoint = _client_endpoint()
+	if not await _press("跳过") or not await _press("好友同玩") or not await _press(Modes.title("escape")):
+		return
+	if not await _press("创建房间") or not _check(game.screen == Game.Screen.TUTORIAL and game.lobby._room.is_empty(), "new host learns before creating the room"):
+		return
+	if not await _press("跳过") or not await _until(func(): return _button("开始对局", true) != null, "room created after its host dismisses the lesson"):
+		return
+	print("PASS: queues and room creation continue after teaching; a new guest joins, readies and starts by code.")
+
+
+func _near_ring_edge() -> bool:
+	if game.screen != Game.Screen.NET_MATCH or not game.remote_play.can_aim():
+		return false
+	var frame: Dictionary = game.remote_play.latest
+	var seat: Dictionary = frame.seats[game.remote_play.seat]
+	return Vector2(seat.pos).distance_to(frame.mode_state.center) >= float(frame.mode_state.radius) * 0.55

@@ -7,8 +7,7 @@ func _run() -> void:
 	await _check_first_gesture()
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.account.storage = "user://test_runs/music_%d" % OS.get_process_id()
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	game.set_physics_process(false)
 	await process_frame
 	await process_frame

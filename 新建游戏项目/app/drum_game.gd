@@ -16,7 +16,7 @@ const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const GameMusic := preload("res://audio/game_music.gd")
 
-enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
+enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE, TUTORIAL }
 
 @export var tuning: Tuning
 @onready var court: DrumCourt = $Court
@@ -46,6 +46,14 @@ var record: PersonalRecord
 var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _practice_trial := {}
+var _room_guide := ""
+var _room_guide_step := 0
+var _room_steps := []
+var _charged_launch := -1
+var _charged_score := 0
+var _escape_shot_from := Vector2.INF
+var _escape_shot_launches := 0
+var _escape_shot_lives := 0
 var _last_equipped := {}
 var _bot_name_rng := RandomNumberGenerator.new()
 var _bot_skin_rng := RandomNumberGenerator.new()
@@ -65,7 +73,7 @@ func _ready() -> void:
 	court.pair_bumped.connect(_on_pair_bump)
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
-	hud.start_requested.connect(_open_network.bind(false, true))
+	hud.start_requested.connect(_start_quick_match)
 	hud.nickname_submitted.connect(_rename_player)
 	hud.mode_selected.connect(_show_intro)
 	hud.restart_requested.connect(_restart)
@@ -76,7 +84,65 @@ func _ready() -> void:
 	hud.resume_requested.connect(_resume_match)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_frame_court(0.0, true)
+	if account.claim_first_shot():
+		_show_first_shot("basic", _enter_lobby_after_lesson)
+	else:
+		_show_intro()
+
+func _start_quick_match() -> void:
+	if screen == Screen.INTRO:
+		_teach_mode_before(hud.selected_mode, _open_network.bind(false, true))
+
+func _teach_mode_before(mode: String, proceed: Callable) -> void:
+	if screen == Screen.TUTORIAL:
+		return
+	if account.needs_mode_lesson(mode):
+		_show_first_shot(mode, proceed)
+	else:
+		proceed.call()
+
+func _show_first_shot(mode: String, proceed: Callable) -> void:
+	var previous := screen
+	screen = Screen.TUTORIAL
+	hud.hide()
+	court.hide()
+	if previous == Screen.NET_LOBBY:
+		lobby.cover_menu(true)
+	get_viewport().gui_release_focus()
+	music.play_group("lobby" if mode == "basic" else mode)
+	var layer := CanvasLayer.new()
+	layer.name = "FirstShotLayer"
+	layer.layer = 22
+	add_child(layer)
+	var lesson: Control = load("res://tutorial/first_shot.gd").new()
+	lesson.name = "FirstShot"
+	lesson.call(&"configure", StringName(mode), account.mode_lesson_steps(mode))
+	if mode != "basic":
+		lesson.connect(&"step_learned", account.remember_mode_step.bind(mode, int(lesson.call(&"step_count"))))
+	lesson.connect(&"finished", _finish_first_shot.bind(layer, mode, previous, proceed), CONNECT_ONE_SHOT)
+	layer.add_child(lesson)
+	lesson.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _finish_first_shot(layer: CanvasLayer, mode: String, previous: Screen, proceed: Callable) -> void:
+	# The dismissal may originate in a GUI mouse, touch, or keyboard event.
+	# Consume it before exposing the Start button underneath.
+	get_viewport().set_input_as_handled()
+	layer.hide()
+	layer.process_mode = Node.PROCESS_MODE_DISABLED
+	layer.queue_free()
+	remove_child(layer)
+	if mode != "basic":
+		account.finish_mode_lesson(mode)
+	screen = previous
+	court.show()
+	hud.visible = screen != Screen.NET_LOBBY
+	if screen == Screen.NET_LOBBY:
+		lobby.cover_menu(false)
+	proceed.call()
+
+func _enter_lobby_after_lesson() -> void:
 	_show_intro()
+	hud.start_button.grab_focus()
 
 func _show_intro() -> void:
 	music.play_group("lobby")
@@ -117,6 +183,7 @@ func _open_network(for_shop := false, quick := false) -> void:
 		add_child(lobby)
 		account.attach(wire)
 		lobby.configure(wire, account)
+		lobby.mode_entry_requested.connect(_teach_mode_before)
 		remote_play = RemotePlay.new(wire, court, hud)
 		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
@@ -146,7 +213,7 @@ func _open_wardrobe() -> void:
 	_shop_return = screen
 	hud.hide()
 	if _shop_return == Screen.NET_LOBBY:
-		lobby.cover_with_wardrobe(true)
+		lobby.cover_menu(true)
 	screen = Screen.WARDROBE
 	wardrobe.open(account.wardrobe_profile(), account.online, "shop", _practice_trial)
 	_refresh_wardrobe()
@@ -177,12 +244,14 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 			_open_network(true)
 		"try":
 			wardrobe.hide()
+			if _shop_return == Screen.NET_LOBBY:
+				hud.selected_mode = lobby.selected_mode
 			if lobby:
 				lobby.return_to_main()
 			else:
 				_show_setup()
 			_practice_trial = {"skin": data.skin, "trail": data.trail, "impact": data.get("impact", Catalog.DEFAULT_IMPACT)}
-			start_round()
+			_teach_mode_before(hud.selected_mode, start_round)
 		"back":
 			wardrobe.hide()
 			screen = _shop_return
@@ -194,7 +263,7 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 					_show_intro()
 				hud.focus_wardrobe_button()
 			else:
-				lobby.cover_with_wardrobe(false)
+				lobby.cover_menu(false, "wardrobe")
 
 func _display_lobby() -> void:
 	sling.cancel()
@@ -208,6 +277,14 @@ func _start_network_match(info: Dictionary) -> void:
 	hud.show()
 	var new_match := remote_play.match_id != str(info.id)
 	remote_play.begin(info)
+	_room_guide = remote_play.mode if account.needs_mode_lesson(remote_play.mode) else ""
+	_room_steps = [] if _room_guide.is_empty() else load("res://tutorial/lesson_lane.gd").STEPS[_room_guide]
+	_room_guide_step = 0 if _room_steps.is_empty() else mini(account.mode_lesson_steps(_room_guide), _room_steps.size() - 1)
+	_charged_launch = -1
+	_escape_shot_from = Vector2.INF
+	hud.show_mode_hint(_room_guide, _room_guide_step)
+	if not remote_play.latest.is_empty():
+		_observe_room_lesson(remote_play.latest)
 	music.play_group(remote_play.mode, new_match)
 	_frame_court(0.0, true)
 
@@ -217,14 +294,66 @@ func _accept_board_event(verb: String, payload: Dictionary) -> void:
 
 func _accept_network_frame(frame: Dictionary) -> void:
 	if screen == Screen.NET_MATCH:
-		remote_play.accept(frame)
+		var previous := remote_play.latest
+		if remote_play.accept(frame):
+			_observe_room_lesson(frame, previous)
+
+func _observe_room_lesson(frame: Dictionary, previous: Dictionary = {}) -> void:
+	if _room_guide.is_empty():
+		return
+	var seat := remote_play.seat
+	var mine: Dictionary = frame.seats[seat]
+	if int(mine.get("launches", 0)) == 0:
+		return
+	var learned := false
+	match _room_steps[_room_guide_step]:
+		&"combo":
+			learned = int(mine.best_combo) >= 2
+		&"charge":
+			learned = int(mine.launches) == _charged_launch and int(mine.combo) > 0 and int(mine.score) > _charged_score
+		&"loop":
+			for row: Dictionary in frame.standings:
+				if row.seat == seat:
+					learned = int(row.get("loops", 0)) > 0
+					break
+		&"grow":
+			learned = float(mine.grow) > 0
+		&"rival":
+			learned = _bumped_rival_out(frame, previous, seat)
+		&"retreat":
+			if _escape_shot_from.is_finite() and mine.launches > _escape_shot_launches:
+				var zone: Dictionary = frame.mode_state
+				if zone.lives[seat] != _escape_shot_lives:
+					_escape_shot_from = Vector2.INF
+				else:
+					var distance := Vector2(mine.pos).distance_to(zone.center)
+					learned = distance < zone.radius and distance + float(mine.radius) < _escape_shot_from.distance_to(zone.center)
+	if learned:
+		_room_guide_step += 1
+		account.remember_mode_step(_room_guide_step, _room_guide, _room_steps.size())
+		if _room_guide_step >= _room_steps.size():
+			_room_guide = ""
+		hud.show_mode_hint(_room_guide, _room_guide_step)
+
+func _bumped_rival_out(frame: Dictionary, previous: Dictionary, seat: int) -> bool:
+	if previous.is_empty() or frame.mode_state.get("reason") == "zone_closed":
+		return false
+	for cue: Dictionary in frame.get("cues", []):
+		if not cue.has("other") or (cue.seat != seat and cue.other != seat):
+			continue
+		var rival := int(cue.other if cue.seat == seat else cue.seat)
+		if rival not in frame.get("withdrawn", []) and previous.mode_state.lives[rival] > frame.mode_state.lives[rival] and frame.mode_state.lives[seat] > 0:
+			return true
+	return false
 
 func _end_network_match(info: Dictionary) -> void:
 	# The reliable final snapshot can also arrive on reconnect after the clock ended.
 	if remote_play.match_id != str(info.id) and info.has("seat"):
 		_start_network_match({"id": info.id, "mode": info.get("mode","drum"), "seat": info.seat, "count": info.snapshot.seats.size()})
+	var previous := remote_play.latest
 	if remote_play.match_id != str(info.id) or not remote_play.accept(info.snapshot):
 		return
+	_observe_room_lesson(info.snapshot, previous)
 	screen = Screen.NET_RESULT
 	sling.cancel()
 	manual_pause = false
@@ -316,6 +445,7 @@ func start_round() -> void:
 	standings_dirty = false
 	hud.hide_paused()
 	hud.show_play(layout_index)
+	hud.show_mode_hint("")
 	hud.show_countdown(tuning.ready_seconds)
 	hud.update_standings(simulation.standings())
 	_update_status()
@@ -499,6 +629,20 @@ func _notification(what: int) -> void:
 
 func _on_release(direction: Vector2, power: float, charge: float) -> void:
 	if screen == Screen.NET_MATCH and not manual_pause and not suspended:
+		if _room_guide == "drum" and remote_play.can_aim():
+			var mine: Dictionary = remote_play.latest.seats[remote_play.seat]
+			_charged_launch = int(mine.launches) + 1 if is_equal_approx(charge, 1.0) and is_equal_approx(power, 1.0) else -1
+			_charged_score = int(mine.score)
+		elif _room_guide == "escape" and _room_guide_step == 0 and remote_play.can_aim():
+			var zone: Dictionary = remote_play.latest.mode_state
+			var seat := remote_play.seat
+			var mine: Dictionary = remote_play.latest.seats[seat]
+			var toward_center := Vector2(zone.center) - Vector2(mine.pos)
+			_escape_shot_from = Vector2.INF
+			if toward_center.length() >= float(zone.radius) * 0.5 and direction.dot(toward_center.normalized()) > 0.5:
+				_escape_shot_from = mine.pos
+				_escape_shot_launches = int(mine.launches)
+				_escape_shot_lives = int(zone.lives[seat])
 		remote_play.shoot(direction, power, charge, tuning.cooldown_seconds)
 	else:
 		_submit_launch(direction, power, charge, 0)

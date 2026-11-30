@@ -57,8 +57,7 @@ func _run() -> void:
 func _new_game() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.account.storage = client_files
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	game.account.endpoint = address
 
 func _wear_offline(skin: String) -> bool:

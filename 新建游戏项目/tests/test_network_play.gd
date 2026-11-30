@@ -3,6 +3,7 @@ extends "res://tests/test_network_integration.gd"
 ## -- --capture-dir=... saves the lobby, full room, match and results with a renderer.
 
 const Game := preload("res://app/drum_game.gd")
+const LobbyFixture := preload("res://tests/lobby_fixture.gd")
 const Modes := preload("res://modes/match_modes.gd")
 const MapWire := preload("res://network/drum_wire.gd")
 var game: Game
@@ -33,8 +34,7 @@ func _run() -> void:
 		root.size = Vector2i(1152, 648)
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.account.storage = "user://test_runs/%s_%s/player" % [OS.get_process_id(), port]
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	await _exercise()
 	game.queue_free()
 	await create_timer(0.2).timeout

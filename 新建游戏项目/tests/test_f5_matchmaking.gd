@@ -13,14 +13,13 @@ func _run() -> void:
 	_open_main_scene("quick")
 	await _check_default_lobby()
 	game.queue_free()
-	await process_frame
+	await create_timer(0.4).timeout
 	_finish()
 
 func _open_main_scene(slot: String) -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.account.storage = "user://test_runs/f5_%d_%s" % [OS.get_process_id(), slot]
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 
 func _check_default_lobby() -> void:
 	if not await _press("快速匹配") or not await _until(func(): return game.screen == Game.Screen.NET_MATCH, "first F5 quick match on the default endpoint", 15.0):

@@ -8,6 +8,7 @@ signal match_started(info: Dictionary)
 signal match_ended(info: Dictionary)
 signal match_interrupted
 signal menu_opened
+signal mode_entry_requested(mode: String, proceed: Callable)
 
 const Wire = preload("res://network/drum_wire.gd")
 const Account = preload("res://profile/client_account.gd")
@@ -91,14 +92,15 @@ func open_lobby(for_shop := false, quick := false) -> void:
 func is_open() -> bool:
 	return visible
 
-func cover_with_wardrobe(covered: bool) -> void:
+func cover_menu(covered: bool, focus_after := "") -> void:
 	_covered = covered
 	visible = not covered and _active and _page not in ["play", "result"]
 	if visible:
 		_render()
-		var entry := _panel.find_child("wardrobe", true, false) as Button
-		if entry:
-			entry.grab_focus()
+		if not focus_after.is_empty():
+			var entry := _panel.find_child(focus_after, true, false) as Button
+			if entry:
+				entry.grab_focus()
 
 func _on_action(verb: String) -> void:
 	if verb.begins_with("mode_"):
@@ -120,11 +122,13 @@ func _on_action(verb: String) -> void:
 		"disconnect":
 			_disconnect()
 			_show_page("address")
-		"queue":
+		"queue", "create":
 			if _page == "home" and _connected and _pending.is_empty():
-				_quick_from_friends = true
-				_quick_route = true
-				_start_quick()
+				var proceed := _enter_selected_mode.bind(verb, selected_mode)
+				if mode_entry_requested.has_connections():
+					mode_entry_requested.emit(selected_mode, proceed)
+				else:
+					proceed.call()
 		"cancel":
 			if _quick_route:
 				# Reliable requests are ordered. Leave releases either a queue place
@@ -134,8 +138,6 @@ func _on_action(verb: String) -> void:
 				_leave_quick()
 			else:
 				_request("queue_cancel")
-		"create":
-			_request("room_create", {"mode": selected_mode})
 		"open_join":
 			_show_join()
 		"back_home":
@@ -161,6 +163,18 @@ func _on_action(verb: String) -> void:
 			_panel.clipboard.copy_code(_room.code)
 		"paste":
 			_panel.clipboard.paste_code()
+
+func _enter_selected_mode(verb: String, mode: String) -> void:
+	# A player can lose the connection while practicing. Only submit the
+	# original action if its lobby and selected mode are still current.
+	if not _active or not _connected or _page != "home" or not _pending.is_empty() or selected_mode != mode:
+		return
+	if verb == "create":
+		_request("room_create", {"mode": mode})
+	else:
+		_quick_from_friends = true
+		_quick_route = true
+		_start_quick()
 
 func _room_code_copied(code: String, success: bool) -> void:
 	if _page == "room" and code == str(_room.get("code", "")):

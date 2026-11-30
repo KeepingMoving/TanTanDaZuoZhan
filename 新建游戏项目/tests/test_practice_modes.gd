@@ -9,8 +9,7 @@ func _run() -> void:
 	game.account.storage = "user://test_runs/bot_modes_%d" % OS.get_process_id()
 	game.tuning = game.tuning.duplicate()
 	game.tuning.practice_seed = 7741
-	root.add_child(game)
-	current_scene = game
+	LobbyFixture.open(self, game)
 	game.set_physics_process(false)
 	for id: String in ["paint", "escape"]:
 		for level in 3:
