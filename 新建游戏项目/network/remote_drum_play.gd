@@ -67,6 +67,8 @@ func accept(frame: Dictionary) -> bool:
 	if players.size() != court.seat_count() or (not latest.is_empty() and frame.tick < latest.tick):
 		return false
 	var first := latest.is_empty()
+	if frame.has("ice_multiplier"):
+		hud.ice_multiplier = frame.ice_multiplier
 	if first:
 		for row: Dictionary in frame.standings:
 			court.set_seat_name(int(row.seat), row.name)
@@ -167,6 +169,8 @@ func accept(frame: Dictionary) -> bool:
 			var distance := Vector2(mine.pos).distance_to(court.drum_positions[hit.drum])
 			if distance < 580.0:
 				hud.other_drum_hit(hit.combo, 1.0 - distance / 580.0)
+	if mode == "drum" and not first and not latest.ice and frame.ice and not frame.get("finished", false):
+		hud.show_drum_finale()
 	latest = frame
 	_elapsed = 0.0
 	if first:

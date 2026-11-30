@@ -13,7 +13,7 @@ func _run() -> void:
 	await _open("complete")
 	await _play_lesson()
 	await _reopen_in_lobby("complete")
-	# Another player skipped the opening match and still needs both objectives of each mode.
+	# A fresh player who skipped the opening match still needs every mode objective.
 	await _open("novice")
 	var opening_skip := _lesson().find_child("SkipLesson", true, false) as Button
 	_click(opening_skip.get_global_rect().get_center())
@@ -40,6 +40,11 @@ func _run() -> void:
 	await _open("returning")
 	_check(_lesson() == null and game.screen == Game.Screen.INTRO and game.account.nickname == "老朋友",
 			"an older profile with a saved name opens its existing lobby")
+	# Old builds used this same marker for both completion and the explicit skip.
+	DirAccess.make_dir_recursive_absolute(returning.path_join("mode_drum.seen"))
+	if await _open_trial("drum"):
+		_check(_lesson() == null and game.screen == Game.Screen.COUNTDOWN, "a completed or skipped old drum course stays dismissed")
+	await _reopen_in_lobby("returning")
 	if await _open_trial("paint"):
 		_check(_lesson() != null and game.account.needs_mode_lesson("paint"), "legacy profiles can learn an unseen mode")
 	await _reopen_in_lobby("returning")
@@ -186,7 +191,7 @@ func _play_lesson() -> void:
 			var learned := _lesson()
 			_check(game.screen == Game.Screen.TUTORIAL and learned != null and learned.lesson_mode == &"drum"
 					and learned.step_index == 1,
-					"quick match from warm-up teaches only the charge step after a real combo")
+					"quick match from warm-up resumes with charge after a real combo")
 	else:
 		_check(false, "the finite warm-up reaches its result after the final whistle")
 	_check(game.wire == null and game.record.score == 0 and game.account.profile == wallet,
@@ -359,11 +364,14 @@ func _practice_lesson(mode: String) -> void:
 	_check_coaches(same_match, bot_start)
 	_check(lesson.step_index == 0 and lesson.phase == Lesson.Phase.AIM, "coach play cannot complete the player's objective")
 	var drums: Array[int] = []
+	var hit_points: Array[int] = []
 	var pickups: Array[StringName] = []
 	var exits: Array[int] = []
 	var bumps: Array[float] = []
 	court.seat_drum_hit.connect(func(seat: int, drum: int) -> void:
 		if seat == 0: drums.append(drum))
+	same_match.drum_scored.connect(func(seat: int, _drum: int, _combo: int, points: int) -> void:
+		if seat == 0: hit_points.append(points))
 	court.seat_item_collected.connect(func(seat: int, kind: StringName) -> void:
 		if seat == 0: pickups.append(kind))
 	court.seat_exited.connect(func(seat: int) -> void: exits.append(seat))
@@ -371,14 +379,33 @@ func _practice_lesson(mode: String) -> void:
 		if (a == 0 and b == 1) or (a == 1 and b == 0): bumps.append(speed))
 	var steps: Array[int] = []
 	lesson.step_learned.connect(func(completed: int) -> void: steps.append(completed))
-	var count := 2
+	var count := 4 if mode == "drum" else 2
+	_check(lesson.step_count() == count, "the course offers the expected number of objectives: " + mode)
 	for index in count:
 		if not await _wait_for(func(): return is_instance_valid(lesson) and lesson.step_index == index and lesson.phase == Lesson.Phase.AIM, 3.0):
 			_check(false, "next objective did not open: %s %d" % [mode, index])
 			return
 		_check(lesson._lane.match_state == same_match and same_match.court == court, "the same match survives every objective")
+		if mode == "drum" and index >= 2:
+			_check(game.account.needs_mode_lesson("drum") and game.account.mode_lesson_steps("drum") == index,
+					"the next drum objective remains pending and the preceding one is saved")
 		_check_plaque(lesson, "%s step %d" % [mode, index])
 		await _capture("%s_%d_目标" % [mode, index + 1])
+		if mode == "drum" and index == 3:
+			_check(same_match.rules.is_ice() and court.ice and court.drum_radius > game.tuning.drum_radius,
+					"the finale starts immediately with real ice and expanded drums")
+			var ice_score := same_match.rules.score
+			var anchor := root.get_visible_rect().size * 0.5
+			_touch(anchor, true)
+			_touch(anchor + Vector2.DOWN * root.get_visible_rect().size.y * 0.04, false)
+			_check(lesson.phase == Lesson.Phase.FLIGHT, "an off-target finale gesture releases a real shot")
+			await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
+			_check(lesson.phase == Lesson.Phase.AIM and court.ball_position.is_equal_approx(lesson._lane.start)
+					and steps.size() == 3, "a missed ice shot returns to its own checkpoint")
+			for tick in 31 * Engine.physics_ticks_per_second:
+				lesson._physics_process(1.0 / Engine.physics_ticks_per_second)
+			_check(not same_match.finished() and court.ice and lesson.phase == Lesson.Phase.AIM and same_match.rules.score == ice_score,
+					"an idle player can still take the ice shot after a full finale")
 		if index == 0 and mode == "escape":
 			var initial_lives: int = lesson._lane.escape.lives[0]
 			# Run beyond an entire regulation escape match at the engine's fixed step.
@@ -401,16 +428,27 @@ func _practice_lesson(mode: String) -> void:
 			await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
 			_check(lesson.phase == Lesson.Phase.AIM and steps.size() == 1,
 					"an ordinary drum strike cannot satisfy the charged skill objective")
+		hit_points.clear()
+		var player_launches := same_match.rules.seats[0].launches
 		await _launch_at_goal(lesson, not charged and (mode == "paint" or index == 1), charged)
 		if not await _wait_for(func(): return is_instance_valid(lesson) and lesson.phase == Lesson.Phase.HIT, 3.5):
 			_check(false, "actual shot did not clear %s objective %d" % [mode, index + 1])
 			return
 		match mode:
 			"drum":
-				if index == 0:
-					_check(drums.size() >= 2 and drums[0] != drums[1], "two distinct real drums register a combo on one shot")
-				else:
-					_check(lesson.phase == Lesson.Phase.HIT and steps.size() == 2, "a fully charged shot hit the target")
+				_check(same_match.rules.seats[0].launches == player_launches + 1, "one player launch completes the drum objective")
+				match index:
+					0:
+						_check(drums.size() >= 2 and drums[0] != drums[1] and hit_points.slice(0, 2) == [10, 20],
+								"one double hit awards ten plus twenty from two real drums")
+					1:
+						_check(lesson.phase == Lesson.Phase.HIT and steps.size() == 2, "a fully charged shot hit the target")
+					2:
+						_check(hit_points.slice(0, 3) == [10, 20, 30] and not court.ice, "one regulation triple earns sixty from three successive hits")
+					3:
+						_check(not hit_points.is_empty() and hit_points[0] == 20 and court.ice,
+								"the player's first real ice hit awards double points")
+				print("DRUM_COACH ", lesson._lane.step, " points=", hit_points, " ice=", court.ice, " radius=", court.drum_radius)
 			"paint":
 				if index == 0:
 					_check(lesson._lane.paint.board.loops[0] > 0, "real board registered a closed loop")

@@ -207,7 +207,8 @@ func _on_hit(seat: int, drum: int) -> void:
 		_event_serial += 1
 		drum_scored.emit(seat, drum, rules.seats[seat].combo, points)
 		_recent_hits.append({"serial": _event_serial, "tick": rules.tick, "seat": seat, "drum": drum,
-				"combo": rules.seats[seat].combo, "points": points})
+				"combo": rules.seats[seat].combo, "points": points, "ice": rules.is_ice(),
+				"launch": rules.seats[seat].launches})
 		if _recent_hits.size() > 12:
 			_recent_hits.pop_front()
 	else:
@@ -236,6 +237,8 @@ func snapshot(full: bool = true) -> Dictionary:
 			"standings": table, "drops": drops, "hits": _recent_hits.duplicate(), "cues": _recent_cues.duplicate()}
 	if full:
 		frame["layout_index"] = court.layout_index
+		if mode == "drum":
+			frame["ice_multiplier"] = tuning.ice_multiplier
 	while not _recent_impacts.is_empty() and rules.tick - int(_recent_impacts[0][1]) > rules.ticks_per_second * 0.25:
 		_recent_impacts.pop_front()
 	if not _recent_impacts.is_empty():

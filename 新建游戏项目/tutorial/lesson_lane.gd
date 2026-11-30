@@ -1,7 +1,7 @@
 extends RefCounted
 ## 训练只布置起点和目标。判定来自正式球场、计分器、墨板和缩圈规则。
 signal achieved
-signal first_beat(rebound_target: Vector2)
+signal rebound_scored(rebound_target: Vector2, combo: int, points: int)
 signal collected(kind: StringName)
 signal bumped(speed: float)
 
@@ -14,14 +14,16 @@ const Escape := preload("res://modes/escape/escape_mode.gd")
 const CENTER := Vector2(740, 420)
 const STEPS := {
 	&"basic": [&"shot"],
-	&"drum": [&"combo", &"charge"],
+	&"drum": [&"combo", &"charge", &"score_chain", &"finale"],
 	&"paint": [&"loop", &"grow"],
 	&"escape": [&"retreat", &"rival"]
 }
 const COPY := {
 	&"shot": ["敲响第一面鼓", "向左拖，松手撞鼓", "照着手套拉，让箭头指向鼓", "第一拍！"],
-	&"combo": ["一发双响", "对准右鼓，借回弹敲左鼓", "沿光线拉满，一发连敲两面", "漂亮的双连击！"],
+	&"combo": ["一发双响", "对准右鼓，借回弹敲左鼓", "沿光线拉满，一发连敲两面", "漂亮的双连击！共%d分"],
 	&"charge": ["蓄满这一拍", "拉满后按住，亮起再松手", "按住，等蓄力环亮满", "满蓄力，命中！"],
+	&"score_chain": ["连击加分", "拉满，借回弹打一发三连", "瞄准鼓心，连击越多分越高", "三连！%d+%d+%d=%d分"],
+	&"finale": ["狂欢时刻", "最后%d秒，鼓变大、地变滑", "滑向大鼓，击鼓得分×%d", "狂欢×%d！这一拍%d分"],
 	&"loop": ["把墨线合上", "接回对面的墨迹", "照着光线，把墨迹连起来", "这一片归你了！"],
 	&"grow": ["拾取变大宝石", "弹向发光的宝石", "箭头指向宝石，松手", "一笔变宽了！"],
 	&"retreat": ["守住圈内", "从圈边弹回亮环", "对准圈心的光，松手", "回到安全处！"],
@@ -53,6 +55,7 @@ var _retry := false
 var _demo_clock := 0.0
 var _last_drum := -1
 var _hit_time := 0.0
+var _shot_awards: Array[int] = []
 
 
 func bind(court: Court, tuning: Tuning) -> void:
@@ -81,6 +84,13 @@ func prepare(mode: StringName, index: int) -> void:
 			target = _court.drum_positions[1]
 			if start.distance_to(target) < _court.ball_radius + _court.drum_radius + 35:
 				target = _court.drum_positions[0]
+		&"score_chain", &"finale":
+			# 扩鼓前回到双鼓中线，避免新半径压住球；两个练习可从同一角度比较。
+			start = CENTER
+			target = _court.drum_positions[1]
+			if step == &"finale":
+				match_state.rules.round_seconds = _finale_round_seconds()
+				_court.set_ice(match_state.rules.is_ice())
 		&"loop":
 			var down := Vector2.DOWN * 96
 			var board := paint.board
@@ -150,9 +160,37 @@ func _reset_shot() -> void:
 	_retry = false
 	_last_drum = -1
 	_hit_time = 0.0
+	_shot_awards.clear()
+
+
+func idle_hint(assisted: bool) -> String:
+	var text: String = COPY[step][2 if assisted else 1]
+	if step == &"finale":
+		return text % (_tuning.ice_multiplier if assisted else _tuning.ice_seconds)
+	return text
+
+
+func success_hint() -> String:
+	var text: String = COPY[step][3]
+	match step:
+		&"combo":
+			return text % (_shot_awards[0] + _shot_awards[1])
+		&"score_chain":
+			var total := _shot_awards[0] + _shot_awards[1] + _shot_awards[2]
+			return text % [_shot_awards[0], _shot_awards[1], _shot_awards[2], total]
+		&"finale":
+			return text % [_tuning.ice_multiplier, _shot_awards.back()]
+	return text
+
+
+func _finale_round_seconds() -> int:
+	var rules := match_state.rules
+	return floori(float(rules.tick) / rules.ticks_per_second) + _tuning.ice_seconds
 
 
 func launch(direction: Vector2, power: float, charge: float) -> bool:
+	if _armed or _won:
+		return false
 	_charged_shot = is_equal_approx(charge, 1.0) and is_equal_approx(power, 1.0)
 	_armed = match_state.submit_shot(0, direction, power, charge)
 	return _armed
@@ -161,7 +199,7 @@ func launch(direction: Vector2, power: float, charge: float) -> bool:
 func _tick(delta: float) -> void:
 	var rate := match_state.rules.ticks_per_second
 	# 学员可以停下来观察。练习钟一直保有充足时间，发射冷却与陪练仍按真实物理步运转。
-	match_state.rules.round_seconds = ceili(float(match_state.rules.tick) / rate) + 120
+	match_state.rules.round_seconds = _finale_round_seconds() if step == &"finale" else ceili(float(match_state.rules.tick) / rate) + 120
 	var mode_time := -1.0
 	if escape:
 		_demo_clock = minf(_demo_clock + delta, escape.duration * 0.71)
@@ -205,19 +243,27 @@ func _beat(seat: int, drum: int, combo: int, points: int) -> void:
 	if seat != 0 or not _armed:
 		return
 	match step:
-		&"shot", &"charge":
+		&"shot", &"charge", &"finale":
 			if not _court.drum_positions[drum].is_equal_approx(target):
 				return
-			if step == &"shot" or _charged_shot:
+			if step == &"finale" and match_state.rules.is_ice():
+				_shot_awards.append(points)
+				_win()
+			elif step == &"shot" or (step == &"charge" and _charged_shot):
 				_win()
 			else:
 				_retry = true
-		&"combo":
-			if _last_drum >= 0 and _last_drum != drum and combo >= 2:
+		&"combo", &"score_chain":
+			_shot_awards.append(points)
+			if step == &"combo" and combo == 2 and _shot_awards.size() == 2 and _last_drum != drum:
 				_win()
+			elif step == &"score_chain" and combo == 3 and _shot_awards.size() == 3:
+				_win()
+			elif step == &"combo" and combo >= 2:
+				_retry = true
 			else:
 				_last_drum = drum
-				first_beat.emit(_court.drum_positions[1 if drum == 0 else 0])
+				rebound_scored.emit(_court.drum_positions[1 if drum == 0 else 0], combo, points)
 
 
 func _pickup(seat: int, kind: StringName) -> void:

@@ -53,5 +53,6 @@ func step(delta: float) -> void:
 		_next_shot[i] = _time + 1.45 + 0.16 * i
 		if offset.length_squared() < 64.0:
 			continue
-		var speed := sqrt(2.0 * _match.tuning.floor_drag * offset.length())
+		var drag := _match.tuning.ice_drag if _match.court.ice else _match.tuning.floor_drag
+		var speed := sqrt(2.0 * drag * offset.length())
 		_match.submit_shot(seat, offset.normalized(), clampf(speed / _match.tuning.max_speed, 0.1, 0.80), 0.0)

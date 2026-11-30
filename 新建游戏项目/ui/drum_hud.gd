@@ -129,7 +129,9 @@ var _earnings: Label
 var _combo_tween: Tween
 var _results := false
 var _seconds_left := 0
-var _ice_caption := "双倍"
+var ice_multiplier := 2
+var _combo_tip_shown := false
+var _notice_priority := false
 
 func _ready() -> void:
 	layer = 5
@@ -470,7 +472,7 @@ func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: in
 	_final_scroll.hide()
 	_pause_progress.max_value = maxi(1, round_seconds)
 	_pause_progress.hide()
-	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
+	ice_multiplier = multiplier
 	_button.text = "快速匹配"
 	_button.tooltip_text = "快速匹配 · " + Modes.title(selected_mode)
 	_play.hide()
@@ -665,6 +667,7 @@ func show_play(layout_index := 0, warmup := false) -> void:
 	_boutique.hide()
 	_mode_buttons.hide()
 	_own_loops = -1
+	_combo_tip_shown = false
 	_phase.text = ""
 	_phase.hide()
 	_layout_timer()
@@ -692,7 +695,8 @@ func show_play(layout_index := 0, warmup := false) -> void:
 func show_mode_hint(mode: String, learned_steps := 0) -> void:
 	match mode:
 		"drum":
-			_hint_label.text = "借回弹连续敲鼓" if learned_steps == 0 else "拉满蓄力，再松手击鼓"
+			var hints := ["借回弹连续敲鼓", "拉满蓄力，再松手击鼓", "一发敲三鼓，连击涨分", "狂欢时刻，撞响大鼓"]
+			_hint_label.text = hints[clampi(learned_steps, 0, hints.size() - 1)]
 		"paint":
 			_hint_label.text = "接回自己的墨迹，围地" if learned_steps == 0 else "拾取宝石，扩大笔触"
 		"escape":
@@ -764,15 +768,27 @@ func show_pickup(kind: StringName) -> void:
 	_sound.pickup(kind)
 	_notice("拾取变大" if kind == &"grow" else "拾取加速")
 
-func _notice(message: String) -> void:
+func show_drum_finale() -> void:
+	var scoring := "得分翻倍" if ice_multiplier == 2 else "得分 × %d" % ice_multiplier
+	_notice("狂欢时刻\n鼓变大，地更滑\n" + scoring, 3.4, true)
+
+func _notice(message: String, seconds := 1.2, priority := false) -> void:
+	if _notice_priority and not _pickup_timer.is_stopped() and not priority:
+		return
+	_notice_priority = priority
 	_pickup.text = message
+	_size_notice()
 	if _notice_tween:
 		_notice_tween.kill()
 	_pickup_box.show()
 	_pickup_box.modulate.a = 0.55
 	_notice_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_notice_tween.tween_property(_pickup_box, "modulate:a", 1.0, 0.14)
-	_pickup_timer.start(1.2)
+	_pickup_timer.start(seconds)
+
+func _size_notice() -> void:
+	var lines := _pickup.text.split("\n").size()
+	_pickup_box.size = Vector2(133, 10 + 21 * lines) if lines > 1 else Vector2(121, 29)
 
 func update_status(seconds_left: int, score: int, combo: int, best_combo: int, ice: bool) -> void:
 	var safe_seconds := maxi(0, seconds_left)
@@ -796,7 +812,8 @@ func update_status(seconds_left: int, score: int, combo: int, best_combo: int, i
 	else:
 		_combo.text = "%d 连击  ·  最高 %d" % [combo, best_combo]
 		_combo_box.visible = best_combo > 0
-		caption = "冰面 · " + _ice_caption if ice else ""
+		if ice:
+			caption = "冰面 · 双倍" if ice_multiplier == 2 else "冰面 · %d 倍" % ice_multiplier
 	_set_phase(caption, Instrument.BLUE)
 
 func _set_phase(caption: String, color: Color) -> void:
@@ -831,8 +848,11 @@ func escape_status(state: Dictionary, seat: int) -> void:
 func show_respawn() -> void:
 	_notice("出圈 · 已复活")
 
-func hit_feedback(combo: int, _points: int) -> void:
+func hit_feedback(combo: int, points: int) -> void:
 	_sound.hit(combo)
+	if combo >= 2 and not _combo_tip_shown and _playing_mode == "drum":
+		_combo_tip_shown = true
+		_notice("连击越高分越多\n第 %d 鼓 +%d 分" % [combo, points], 2.2)
 	if _combo_tween:
 		_combo_tween.kill()
 	_combo.modulate = Color("#ffd199")
@@ -1084,7 +1104,8 @@ func _layout_play(area: Vector2) -> void:
 	_rank_right = area.x - edge
 	_ranking.position.y = board_y
 	_size_live_board()
-	_place(_pickup_box, edge, edge + h + 8, 121, 29)
+	_pickup_box.position = Vector2(edge, edge + h + 8)
+	_size_notice()
 	_place(_combo_box, edge, area.y - edge - 33, 148, 33)
 	var hint_w := 166.0
 	var tip_y := area.y - edge - (76.0 if area.x < 545 else 35.0)

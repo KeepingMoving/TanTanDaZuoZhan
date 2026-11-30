@@ -142,7 +142,7 @@ func _finish_first_shot(layer: CanvasLayer, lesson: FirstShot, mode: String, pre
 		simulation = warmup
 		_first_warmup = true
 		if warmup.rules.best_combo >= 2:
-			account.remember_mode_step(1, "drum", 2)
+			account.remember_mode_step(1, "drum", FirstShot.Lane.STEPS[&"drum"].size())
 		hud.show()
 		hud.set_online_seat(-1)
 		_play_local_match(FirstShot.Lane.MATCH_SEED)
@@ -294,7 +294,7 @@ func _start_network_match(info: Dictionary) -> void:
 	var new_match := remote_play.match_id != str(info.id)
 	remote_play.begin(info)
 	_room_guide = remote_play.mode if account.needs_mode_lesson(remote_play.mode) else ""
-	_room_steps = [] if _room_guide.is_empty() else load("res://tutorial/lesson_lane.gd").STEPS[_room_guide]
+	_room_steps = [] if _room_guide.is_empty() else FirstShot.Lane.STEPS[_room_guide]
 	_room_guide_step = 0 if _room_steps.is_empty() else mini(account.mode_lesson_steps(_room_guide), _room_steps.size() - 1)
 	_charged_launch = -1
 	_escape_shot_from = Vector2.INF
@@ -323,10 +323,10 @@ func _observe_room_lesson(frame: Dictionary, previous: Dictionary = {}) -> void:
 		return
 	var learned := false
 	match _room_steps[_room_guide_step]:
-		&"combo":
-			learned = int(mine.best_combo) >= 2
+		&"combo", &"score_chain", &"finale":
+			learned = _room_drum_hit(frame, previous, seat, _room_steps[_room_guide_step])
 		&"charge":
-			learned = int(mine.launches) == _charged_launch and int(mine.combo) > 0 and int(mine.score) > _charged_score
+			learned = int(mine.launches) == _charged_launch and int(mine.score) > _charged_score and _room_drum_hit(frame, previous, seat, &"charge")
 		&"loop":
 			for row: Dictionary in frame.standings:
 				if row.seat == seat:
@@ -350,6 +350,25 @@ func _observe_room_lesson(frame: Dictionary, previous: Dictionary = {}) -> void:
 		if _room_guide_step >= _room_steps.size():
 			_room_guide = ""
 		hud.show_mode_hint(_room_guide, _room_guide_step)
+
+func _room_drum_hit(frame: Dictionary, previous: Dictionary, seat: int, step: StringName) -> bool:
+	if previous.is_empty():
+		return false
+	for hit: Dictionary in frame.get("hits", []):
+		if hit.seat != seat or int(hit.get("points", 0)) <= 0 or hit.tick <= previous.tick:
+			continue
+		match step:
+			&"combo", &"score_chain":
+				if int(hit.combo) >= (3 if step == &"score_chain" else 2):
+					return true
+			&"charge":
+				if int(hit.get("launch", -1)) == _charged_launch or (not hit.has("launch") and int(frame.seats[seat].combo) > 0):
+					return true
+			&"finale":
+				# Older hosts lack the per-hit phase. Only count hits fully inside the ice interval.
+				if frame.ice and hit.get("ice", previous.get("ice", false)):
+					return true
+	return false
 
 func _bumped_rival_out(frame: Dictionary, previous: Dictionary, seat: int) -> bool:
 	if previous.is_empty() or frame.mode_state.get("reason") == "zone_closed":
@@ -470,6 +489,7 @@ func _play_local_match(match_seed: int) -> void:
 	standings_dirty = false
 	hud.hide_paused()
 	hud.set_playing_mode(simulation.mode)
+	hud.ice_multiplier = simulation.tuning.ice_multiplier
 	hud.show_play(court.layout_index, _first_warmup)
 	hud.show_mode_hint("")
 	hud.show_countdown(ceili(float(countdown_ticks) / Engine.physics_ticks_per_second))
@@ -538,6 +558,8 @@ func _physics_process(delta: float) -> void:
 	_frame_court(delta, false)
 	if old_seconds != round_state.seconds_left() or was_ice != round_state.is_ice():
 		_update_status()
+		if simulation.mode == "drum" and not _first_warmup and not was_ice and round_state.is_ice():
+			hud.show_drum_finale()
 	# Group simultaneous and near-simultaneous hits into one small HUD update.
 	if (standings_dirty or simulation.variant_rules != null) and round_state.tick % 6 == 0:
 		var table := simulation.standings()
@@ -729,10 +751,13 @@ func _on_drum_hit(seat: int, drum_index: int, combo: int, points: int) -> void:
 		standings_dirty = true
 		if seat == 0:
 			if _first_warmup and account.needs_mode_lesson("drum"):
+				var total: int = FirstShot.Lane.STEPS[&"drum"].size()
 				if combo >= 2:
-					account.remember_mode_step(1, "drum", 2)
+					account.remember_mode_step(1, "drum", total)
 				if account.mode_lesson_steps("drum") == 1 and _warm_charged_launch == round_state.seats[0].launches:
-					account.remember_mode_step(2, "drum", 2)
+					account.remember_mode_step(2, "drum", total)
+				if account.mode_lesson_steps("drum") == 2 and combo >= 3:
+					account.remember_mode_step(3, "drum", total)
 			hud.hit_feedback(combo, points)
 			_update_status()
 		else:

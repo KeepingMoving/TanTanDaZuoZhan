@@ -12,6 +12,7 @@ const Tuning := preload("res://modes/drum/drum_tuning.gd")
 const Sound := preload("res://ui/drum_sound.gd")
 const Marks := preload("res://tutorial/lesson_marks.gd")
 const Overlay := preload("res://tutorial/coach_overlay.gd")
+const REBOUND_POWER := {&"combo": 0.75, &"score_chain": 0.98}
 
 enum Phase { AIM, FLIGHT, HIT }
 @export var style: LessonStyle = preload("res://tutorial/lesson_style.tres")
@@ -58,7 +59,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_lane.bind(_court, _tuning)
 	_lane.achieved.connect(_hit)
-	_lane.first_beat.connect(_first_beat)
+	_lane.rebound_scored.connect(_rebound_scored)
 	_lane.collected.connect(_sound.pickup)
 	_lane.bumped.connect(_sound.ball_bump)
 	_marks.style = style
@@ -90,15 +91,21 @@ func _show_target(assisted: bool) -> void:
 	_elapsed = 0
 	_charge_sounded = false
 	_marks.objective = _lane.step
-	_marks.position = _court.ball_position
-	_marks.target = _lane.target - _marks.position
-	_marks.goal_radius = style.target_halo if _lane.step in [&"shot", &"combo", &"charge"] else style.target_halo * 0.76
+	_align_guide()
+	if _lane.step == &"finale":
+		_marks.goal_radius = _court.drum_radius + maxf(8, style.target_halo - _tuning.drum_radius)
+	else:
+		_marks.goal_radius = style.target_halo if _lane.step in [&"shot", &"combo", &"charge", &"score_chain"] else style.target_halo * 0.76
 	_marks.assisted = assisted
 	_marks.show_demo()
 	_overlay.set_hint(_idle_hint())
 
+func _align_guide() -> void:
+	_marks.position = _court.ball_position
+	_marks.target = _lane.target - _marks.position
+
 func _idle_hint() -> String:
-	return Lane.COPY[_lane.step][2 if _marks.assisted else 1]
+	return _lane.idle_hint(_marks.assisted)
 
 func _frame_arena() -> void:
 	if size.x <= 0 or size.y <= 0:
@@ -144,7 +151,7 @@ func _aim(direction: Vector2, power: float, charge: float) -> void:
 		else:
 			_charge_sounded = false
 			_overlay.set_hint("再拉远，把箭头拉满")
-	elif power < (0.75 if _lane.step == &"combo" else 0.4):
+	elif power < float(REBOUND_POWER.get(_lane.step, 0.4)):
 		_overlay.set_hint("方向对了，再拉远一点")
 	else:
 		_overlay.set_hint("松手！")
@@ -164,6 +171,7 @@ func _physics_process(delta: float) -> void:
 	match phase:
 		Phase.AIM:
 			_lane.idle_step(delta)
+			_align_guide()
 			_sling.advance(delta)
 			if not _marks.assisted and _elapsed >= style.help_delay:
 				_marks.assisted = true
@@ -178,7 +186,8 @@ func _physics_process(delta: float) -> void:
 				_show_target(true)
 		Phase.HIT:
 			_lane.celebrate(delta)
-			if _elapsed >= style.celebration_seconds:
+			var reading_time := style.celebration_seconds * 1.6 if _lane.step in [&"score_chain", &"finale"] else style.celebration_seconds
+			if _elapsed >= reading_time:
 				if step_index + 1 < step_count():
 					step_index += 1
 					_open_objective()
@@ -186,9 +195,12 @@ func _physics_process(delta: float) -> void:
 					_earned_warmup = lesson_mode == &"basic"
 					_finish()
 
-func _first_beat(rebound_target: Vector2) -> void:
-	_sound.hit(1)
-	_overlay.set_hint("第一拍！等小球反弹")
+func _rebound_scored(rebound_target: Vector2, combo: int, points: int) -> void:
+	_sound.hit(combo)
+	if _lane.step == &"score_chain":
+		_overlay.set_hint("%d连击，这拍加%d分" % [combo, points])
+	else:
+		_overlay.set_hint("第一拍！等小球反弹")
 	_marks.target = rebound_target - _marks.position
 
 func _hit() -> void:
@@ -200,8 +212,9 @@ func _hit() -> void:
 	match _lane.step:
 		&"loop", &"retreat", &"rival": _sound.paint_capture()
 		&"grow": pass # 拾取事件已播放宝石音效。
-		_: _sound.hit(2 if _lane.step == &"combo" else 1)
-	_overlay.celebrate(Lane.COPY[_lane.step][3])
+		&"combo", &"score_chain": _sound.hit(_lane.match_state.rules.combo)
+		_: _sound.hit(1)
+	_overlay.celebrate(_lane.success_hint())
 	step_learned.emit(step_index + 1)
 
 func _finish() -> void:

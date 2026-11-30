@@ -109,6 +109,9 @@ func _run() -> void:
 	_check(not game.court.ice and game.round_state.seconds_left() == 31, "early ice transition")
 	game._physics_process(STEP)
 	_check(game.court.ice and game.round_state.seconds_left() == 30, "missing 150-second ice transition")
+	_check(game.hud._pickup_box.is_visible_in_tree() and "狂欢时刻" in game.hud._pickup.text
+			and "鼓变大" in game.hud._pickup.text and "地更滑" in game.hud._pickup.text, "live ice entry explains the new surface and drums")
+	await _capture("03_狂欢时刻")
 	_check(game.round_state.score == normal_score and game.round_state.combo == normal_hits, "phase transition generated a hit or reset the chain")
 
 	# Hit an expanded drum from an actual touch release.
