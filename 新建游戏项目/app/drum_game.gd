@@ -43,7 +43,6 @@ var account := Account.new()
 var record: PersonalRecord
 var wardrobe: Control
 var _shop_return := Screen.INTRO
-var _resume_shop := false
 var _practice_trial := {}
 var _last_equipped := {}
 var _bot_name_rng := RandomNumberGenerator.new()
@@ -103,7 +102,8 @@ func _rename_player(value: String) -> void:
 func _open_network(for_shop := false, quick := false) -> void:
 	if screen != Screen.INTRO and not (screen == Screen.WARDROBE and for_shop):
 		return
-	_practice_trial.clear()
+	if not for_shop:
+		_practice_trial.clear()
 	if wire == null:
 		wire = NetWire.new()
 		wire.name = "DrumNet"
@@ -118,13 +118,15 @@ func _open_network(for_shop := false, quick := false) -> void:
 		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
 		lobby.wardrobe_requested.connect(_open_wardrobe)
+		lobby.wardrobe_connection_failed.connect(_wardrobe_connection_failed)
 		lobby.match_started.connect(_start_network_match)
 		lobby.match_ended.connect(_end_network_match)
 		lobby.match_interrupted.connect(_display_lobby)
 		wire.frame_received.connect(_accept_network_frame)
 		wire.event_received.connect(_accept_board_event)
 	lobby.selected_mode = hud.selected_mode
-	_display_lobby()
+	if not for_shop:
+		_display_lobby()
 	lobby.open_lobby(for_shop, quick)
 
 func _open_wardrobe() -> void:
@@ -142,12 +144,12 @@ func _open_wardrobe() -> void:
 	if _shop_return == Screen.NET_LOBBY:
 		lobby.cover_with_wardrobe(true)
 	screen = Screen.WARDROBE
-	if _resume_shop:
-		wardrobe.resume(account.wardrobe_profile(), account.online)
-		_resume_shop = false
-	else:
-		wardrobe.open(account.wardrobe_profile(), account.online, "shop", _practice_trial)
+	wardrobe.open(account.wardrobe_profile(), account.online, "shop", _practice_trial)
 	_refresh_wardrobe()
+
+func _wardrobe_connection_failed(message: String) -> void:
+	if screen == Screen.WARDROBE:
+		wardrobe.connection_failed(message)
 
 func _refresh_wardrobe() -> void:
 	var equipped: Dictionary = account.outfit()
@@ -168,12 +170,10 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 		"buy", "equip":
 			account.submit(verb, data.item)
 		"connect":
-			_resume_shop = true
-			wardrobe.hide()
 			_open_network(true)
 		"try":
 			wardrobe.hide()
-			if _shop_return == Screen.NET_LOBBY:
+			if lobby:
 				lobby.return_to_main()
 			else:
 				_show_setup()
@@ -183,8 +183,11 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 			wardrobe.hide()
 			screen = _shop_return
 			if screen == Screen.INTRO:
-				hud.show()
-				_show_intro()
+				if lobby:
+					lobby.return_to_main()
+				else:
+					hud.show()
+					_show_intro()
 				hud.focus_wardrobe_button()
 			else:
 				lobby.cover_with_wardrobe(false)
@@ -409,7 +412,6 @@ func _resume_match() -> void:
 
 func _show_setup() -> void:
 	screen = Screen.INTRO
-	_resume_shop = false
 	manual_pause = false
 	sling.cancel()
 	_clear_practice()

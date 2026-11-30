@@ -3,6 +3,7 @@ extends CanvasLayer
 
 signal back_requested
 signal wardrobe_requested
+signal wardrobe_connection_failed(message: String)
 signal match_started(info: Dictionary)
 signal match_ended(info: Dictionary)
 signal match_interrupted
@@ -20,7 +21,6 @@ var _browser_endpoint := ""
 var selected_mode := "drum"
 var _wire: Wire
 var _account: Account
-var _open_shop_after_bind := false
 var _quick_route := false
 var _quick_from_friends := false
 var _covered := false
@@ -77,14 +77,13 @@ func configure(wire: Wire, account: Account = null) -> void:
 
 func open_lobby(for_shop := false, quick := false) -> void:
 	_active = true
-	_covered = false
-	_open_shop_after_bind = for_shop
+	_covered = for_shop
 	_quick_route = quick
 	_quick_from_friends = false
+	if for_shop and not _connected and _account:
+		endpoint = _browser_endpoint if not _browser_endpoint.is_empty() else _account.endpoint
 	if _connected:
 		_bound()
-	elif for_shop and _browser_endpoint.is_empty():
-		_show_page("address")
 	else:
 		_attempt()
 
@@ -306,9 +305,6 @@ func _bound() -> void:
 		_start_quick()
 	else:
 		_show_page("home")
-		if _open_shop_after_bind:
-			_open_shop_after_bind = false
-			wardrobe_requested.emit()
 
 func _start_quick() -> void:
 	_quick_busy_until = 0
@@ -570,12 +566,14 @@ func _show_page(page: String, message: String = "") -> void:
 	_message = message
 	visible = not _covered
 	_render()
+	if _covered and page == "address" and not message.is_empty():
+		wardrobe_connection_failed.emit(message)
 
 func _render() -> void:
 	if visible:
 		var page := _page
 		var connection_status := ""
-		if page == "connecting" and _recover_until == 0 and _token.is_empty() and not _open_shop_after_bind:
+		if page == "connecting" and _recover_until == 0 and _token.is_empty():
 			page = "queue" if _quick_route else "home"
 			connection_status = "正在验证玩家身份" if _connected else "正在连接比赛服务"
 		_panel.present(page, {"mode": selected_mode, "endpoint": endpoint, "browser": not _browser_endpoint.is_empty(), "code_input": _room_input, "room": _room,

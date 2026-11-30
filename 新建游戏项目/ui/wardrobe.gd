@@ -23,12 +23,14 @@ const POSES := {"still": "静止", "roll": "滚动", "aim": "拉弓", "bounce": 
 var _profile := {}
 var _online := false
 var _pending := false
+var _connecting := false
 var _notice := ""
 var _page := "shop"
 var _slot := "skin"
 var _pose := "still"
 var _preview_outfit := DEFAULTS.duplicate()
 var _confirming := false
+var _displayed_price := 0
 var _unlock_on_connect := ""
 var _face := SystemFont.new()
 var _bold := SystemFont.new()
@@ -165,9 +167,7 @@ func _build_header() -> void:
 	coin.offset_right = 33
 	coin.offset_top = -13
 	coin.offset_bottom = 13
-	_wallet.pressed.connect(func() -> void:
-		if not _online and not _pending:
-			action_requested.emit("connect", {}))
+	_wallet.pressed.connect(_connect_wallet.bind(""))
 	var back := _button("返回", "Back", 16)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_header.add_child(back)
@@ -180,6 +180,7 @@ func open(profile: Dictionary, online: bool, page := "shop", trial: Dictionary =
 	_online = online
 	_notice = ""
 	_pending = false
+	_connecting = false
 	_confirming = false
 	_unlock_on_connect = ""
 	_page = "closet" if page in ["closet", "wardrobe"] else "shop"
@@ -209,23 +210,26 @@ func update_profile(profile: Dictionary, online: bool, notice := "", pending := 
 	_online = online
 	_notice = notice
 	_pending = pending
-	if _confirming and (_owns(_selected()) or not online or _balance() < Catalog.item(_selected()).price):
-		_confirming = false
 	if _page == "closet" and not _owns(_selected()):
 		_preview_outfit[_slot] = _official(_slot)
 	_refresh_items()
+	var product := Catalog.item(_selected())
+	var can_buy := online and product != null and product.listed and not product.starter and not _owns(_selected()) and _balance() >= product.price
+	if not can_buy:
+		_confirming = false
+	if online:
+		_connecting = false
+		if not pending and not _unlock_on_connect.is_empty():
+			_confirming = _unlock_on_connect == _selected() and can_buy
+			_unlock_on_connect = ""
 	_render()
 
-func resume(profile: Dictionary, online: bool) -> void:
-	# Returning from the connection screen keeps the preview outfit and the selected catalog tab.
-	update_profile(profile, online)
-	if online and _unlock_on_connect == _selected() and not _owns(_selected()) and not _primary.disabled:
-		_confirming = true
-		_render()
+func connection_failed(message: String) -> void:
+	_connecting = false
 	_unlock_on_connect = ""
-	show()
-	_page_buttons[_page].grab_focus()
-	_layout()
+	_confirming = false
+	_notice = message
+	_render()
 
 func _official(slot: String) -> String:
 	var id := str(_profile.get("equipped", {}).get(slot, DEFAULTS[slot]))
@@ -258,6 +262,7 @@ func _set_page(page: String) -> void:
 func _set_slot(slot: String) -> void:
 	_slot = slot
 	_confirming = false
+	_unlock_on_connect = ""
 	_notice = ""
 	_refresh_items()
 	var pose: String = {"trail": "roll", "impact": "bounce"}.get(slot, "still")
@@ -283,6 +288,7 @@ func _paint_poses() -> void:
 func _select(id: String) -> void:
 	_preview_outfit[_slot] = id
 	_confirming = false
+	_unlock_on_connect = ""
 	_notice = ""
 	_render()
 
@@ -297,6 +303,7 @@ func _process(delta: float) -> void:
 	Catalog.refresh_source()
 	if _catalog_generation != Catalog.change_number():
 		_confirming = false
+		_unlock_on_connect = ""
 		for slot: String in DEFAULTS:
 			var selected := str(_preview_outfit[slot])
 			var product := Catalog.item(selected)
@@ -350,10 +357,12 @@ func _render() -> void:
 	# Other slots may still be wearing a retired item owned by this player.
 	_stage.outfit(_preview_outfit.skin, _preview_outfit.trail, _preview_outfit.impact)
 	_stage_name.text = product.label
-	_wallet.text = str(_balance())
-	_wallet.accessibility_name = "游戏币余额 %d" % _balance()
-	_wallet.tooltip_text = "游戏币余额" if _online else "连接服务器"
-	_wallet.disabled = _online or _pending
+	_displayed_price = product.price
+	var has_balance := _online or int(_profile.get("revision", -1)) >= 0
+	_wallet.text = str(_balance()) if has_balance else "—"
+	_wallet.accessibility_name = "游戏币余额 %d" % _balance() if _online else "同步游戏币余额"
+	_wallet.tooltip_text = "游戏币余额" if _online else "同步游戏币余额"
+	_wallet.disabled = _online or _pending or _connecting
 	_color_button(_wallet, Color("#fff1cf"), SUN, Color("#e7c583"))
 	_wallet.add_theme_stylebox_override("disabled", SkyStyle.box(Color("#fff1cf"), 16, Color("#e7c583"), 2))
 	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
@@ -380,11 +389,13 @@ func _render() -> void:
 	# Older hosts can still charge their previous price for these now-free skins.
 	var missing_grant: bool = _online and product.starter and not owned
 	var shortfall := maxi(0, int(product.price) - _balance())
-	_primary.disabled = _pending or wearing or missing_grant or (_online and not owned and shortfall > 0)
-	_secondary.text = "取消" if _confirming else "离线试用"
+	_primary.disabled = _pending or _connecting or wearing or missing_grant or (_online and not owned and shortfall > 0)
+	_secondary.text = "取消" if _confirming or not _unlock_on_connect.is_empty() else "离线试用"
 	_color_button(_primary, GOLD, Color("#704018"), Color("#fff1ca"))
 	_color_button(_secondary, Color("#276855"), Color.WHITE, Color("#f2ddad"))
-	if _pending:
+	if _connecting:
+		_primary.text = "正在连接…"
+	elif _pending:
 		_primary.text = "同步中…"
 	elif wearing:
 		_primary.text = "已装备"
@@ -396,14 +407,18 @@ func _render() -> void:
 		_primary.text = "解锁"
 	if empty:
 		_hint.text = "这里还没有商品。" if _page == "shop" else "这里还没有已拥有的商品。"
+	elif _connecting:
+		_hint.text = "正在同步钱包…"
+	elif _confirming:
+		_hint.text = "%s · 售价 %d 币 · 余额 %d 币，支付后剩余 %d 币" % [product.label, product.price, _balance(), _balance() - product.price]
 	elif not _notice.is_empty():
 		_hint.text = _notice
 	elif missing_grant:
 		_hint.text = "这款是初始皮肤。自托管服务器更新后，会自动加入你的衣柜。"
-	elif _confirming:
-		_hint.text = "解锁%s后，余额为 %d 币。" % [product.label, _balance() - product.price]
 	elif _online and not owned and shortfall > 0:
-		_hint.text = "还差 %d 币" % shortfall
+		_hint.text = "售价 %d 币 · 余额 %d 币 · 还差 %d 币" % [product.price, _balance(), shortfall]
+	elif not owned:
+		_hint.text = "售价 %d 币" % product.price
 	else:
 		_hint.text = ""
 	_hint.visible = not _hint.text.is_empty()
@@ -416,15 +431,27 @@ func _primary_pressed() -> void:
 	if _owns(id):
 		_request("equip", id)
 	elif not _online:
-		_unlock_on_connect = id
-		action_requested.emit("connect", {})
+		_connect_wallet(id)
 	elif _confirming:
 		_confirming = false
-		_request("buy", id)
+		if Catalog.item(id).price == _displayed_price:
+			_request("buy", id)
+		else:
+			_notice = "售价已更新，请重新确认。"
+			_render()
 	else:
 		_confirming = true
 		_notice = ""
 		_render()
+
+func _connect_wallet(item: String) -> void:
+	if _online or _pending or _connecting:
+		return
+	_unlock_on_connect = item
+	_connecting = true
+	_notice = ""
+	_render()
+	action_requested.emit("connect", {})
 
 func _request(verb: String, item: String) -> void:
 	_pending = true
@@ -432,8 +459,9 @@ func _request(verb: String, item: String) -> void:
 	action_requested.emit(verb, {"item": item})
 
 func _secondary_pressed() -> void:
-	if _confirming:
+	if _confirming or not _unlock_on_connect.is_empty():
 		_confirming = false
+		_unlock_on_connect = ""
 		_render()
 	else:
 		action_requested.emit("try", _preview_outfit.duplicate())
@@ -441,7 +469,7 @@ func _secondary_pressed() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if _confirming:
+		if _confirming or not _unlock_on_connect.is_empty():
 			_secondary_pressed()
 		else:
 			action_requested.emit("back", {})

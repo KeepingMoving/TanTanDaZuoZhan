@@ -25,7 +25,7 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1152, 648)
 	_new_game()
-	if await _wear_offline("bean_bun") and await _try_unowned_skins() and await _connect_from_shop(true) and await _equip_starters():
+	if await _wear_offline("bean_bun") and await _try_unowned_skins() and await _connect_from_shop(true) and await _equip_starters() and await _open_friends():
 		for n in 5:
 			peers.append(_make_client())
 		if await _until(func(): return peers.all(func(c: Client): return c.online), "five network opponents"):
@@ -59,6 +59,7 @@ func _new_game() -> void:
 	game.account.storage = client_files
 	root.add_child(game)
 	current_scene = game
+	game.account.endpoint = address
 
 func _wear_offline(skin: String) -> bool:
 	if not await _press("商店与衣柜") or not await _shop_click("Item_" + skin) or not await _shop_click("Primary"):
@@ -98,14 +99,17 @@ func _try_once(skin: String, trail: String, impact := "tap") -> bool:
 func _connect_from_shop(leave_open := false) -> bool:
 	if not await _press("商店与衣柜") or not await _shop_click("Slot_trail") or not await _shop_click("Item_stars") or not await _shop_click("Wallet"):
 		return false
-	if not await _type_in("Endpoint", address) or not await _press("连接服务器"):
-		return false
 	if not await _until(func(): return game.account.online and game.screen == Game.Screen.WARDROBE, "login returns to wardrobe"):
 		return false
 	_check(game.wardrobe._slot == "trail" and game.wardrobe._selected() == "stars" and not game.lobby.visible and not game.hud.visible,
 			"authenticated wardrobe preserves selected item and isolates keyboard focus")
 	await _capture("connected_shop")
 	return true if leave_open else await _shop_click("Back")
+
+func _open_friends() -> bool:
+	if not await _press("好友同玩"):
+		return false
+	return await _until(func(): return game.account.online and _button("创建房间") != null, "open friend lobby from main")
 
 func _shop_click(control_name: String) -> bool:
 	await process_frame
@@ -282,4 +286,6 @@ func _pay(slot: String, id: String, price: int) -> bool:
 	if id == PAID_SKINS.back():
 		await _capture("complete_closet")
 	print("Purchased and equipped ", id, " for ", price, " through completed online matches")
-	return await _shop_click("Back")
+	if not await _shop_click("Back"):
+		return false
+	return await _open_friends() if game.screen == Game.Screen.INTRO else true

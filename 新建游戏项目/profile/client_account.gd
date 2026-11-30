@@ -246,14 +246,15 @@ func _receive(verb: String, data: Dictionary) -> void:
 				changed.emit()
 				return
 			var was_buy: bool = pending[op].verb == "shop_buy"
+			var product := Catalog.item(pending[op].item)
 			if data.get("ok", false):
-				notice = "已解锁，外观已收入衣柜。" if was_buy else "已装备，下场对局生效。"
+				var label := str(product.label) if product != null else "外观"
+				notice = "已解锁%s，已收入衣柜。" % label if was_buy else "已装备%s，下场对局生效。" % label
 			else:
 				var reasons := {"insufficient": "当前余额不足，完赛后可再来解锁。", "not_owned": "请先解锁这件外观。",
 						"unlisted": "这款商品已下架。", "price_changed": "商品价格已更新，请核对后再解锁。",
 						"unknown_item": "服务器没有这件商品，请核对客户端版本。", "unbound": "账户连接已失效，请重新连接。"}
 				notice = str(reasons.get(data.get("code"), "操作未完成，请核对余额和拥有状态。"))
-			var product := Catalog.item(pending[op].item)
 			pending.erase(op)
 			if product != null and _local_wear.get(product.slot, {}).get("op") == op:
 				_local_wear.erase(product.slot)
