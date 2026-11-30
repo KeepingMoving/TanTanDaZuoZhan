@@ -23,6 +23,8 @@ func _run() -> void:
 	await _settle()
 	_check(page._wallet.text == "0" and not page._hint.visible, "ordinary browsing shows just the balance and no instruction line")
 	_check(page._emblem.texture != null and page._stage.platform != null, "shop artwork loaded")
+	_check(page._wallet.find_prev_valid_focus() == page._page_buttons.closet,
+			"keyboard navigation goes straight from closet to wallet")
 	if not captures.is_empty() and DisplayServer.get_name() != "headless":
 		await _capture("shop_open")
 	var start: Vector2 = page._tiles.bean_bun.get_global_rect().get_center()

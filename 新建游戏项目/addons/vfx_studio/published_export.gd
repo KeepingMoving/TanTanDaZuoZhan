@@ -12,6 +12,10 @@ func _get_name() -> String:
 
 func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
 	_packed_templates.clear()
+	for library: String in ["godot_vfx", "vfx_2d_free"]:
+		for notice: String in ["LICENSE.txt", "SOURCE.md"]:
+			var path := "res://vfx/library/%s/%s" % [library, notice]
+			add_file(path, FileAccess.get_file_as_bytes(path), false)
 
 func _export_file(path: String, _type: String, _features: PackedStringArray) -> void:
 	if path != CATALOG_PATH and path != WORKSHOP_SCENE:

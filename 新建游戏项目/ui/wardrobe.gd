@@ -155,12 +155,6 @@ func _build_header() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header.add_child(spacer)
-	var attribution := _button("署名", "EffectCredits", 14)
-	attribution.tooltip_text = "特效素材与开源作者"
-	attribution.accessibility_name = "特效素材署名"
-	attribution.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_header.add_child(attribution)
-	attribution.pressed.connect(_show_effect_credits)
 	_setup_button(_wallet, "", "Wallet", 16)
 	_wallet.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_header.add_child(_wallet)
@@ -178,14 +172,6 @@ func _build_header() -> void:
 	back.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_header.add_child(back)
 	back.pressed.connect(func() -> void: action_requested.emit("back", {}))
-
-func _show_effect_credits() -> void:
-	var dialog := get_node_or_null("EffectCreditsDialog") as AcceptDialog
-	if dialog == null:
-		dialog = preload("res://ui/effect_credits.gd").new()
-		dialog.name = "EffectCreditsDialog"
-		add_child(dialog)
-	dialog.popup_centered_clamped(Vector2i(480,340), 0.9)
 
 func open(profile: Dictionary, online: bool, page := "shop", trial: Dictionary = {}) -> void:
 	if OS.has_feature("editor"):

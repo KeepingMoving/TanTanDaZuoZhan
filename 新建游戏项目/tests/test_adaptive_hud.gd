@@ -95,6 +95,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.focus_wardrobe_button()
 		if not hud._boutique.has_focus() or shop_entries.size() != 2:
 			errors.append("boutique sign shop action or return focus failed at %s" % shape)
+		if not hud._boutique.get_theme_stylebox("focus") is StyleBoxEmpty:
+			errors.append("the focused boutique sign has an outer frame at %s" % shape)
 		shop_entries.clear()
 		var levels := hud._levels.get_global_rect()
 		if levels.intersects(button) or not card.encloses(levels) or not frame.encloses(hud._change.get_global_rect()):

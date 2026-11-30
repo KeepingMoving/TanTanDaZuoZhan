@@ -14,19 +14,15 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var empty := StyleBoxEmpty.new()
-	for key in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+	for key in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		add_theme_stylebox_override(key, empty)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color", "font_outline_color"]:
 		add_theme_color_override(key, Color.TRANSPARENT)
-	var focus := StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.set_corner_radius_all(14)
-	focus.set_border_width_all(2)
-	focus.border_color = Color("#166775")
-	add_theme_stylebox_override("focus", focus)
 	resized.connect(queue_redraw)
 	mouse_entered.connect(_animate)
 	mouse_exited.connect(_animate)
+	focus_entered.connect(_animate)
+	focus_exited.connect(_animate)
 	button_down.connect(_set_pressing.bind(true))
 	button_up.connect(_set_pressing.bind(false))
 	visibility_changed.connect(_reset_art)
@@ -45,7 +41,7 @@ func _reset_art() -> void:
 func _animate() -> void:
 	if _transition:
 		_transition.kill()
-	var target := 0.95 if _pressing else (1.025 if is_hovered() else 1.0)
+	var target := 0.95 if _pressing else (1.05 if has_focus() or is_hovered() else 1.0)
 	_transition = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_transition.tween_method(_apply_emphasis, _emphasis, target, 0.1)
 
