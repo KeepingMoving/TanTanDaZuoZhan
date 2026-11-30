@@ -71,6 +71,14 @@ func _emitter() -> void:
 	fx.clear()
 	fx.travel(Trail, Vector2.ZERO, Vector2(60, 0))
 	_check(fx.particle_count() > 0 and is_zero_approx(fx._pool[0].glow), "reused grain leaked glow into existing trail")
+	fx.clear()
+	fx.capacity = 48
+	fx.compact = true
+	fx.burst(Impact, Vector2.ZERO)
+	_check(fx.particle_count() == ceili(Impact.count * 0.6), "mobile impact lost its burst or ignored its density")
+	for i in 12:
+		fx.travel(Trail, Vector2.ZERO, Vector2(1000, 0))
+	_check(fx.particle_count() == Emitter.MOBILE_PARTICLES_PER_BALL, "mobile effects exceeded their shared per-seat budget")
 	fx.free()
 
 func _contacts() -> void:

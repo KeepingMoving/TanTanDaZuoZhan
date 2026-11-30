@@ -7,6 +7,10 @@ const Wire := preload("res://network/drum_wire.gd")
 const ModeWorld := preload("res://modes/mode_world.gd")
 signal seat_reset
 
+# The authority normally sends a sample every three ticks. A short playout
+# buffer preserves both sides of a bounce when WebSocket delivers packets together.
+const MOTION_BUFFER_SECONDS := 0.10
+const MOTION_RESET_SECONDS := 0.30
 var wire: Wire
 var court: Court
 var hud: Hud
@@ -17,9 +21,10 @@ var world := ModeWorld.new()
 var focus_seat := 0
 var _awaiting_board := false
 var latest: Dictionary = {}
-var _from := PackedVector2Array()
+var _motion_frames: Array[Dictionary] = []
+var _motion_tick := 0.0
+var _respawn_ticks := PackedInt64Array()
 var _elapsed := 0.0
-var _interval := 1.0 / 20.0
 var _next_seq := 1
 var _full_pull := false
 var _local_wait := 0.0
@@ -46,7 +51,9 @@ func begin(info: Dictionary) -> void:
 	_full_pull = false
 	_local_wait = 0.0
 	latest = {}
-	_from.clear()
+	_motion_frames.clear()
+	_respawn_ticks.resize(int(info.count))
+	_respawn_ticks.fill(-1)
 	var layout_index := int(info.get("snapshot", {}).get("layout_index", 0))
 	court.reset_court(0, int(info.count) - 1, layout_index)
 	court.set_viewer(seat)
@@ -94,24 +101,20 @@ func accept(frame: Dictionary) -> bool:
 					break
 	for departed: int in frame.get("withdrawn", []):
 		court.withdraw_seat(departed)
-	_from.resize(players.size())
-	for index in players.size():
-		_from[index] = players[index].pos if first else court.position_of(index)
-		if mode == "escape":
+	if mode == "escape":
+		for index in players.size():
 			var alive: bool = state.lives[index] > 0
 			if not alive:
 				court.withdraw_seat(index)
 			court.present_protection(index, state.protected_left[index])
 			if not first and (state.respawns[index] != latest.mode_state.respawns[index] or alive != (latest.mode_state.lives[index] > 0)):
-				_from[index] = players[index].pos
+				_respawn_ticks[index] = frame.tick
 				if alive:
 					court.respawn_seat(index, players[index].pos, state.protected_left[index])
 				if index == seat:
 					seat_reset.emit()
 					if alive:
 						hud.show_respawn()
-	if not first:
-		_interval = clampf((int(frame.tick) - int(latest.tick)) / float(Engine.physics_ticks_per_second), 1.0 / 60.0, 0.15)
 	var mine: Dictionary = players[seat]
 	if not first and not frame.has("cues"):
 		# Older hosts only expose the remaining effect durations.
@@ -122,7 +125,8 @@ func accept(frame: Dictionary) -> bool:
 			hud.show_pickup(&"speed")
 	if bool(frame.ice) != court.ice:
 		court.set_ice(frame.ice)
-	court.present_drops(frame.drops)
+	if first or frame.drops != latest.drops:
+		court.present_drops(frame.drops)
 	var rows: Array[Dictionary] = []
 	rows.assign(frame.standings)
 	hud.update_standings(rows, not first and not frame.get("finished", false) and not state.get("full", false))
@@ -171,11 +175,23 @@ func accept(frame: Dictionary) -> bool:
 				hud.other_drum_hit(hit.combo, 1.0 - distance / 580.0)
 	if mode == "drum" and not first and not latest.ice and frame.ice and not frame.get("finished", false):
 		hud.show_drum_finale()
+	_record_motion(frame)
 	latest = frame
 	_elapsed = 0.0
-	if first:
-		advance(0.0)
 	return true
+
+func _record_motion(frame: Dictionary) -> void:
+	var tick: int = frame.tick
+	var hz := Engine.physics_ticks_per_second
+	if _motion_frames.is_empty() or tick - _motion_tick > hz * MOTION_RESET_SECONDS:
+		_motion_frames.clear()
+		_motion_tick = tick - hz * MOTION_BUFFER_SECONDS
+		for index in frame.seats.size():
+			var player: Dictionary = frame.seats[index]
+			court.present_ball(index, player.pos, player.vel, player.radius, 0.0)
+	elif tick == int(_motion_frames.back().tick):
+		_motion_frames.pop_back()
+	_motion_frames.append(frame)
 
 func accept_board(data: Dictionary) -> void:
 	if mode != "paint" or world.layer == null:
@@ -194,10 +210,24 @@ func advance(delta: float) -> void:
 	var server_wait := maxf(0.0, (int(latest.seats[seat].next) - int(latest.tick)) / float(Engine.physics_ticks_per_second) - _elapsed)
 	court.show_cooldown(clampf(maxf(server_wait, _local_wait) / maxf(_cooldown, 0.001), 0.0, 1.0), seat)
 	_elapsed += delta
-	var blend := clampf(_elapsed / _interval, 0.0, 1.0)
-	for index in _from.size():
-		var data: Dictionary = latest.seats[index]
-		court.present_ball(index, _from[index].lerp(data.pos, blend), data.vel, data.radius, delta)
+	if _motion_frames.size() > 1:
+		var hz := Engine.physics_ticks_per_second
+		var lead := float(latest.tick) - _motion_tick
+		# Catch up gently after a short stall. Never predict beyond a wall or a drum.
+		var rate := 1.10 if lead > hz * (MOTION_BUFFER_SECONDS + 0.05) else 1.0
+		_motion_tick = minf(latest.tick, _motion_tick + delta * hz * rate)
+		while _motion_frames.size() > 2 and _motion_frames[1].tick <= _motion_tick:
+			_motion_frames.pop_front()
+	var left := _motion_frames[0]
+	var right := _motion_frames[1] if _motion_frames.size() > 1 else left
+	var blend := clampf((_motion_tick - float(left.tick)) / maxf(1.0, right.tick - left.tick), 0, 1)
+	for index in left.seats.size():
+		var start: Dictionary = left.seats[index]
+		if int(left.tick) < _respawn_ticks[index]:
+			# The life change has already placed this player at the new spawn.
+			continue
+		var end: Dictionary = right.seats[index]
+		court.present_ball(index, Vector2(start.pos).lerp(end.pos, blend), end.vel, end.radius, delta)
 	court.animate_drums(delta)
 
 func can_aim() -> bool:

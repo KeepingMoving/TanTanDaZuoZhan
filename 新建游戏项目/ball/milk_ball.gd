@@ -80,6 +80,7 @@ func reset(spawn: Vector2, radius: float) -> void:
 	_radius = radius
 	_sync_name()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	vfx.compact = OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 	_roll = 0.0
 	_power = 0.0
 	_charge = 0.0
@@ -153,7 +154,10 @@ func kick(direction: Vector2) -> void:
 
 
 func set_cooldown(remaining_ratio: float) -> void:
-	_cooldown = clampf(remaining_ratio, 0.0, 1.0)
+	var next := clampf(remaining_ratio, 0.0, 1.0)
+	if _cooldown == next:
+		return
+	_cooldown = next
 	queue_redraw()
 
 
@@ -169,8 +173,10 @@ func advance(center: Vector2, _velocity: Vector2, delta: float) -> void:
 		vfx.travel(_effect.vfx, position, center, _tint())
 	position = center
 	vfx.position = -center
-	_kick = move_toward(_kick, 0.0, delta * 5.5)
-	queue_redraw()
+	# Translation moves existing canvas commands; only an animated pose needs new geometry.
+	if _kick > 0.0 or _body.rolling_tilt > 0.0:
+		_kick = move_toward(_kick, 0.0, delta * 5.5)
+		queue_redraw()
 
 func play_impact(point: Vector2, normal: Vector2) -> void:
 	if render_vfx:

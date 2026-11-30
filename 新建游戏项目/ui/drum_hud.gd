@@ -987,7 +987,7 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_place(_home_title, (area.x - title_w) * 0.5, pad, title_w, title_h)
 	var shop_w := 116.0 if stacked or small else 157.0
 	var shop_h := 40.0 if stacked or small else 52.0
-	var shop_x := area.x - left - shop_w
+	var shop_x := (area.x - shop_w) * 0.5 if area.y > area.x else area.x - left - shop_w
 	var shop_y := pad + maxf(0.0, (title_h - shop_h) * 0.30)
 	if shop_x < _home_title.get_rect().end.x + 8.0:
 		shop_y = pad + title_h + 2.0

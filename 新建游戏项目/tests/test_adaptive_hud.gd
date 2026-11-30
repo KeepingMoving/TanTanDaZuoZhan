@@ -60,7 +60,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if option.text in ["低难度", "中难度", "高难度"]:
 			errors.append("difficulty button still present in the lobby")
 	for shape: Vector2i in [Vector2i(1152, 648), Vector2i(1440, 648), Vector2i(640, 360),
-			Vector2i(380, 720), Vector2i(480, 720), Vector2i(720, 736), Vector2i(736, 720),
+			Vector2i(360, 670), Vector2i(380, 720), Vector2i(390, 844), Vector2i(480, 720),
+			Vector2i(768, 1024), Vector2i(720, 736), Vector2i(736, 720),
 			Vector2i(960, 432), Vector2i(720, 450), Vector2i(1024, 768)]:
 		viewport.size = shape
 		hud.show_intro()
@@ -102,6 +103,11 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var podium := artwork * hud._postcard._podium_rect
 		var shop := hud._boutique.get_global_rect()
 		var safe := hud._safe.get_global_rect()
+		if shape.y > shape.x:
+			if absf(shop.get_center().x - safe.get_center().x) > 1 or shop.position.y < title.end.y or shop.end.y > badge.position.y:
+				errors.append("portrait shop should be centered between the title and record at %s: %s" % [shape, shop])
+		elif shop.get_center().x <= title.get_center().x:
+			errors.append("landscape shop lost its right-hand entry at %s" % shape)
 		if not hud._home_title.is_visible_in_tree() or hud._home_title.texture == null or not title.has_area() or not safe.grow(1).encloses(title):
 			errors.append("lobby title missing or clipped at %s" % shape)
 		else:

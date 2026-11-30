@@ -54,6 +54,10 @@ class Grain:
 	var tint_mix: float
 
 @export_range(8, 192) var capacity := 48
+# On touch devices keep each design's shape, palette and lifetime, but leave
+# more room between grains so six overlapping trails can fit in a mobile frame.
+var compact := false
+const MOBILE_PARTICLES_PER_BALL := 24
 var _pool: Array[Grain] = []
 var _active := 0
 var _remainder := 0.0
@@ -74,8 +78,10 @@ func burst(recipe: Recipe, origin: Vector2, direction := Vector2.UP, tint := Col
 	if recipe == null or recipe.trigger != Recipe.Trigger.BURST:
 		return
 	var total := clampi(recipe.count, 1, 48)
+	if compact:
+		total = maxi(1, ceili(total * 0.6))
 	var arc := deg_to_rad(recipe.spread)
-	for i in mini(total, capacity - _active):
+	for i in mini(total, _available()):
 		var fraction := (i + _rng.randf_range(0.14, 0.86)) / total
 		var ray := Vector2.from_angle(direction.angle() + (fraction - 0.5) * arc)
 		_emit(recipe, origin + ray * recipe.emission_radius, ray, tint, i)
@@ -87,11 +93,11 @@ func travel(recipe: Recipe, from: Vector2, to: Vector2, tint := Color.WHITE) -> 
 	var distance := from.distance_to(to)
 	if distance < 0.001:
 		return
-	var spacing := maxf(4.0, recipe.spacing)
+	var spacing := maxf(4.0, recipe.spacing) * (1.75 if compact else 1.0)
 	var direction := (to - from) / distance
 	var offset := spacing - fmod(_remainder, spacing)
 	# Use the newest samples during a long frame, never backfill an entire arena.
-	var budget := mini(8, maxi(0, capacity - _active))
+	var budget := mini(8, _available())
 	var count := maxi(0, floori((distance - offset) / spacing) + 1)
 	for i in range(maxi(0, count - budget), count):
 		var point := from + direction * (offset + i * spacing)
@@ -100,6 +106,10 @@ func travel(recipe: Recipe, from: Vector2, to: Vector2, tint := Color.WHITE) -> 
 	_remainder = fmod(_remainder + distance, spacing)
 	if count > 0:
 		queue_redraw()
+
+func _available() -> int:
+	var limit := mini(capacity, MOBILE_PARTICLES_PER_BALL) if compact else capacity
+	return maxi(0, limit - _active)
 
 func _emit(recipe: Recipe, point: Vector2, ray: Vector2, tint: Color, index: int) -> void:
 	if _active == _pool.size():

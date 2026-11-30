@@ -499,12 +499,18 @@ func _play_local_match(match_seed: int) -> void:
 		hud.escape_status(simulation.variant_rules.snapshot(true), 0)
 
 
-func _physics_process(delta: float) -> void:
+func _process(delta: float) -> void:
+	# The server advances the match. Present one pose per visible frame even if
+	# several fixed input steps ran while the browser was drawing the last one.
 	if screen == Screen.NET_MATCH:
 		remote_play.advance(delta)
+		_frame_court(delta, false)
+
+
+func _physics_process(delta: float) -> void:
+	if screen == Screen.NET_MATCH:
 		if not manual_pause and not suspended:
 			sling.advance(delta)
-		_frame_court(delta, false)
 		return
 	if suspended or manual_pause:
 		return
