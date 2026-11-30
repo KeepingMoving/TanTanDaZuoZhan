@@ -7,6 +7,7 @@ extends Resource
 @export_range(1, 10, 1) var ice_multiplier: int = 2
 @export_group("Offline practice")
 @export_range(0, 6, 1) var practice_bot_count: int = 6
+@export_enum("低", "中", "高") var practice_difficulty: int = 1
 @export_range(0, 5, 1) var ready_seconds: int = 3
 ## Set a non-negative seed to replay the same initial conditions and bot choices.
 @export var practice_seed: int = -1

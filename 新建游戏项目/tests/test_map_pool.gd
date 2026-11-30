@@ -1,5 +1,5 @@
 extends "res://tests/test_drum_game.gd"
-## From the lobby, select every map, play a short seven-seat match and return from its results.
+## Exercise the lobby, rematch and all seeded maps through short seven-seat rounds.
 
 func _run() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -13,13 +13,13 @@ func _run() -> void:
 	root.add_child(game)
 	current_scene = game
 	game.set_physics_process(false)
+	await _capture("大厅")
+	await _check_random_rounds()
 	for mode: String in ModeCatalog.ENTRIES:
 		if not await _press_action(ModeCatalog.title(mode)):
 			break
-		var picker := game.hud._map_picker
-		_check(picker.is_visible_in_tree() and picker.item_count == 7, "six maps and a random choice")
 		for index in ModeCatalog.MAPS[mode].size():
-			picker.select(index + 1)
+			game.tuning.practice_seed = index
 			if not await _press_action("开始" + ModeCatalog.title(mode)):
 				break
 			if not _check_opening(mode, index):
@@ -27,27 +27,49 @@ func _run() -> void:
 			_finish_countdown()
 			if not capture_dir.is_empty() and index > 0:
 				await _capture_floor(mode, index)
-			for tick in 330:
-				game._physics_process(STEP)
-				if game.screen == Game.Screen.RESULT:
-					break
+			_play_to_result()
 			_check(game.screen == Game.Screen.RESULT and game.hud._final_board.rows.size() == 7,
 					"%s map %d completed into the seven-seat ranking" % [mode, index])
 			if index == 4:
 				await _capture("%s_七人结算" % mode)
 			if not await _press_action("返回大厅"):
 				break
-	if errors.is_empty():
-		game.hud._map_picker.select(0)
-		game.tuning.practice_seed = 11
-		if await _press_action("开始" + ModeCatalog.title(game.hud.selected_mode)):
-			_check_opening(game.hud.selected_mode, 5)
 	print("MAP_POOL_ERRORS=", errors.size())
 	for failure in errors:
 		printerr("FAIL: ", failure)
 	game.queue_free()
 	await create_timer(0.2).timeout
 	quit(0 if errors.is_empty() else 1)
+
+func _check_random_rounds() -> void:
+	_check(game.tuning.practice_seed < 0 and game.tuning.practice_difficulty == 1, "default random map and medium AI")
+	var mode := game.hud.selected_mode
+	var previous_index := -1
+	var fixture_seed := 0
+	for round_no in 3:
+		await process_frame
+		await process_frame
+		# Choose a known global RNG state so this check can distinguish a redraw from a cached map.
+		var expected := previous_index
+		while expected == previous_index:
+			fixture_seed += 1
+			seed(fixture_seed)
+			expected = posmod(randi(), ModeCatalog.MAPS[mode].size())
+		seed(fixture_seed)
+		_click(game.hud.start_button.get_global_rect().get_center())
+		if not _check_opening(mode, expected):
+			return
+		_finish_countdown()
+		_play_to_result()
+		previous_index = expected
+		if round_no > 0 and not await _press_action("返回大厅"):
+			return
+
+func _play_to_result() -> void:
+	for tick in 330:
+		game._physics_process(STEP)
+		if game.screen == Game.Screen.RESULT:
+			break
 
 func _check_opening(mode: String, index: int) -> bool:
 	var title: String = ModeCatalog.MAPS[mode][index]

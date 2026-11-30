@@ -48,15 +48,9 @@ var start_button: Button:
 	get: return _button
 var modal_card: Panel:
 	get: return _menu
-var selected_difficulty := 1
 var selected_mode := "drum"
 var _playing_mode := "drum"
 var _mode_buttons := HBoxContainer.new()
-var _levels := HBoxContainer.new()
-var _map_picker := OptionButton.new()
-var selected_map: int:
-	get: return _map_picker.selected - 1
-var _level_group := ButtonGroup.new()
 var _actions := BoxContainer.new()
 var _practice_art := LobbyButtonArt.new()
 var _online_art := LobbyButtonArt.new()
@@ -336,27 +330,6 @@ func _build_card() -> void:
 	_detail = _label(_copy, "", 15, MUTED)
 	for label: Label in [_headline, _description, _detail]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_copy.add_child(_levels)
-	_levels.add_theme_constant_override("separation", 5)
-	for i: int in range(3):
-		var option := Button.new()
-		option.text = ["低难度", "中难度", "高难度"][i]
-		option.toggle_mode = true
-		option.button_group = _level_group
-		option.button_pressed = i == selected_difficulty
-		_style_button(option, false)
-		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		option.pressed.connect(_select_difficulty.bind(i))
-		_levels.add_child(option)
-	_map_picker.name = "PracticeMap"
-	_map_picker.fit_to_longest_item = false
-	_map_picker.clip_text = true
-	_map_picker.accessibility_name = "练习地图"
-	_map_picker.tooltip_text = "选择本次练习的地图"
-	_style_button(_map_picker, false)
-	_map_picker.get_popup().add_theme_font_override("font", _font)
-	_levels.add_child(_map_picker)
-	_fill_map_picker()
 	_copy.add_child(_actions)
 	_actions.add_theme_constant_override("separation", 8)
 	_style_button(_button, true)
@@ -412,9 +385,6 @@ func _open_shop(from_avatar: bool) -> void:
 	_shop_from_avatar = from_avatar
 	wardrobe_requested.emit()
 
-func _select_difficulty(level: int) -> void:
-	selected_difficulty = level
-
 func focus_wardrobe_button() -> void:
 	if _shop_from_avatar:
 		_postcard.avatar_button.grab_focus()
@@ -437,18 +407,8 @@ func set_outfit(skin: String, trail: String, trying := false, impact: String = C
 				contact.label if contact else Catalog.item(Catalog.DEFAULT_IMPACT).label]
 
 func _select_mode(id: String) -> void:
-	var changed := selected_mode != id
 	selected_mode = id
-	if changed:
-		_fill_map_picker()
 	mode_selected.emit()
-
-func _fill_map_picker() -> void:
-	_map_picker.clear()
-	_map_picker.add_item("随机地图")
-	for map_name: String in Modes.MAPS[selected_mode]:
-		_map_picker.add_item(map_name)
-	_map_picker.select(0)
 
 func set_playing_mode(id: String) -> void:
 	_playing_mode = id
@@ -472,7 +432,7 @@ func _activate_card() -> void:
 	else:
 		start_requested.emit()
 
-func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: int = 2, bot_count: int = 6) -> void:
+func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: int = 2) -> void:
 	var entering := not _home or not _menu.visible
 	_set_home(true)
 	set_playing_mode(selected_mode)
@@ -485,9 +445,6 @@ func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: in
 	_standings.clear()
 	_live_board.set_standings(_standings)
 	_update_own_rank()
-	_levels.show()
-	for option: Button in _level_group.get_buttons():
-		option.visible = bot_count > 0
 	_change.text = "在线对战"
 	_change.show()
 	_postcard.show()
@@ -549,7 +506,6 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	_paused = false
 	_results = true
 	_count_box.hide()
-	_levels.hide()
 	_mode_buttons.hide()
 	_change.text = "返回房间" if friend_room else "返回大厅"
 	_change.show()
@@ -725,7 +681,6 @@ func show_paused() -> void:
 	_paused = true
 	_results = false
 	_pickup_timer.paused = true
-	_levels.hide()
 	_postcard.show()
 	_final_scroll.hide()
 	_medal.hide()
@@ -953,8 +908,6 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	_change.add_theme_font_size_override("font_size", 15 if small else 16)
 	_button_palette(_button, Color("#ffd364") if _results else Color("#1a817b"), Color("#ae712a") if _results else Color("#165e63"), Color("#613c19") if _results else Color.WHITE)
 	_button_palette(_change, Color("#fff9e9") if _results else Color("#f1faf3"), Color("#ccae79") if _results else Color("#93bcb6"), INK)
-	for option: Button in _levels.get_children():
-		option.custom_minimum_size.y = 36 if small else 42
 	_fit_copy()
 
 func _layout_home(area: Vector2, stacked: bool) -> void:
@@ -984,19 +937,11 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_mode_buttons.add_theme_constant_override("separation", 5 if small else 9)
 	_actions.vertical = false
 	_actions.add_theme_constant_override("separation", separation)
-	var level_height := 32.0 if small else 40.0
 	var action_height := 43.0 if small else 52.0
 	var controls_h := action_height + separation
-	if _levels.visible:
-		controls_h += level_height + separation
 	var art_reserve := clampf(usable_h * 0.48, 165.0, 265.0) if stacked else 0.0
 	var image_w := (_home_box.size.x - (_mode_buttons.get_child_count() - 1) * _mode_buttons.get_theme_constant("separation")) / _mode_buttons.get_child_count()
 	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.38, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
-	_levels.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	for option: Button in _levels.get_children():
-		option.custom_minimum_size = Vector2(clampf(image_w * 0.60, 48, 119), level_height)
-		option.add_theme_font_size_override("font_size", 13 if small else 15)
-	_map_picker.custom_minimum_size.x = clampf(_home_box.size.x * 0.31, 99, 161)
 	for action: Button in [_button, _change]:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		action.custom_minimum_size = Vector2(79, action_height)

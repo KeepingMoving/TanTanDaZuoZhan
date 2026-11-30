@@ -47,6 +47,7 @@ func _run() -> void:
 	game.account.storage = "user://test_runs/bot_drum_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	# Isolate the original aiming and scoring fixtures from other competitors.
 	game.tuning = game.tuning.duplicate()
+	_check(game.tuning.practice_difficulty == 1, "practice defaults to medium AI")
 	game.tuning.practice_bot_count = 0
 	game.tuning.practice_seed = 1
 	root.add_child(game)
@@ -148,7 +149,7 @@ func _run() -> void:
 
 func _finish_countdown() -> void:
 	_check(game.screen == Game.Screen.COUNTDOWN, "expected ready countdown, got screen %d, paused=%s, difficulty=%d" %
-			[game.screen, game.manual_pause, game.hud.selected_difficulty])
+			[game.screen, game.manual_pause, game.tuning.practice_difficulty])
 	if game.screen != Game.Screen.COUNTDOWN:
 		return
 	# The desktop runner may lose focus to a second Godot process between rounds.
@@ -193,8 +194,7 @@ func _test_competitions() -> void:
 		var label: String = ["低难度", "中难度", "高难度"][level]
 		if level == 0:
 			await _capture("practice_setup")
-		if not await _press_action(label):
-			return
+		game.tuning.practice_difficulty = level
 		var player_outfit: Dictionary = saved_profile.equipped
 		if level == 0:
 			player_outfit = {"skin": "milk_mouse", "trail": "stars", "impact": "prism"}
@@ -203,7 +203,7 @@ func _test_competitions() -> void:
 		if not await _press_action("开始" + ModeCatalog.title("drum")):
 			return
 		game.suspended = false
-		_check(game.hud.selected_difficulty == level, "difficulty button did not select " + label)
+		_check(game.bots[0].profile == game.bots[0].PRESETS[level], "incorrect AI profile for " + label)
 		_finish_countdown()
 		if game.screen != Game.Screen.PLAY:
 			return
@@ -259,7 +259,7 @@ func _test_competitions() -> void:
 			_check(game.screen == Game.Screen.INTRO and game.bots.is_empty(), "old bots survived return to setup")
 		else:
 			await _press_action("再来一局")
-			_check(game.hud.selected_difficulty == level and game.bots.size() == 6, "rematch changed roster or level")
+			_check(game.bots.size() == 6 and game.bots[0].profile == game.bots[0].PRESETS[level], "rematch changed roster or level")
 			_check(_check_practice_outfits(saved_profile.equipped) != outfits, "seeded rematch kept the same six bot outfits in seat order")
 			_finish_countdown()
 			for player in game.round_state.seats:

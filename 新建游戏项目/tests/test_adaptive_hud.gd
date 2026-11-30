@@ -53,8 +53,11 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	hud.setup_requested.connect(func() -> void: signals.append("setup"))
 	hud.pause_requested.connect(func() -> void: signals.append("pause"))
 	hud.resume_requested.connect(func() -> void: signals.append("resume"))
-	if hud.selected_difficulty != 1:
-		errors.append("new practice should start with medium AI")
+	if hud.find_child("PracticeMap", true, false) != null:
+		errors.append("map picker still present in the lobby")
+	for option: Button in hud._copy.find_children("*", "Button", true, false):
+		if option.text in ["低难度", "中难度", "高难度"]:
+			errors.append("difficulty button still present in the lobby")
 	for shape: Vector2i in [Vector2i(1152, 648), Vector2i(1440, 648), Vector2i(640, 360),
 			Vector2i(380, 720), Vector2i(480, 720), Vector2i(960, 432), Vector2i(720, 450), Vector2i(1024, 768)]:
 		viewport.size = shape
@@ -98,10 +101,11 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if not hud._boutique.get_theme_stylebox("focus") is StyleBoxEmpty:
 			errors.append("the focused boutique sign has an outer frame at %s" % shape)
 		shop_entries.clear()
-		var levels := hud._levels.get_global_rect()
-		if levels.intersects(button) or not card.encloses(levels) or not frame.encloses(hud._change.get_global_rect()):
-			errors.append("practice controls overlap or exceed the viewport at %s" % shape)
-		if art.intersects(gallery) or gallery.intersects(levels) or (shape.x < shape.y and art.end.y > gallery.position.y):
+		var actions := hud._actions.get_global_rect()
+		var gap := hud._actions.position.y - hud._mode_buttons.get_rect().end.y
+		if gap < 0 or gap > hud._copy.get_theme_constant("separation") + 1 or not frame.encloses(actions):
+			errors.append("lobby layout at %s: gallery %s, actions %s, gap %.1f" % [shape, gallery, actions, gap])
+		if art.intersects(gallery) or (shape.x < shape.y and art.end.y > gallery.position.y):
 			errors.append("art and mode gallery failed to reflow at %s" % shape)
 		for line: Label in [hud._eyebrow, hud._headline, hud._detail, hud._description]:
 			if line.is_visible_in_tree():
@@ -119,12 +123,6 @@ static func run(tree: SceneTree) -> PackedStringArray:
 				if first_baseline >= 0.0 and absf(first_baseline - baseline) > 1.0:
 					errors.append("illustrated titles have uneven baselines at %s" % shape)
 				first_baseline = baseline
-		for level in 3:
-			var option: Button = hud._levels.get_child(level)
-			option.button_pressed = true
-			option.pressed.emit()
-			if hud.selected_difficulty != level or not card.encloses(option.get_global_rect()):
-				errors.append("difficulty %d not selectable at %s" % [level, shape])
 		hud.start_button.pressed.emit()
 		hud.update_standings(ordered)
 		if hud._live_board.rows.map(func(row: Dictionary) -> int: return row.seat) != [1, 2, 3, 0]:
@@ -140,7 +138,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if not result_card.encloses(hud.start_button.get_global_rect()) or hud.start_button.text != "再来一局":
 			errors.append("result action not visible at %s" % shape)
 		if not result_card.encloses(hud._change.get_global_rect()) or not hud._final_scroll.is_visible_in_tree():
-			errors.append("result list or difficulty action clipped at %s" % shape)
+			errors.append("result list or action clipped at %s" % shape)
 		if hud._final_scroll.get_global_rect().intersects(hud._actions.get_global_rect()):
 			errors.append("result list overlaps the action buttons at %s" % shape)
 		if hud._final_board.rows != ordered or not hud._headline.text.contains("第 5 名") or not hud._detail.text.contains("2 位选手并列第一"):
@@ -256,12 +254,9 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			hud._medal._process(1.6)
 			if hud._medal.is_processing():
 				errors.append("podium medal must settle after its entrance")
-	hud.show_intro(180, 30, 2, 0)
+	hud.show_intro()
 	if hud._sheet._particles.particle_count() > 0 or hud._medal.is_processing():
 		errors.append("result effects leaked back into the lobby")
-	var has_difficulty := hud._level_group.get_buttons().any(func(b: BaseButton) -> bool: return b.is_visible_in_tree())
-	if has_difficulty or hud._eyebrow.is_visible_in_tree() or not hud._map_picker.is_visible_in_tree():
-		errors.append("solo practice keeps map selection and hides bot difficulty and roster")
 	viewport.queue_free()
 	await tree.create_timer(0.25).timeout
 	return errors

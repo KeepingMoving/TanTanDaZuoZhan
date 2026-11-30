@@ -78,7 +78,7 @@ func _ready() -> void:
 	_show_intro()
 
 func _show_intro() -> void:
-	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier, tuning.practice_bot_count)
+	hud.show_intro(tuning.round_seconds, tuning.ice_seconds, tuning.ice_multiplier)
 	hud.set_nickname(account.nickname)
 	record.refresh()
 	hud.set_personal_best(record.score)
@@ -266,7 +266,7 @@ func start_round() -> void:
 	sling.cancel()
 	var match_seed := tuning.practice_seed if tuning.practice_seed >= 0 else randi()
 	_clear_practice()
-	var layout_index := Match.Modes.choose_map(hud.selected_mode, match_seed, hud.selected_map)
+	var layout_index := Match.Modes.choose_map(hud.selected_mode, match_seed)
 	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court, layout_index)
 	simulation.set_roster(Names.practice_roster(account.nickname, court.seat_count() - 1, _bot_name_rng))
 	var outfit := _practice_outfit()
@@ -289,7 +289,7 @@ func start_round() -> void:
 	if simulation.variant_rules:
 		world.apply(simulation.variant_rules.snapshot(true))
 	for seat in range(1, court.seat_count()):
-		var bot := simulation.make_bot(seat, hud.selected_difficulty, match_seed + 104729 * seat)
+		var bot := simulation.make_bot(seat, tuning.practice_difficulty, match_seed + 104729 * seat)
 		bot.aim_changed.connect(_bot_aim.bind(seat))
 		bot.released.connect(_submit_launch.bind(seat))
 		bots.append(bot)

@@ -14,9 +14,9 @@ const MAPS := {
 	"escape": ["青瓷云台", "晨曦气港", "极光冰庭", "流星瞭望台", "玫瑰云岛", "风晶要塞"]
 }
 
-static func choose_map(mode: String, seed_value: int, selection := -1) -> int:
+static func choose_map(mode: String, seed_value: int) -> int:
 	var count: int = MAPS[mode].size()
-	return selection if selection >= 0 and selection < count else posmod(seed_value, count)
+	return posmod(seed_value, count)
 
 static func valid(value: Variant) -> bool:
 	return typeof(value) == TYPE_STRING and ENTRIES.has(value)
