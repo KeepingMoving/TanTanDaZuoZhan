@@ -82,7 +82,7 @@ func _ready() -> void:
 
 func _open_objective() -> void:
 	_lane.prepare(lesson_mode, step_index)
-	_overlay.set_stage(lesson_mode, step_index, step_count(), Lane.COPY[_lane.step][0])
+	_overlay.set_stage(lesson_mode, Lane.COPY[_lane.step][0])
 	_show_target(false)
 
 func _show_target(assisted: bool) -> void:

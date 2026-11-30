@@ -29,9 +29,8 @@ const BADGES := {
 @export_range(35, 92, 1) var demonstration_pull := 68.0
 @export_range(1.3, 3.5, 0.05) var gesture_period := 2.12
 @export_group("场边提示")
-@export var lettering := Color("#343c46")
-@export_range(11, 18, 1) var heading_size := 14
-@export_range(16, 27, 1) var hint_size := 21
+@export var lettering := Color("#503523")
+@export_range(24, 40, 1) var hint_size := 32
 
 func glow_for(mode: StringName) -> Color:
 	match mode:

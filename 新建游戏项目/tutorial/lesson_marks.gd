@@ -121,7 +121,8 @@ func _gesture(heading: Vector2, unit: float, beat: float, glow: Color) -> void:
 	var opacity := smoothstep(0.0, 0.10, cycle) * (1.0 - smoothstep(release_at, release_at + 0.12, cycle))
 	if opacity <= 0.01:
 		return
-	var anchor := Vector2(0, 27 * unit)
+	# 从角色上沿示范，给脚下的昵称和下方来球留出视线。
+	var anchor := Vector2.UP * 28 * unit
 	var delta := -heading * style.demonstration_pull * pull * unit
 	var tip := anchor + delta
 	if delta.length_squared() > 9:
@@ -129,7 +130,9 @@ func _gesture(heading: Vector2, unit: float, beat: float, glow: Color) -> void:
 		draw_line(anchor, tip, Color(glow, 0.86 * opacity), 2 * unit, true)
 	draw_arc(tip, (7.5 + beat * 2) * unit, 0, TAU, 28, Color(style.glint, opacity), 2.0 * unit, true)
 	var side := style.hand_size * unit * (1.16 if assisted else 1.0)
-	draw_texture_rect(HAND, Rect2(tip - Vector2(0.13, 0.15) * side, Vector2.ONE * side), false, Color(1, 1, 1, opacity))
+	draw_set_transform(tip, PI)
+	draw_texture_rect(HAND, Rect2(-Vector2(0.13, 0.15) * side, Vector2.ONE * side), false, Color(1, 1, 1, opacity))
+	draw_set_transform(Vector2.ZERO)
 	if objective == &"charge" and cycle > 0.46 and cycle < release_at:
 		var filled := inverse_lerp(0.46, release_at, cycle)
 		draw_arc(tip, 13.0 * unit, -PI * 0.5, -PI * 0.5 + TAU * filled, 32, Color(style.gold, opacity), 3 * unit, true)

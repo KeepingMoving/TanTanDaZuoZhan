@@ -239,6 +239,7 @@ func _skip_lesson() -> void:
 		_check(root.get_visible_rect().has_point(screen_point) and not skip.get_global_rect().has_point(screen_point),
 				"the player and current target stay visible and outside the skip hit area in a small viewport")
 	await _capture("05_小屏场内引导")
+	await _check_plaque_while_aiming(lesson)
 	var point := root.get_visible_rect().size * Vector2(0.50, 0.57)
 	_touch(point, true)
 	_touch(point - Vector2(0.20 * root.get_visible_rect().size.y, 0), false)
@@ -248,6 +249,50 @@ func _skip_lesson() -> void:
 	await process_frame
 	_check(game.screen == Game.Screen.INTRO and game.wire == null and game.simulation == null,
 			"a mid-flight skip exits without starting a match behind the tutorial")
+
+
+func _check_plaque_while_aiming(lesson: Lesson) -> void:
+	for window_size: Vector2i in [Vector2i(1152, 648), Vector2i(994, 577), Vector2i(640, 360)]:
+		await _resize_window(window_size)
+		if not lesson._marks.assisted:
+			for tick in ceili(lesson.style.help_delay * Engine.physics_ticks_per_second) + 1:
+				lesson._physics_process(1.0 / Engine.physics_ticks_per_second)
+		var expected: String = Lesson.Lane.COPY[lesson._lane.step][2]
+		_check(lesson._overlay._hint.text == expected, "idle shows the longer cue")
+		_check_plaque(lesson, "idle at %d" % window_size.x)
+		await _capture("提示牌_%d_示范" % window_size.x)
+		var anchor := root.get_visible_rect().size * 0.5
+		var pulled := anchor - Vector2.RIGHT * root.get_visible_rect().size.y * 0.22
+		_mouse_button(anchor, true)
+		_mouse_motion(pulled)
+		await process_frame
+		_check(lesson._overlay._hint.text == "松手！", "an aimed pull shows the release cue")
+		_check_plaque(lesson, "aim at %d" % window_size.x)
+		await _capture("提示牌_%d_松手" % window_size.x)
+		lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		_mouse_button(pulled, false)
+
+
+func _check_plaque(lesson: Lesson, context: String) -> void:
+	var overlay := lesson._overlay
+	var hint: Label = overlay._hint
+	var type_size := hint.get_theme_font_size("font_size")
+	var pixels := float(root.size.y) / root.get_visible_rect().size.y
+	# The porcelain artwork's circular socket is at (119, 101) on its 210 px-high source.
+	var socket := overlay._plate.position + Vector2(119, 101) * overlay._plate.size.y / 210.0
+	_check(overlay._badge_rect.get_center().distance_to(socket) < 1.0, "badge ink centered in socket: " + context)
+	_check(overlay.find_child("CoachMode", true, false) == null, "one visible instruction: " + context)
+	_check(overlay._plate.encloses(hint.get_rect()) and not hint.get_rect().intersects(overlay._badge_rect),
+			"the text area stays inside the plaque and clear of the medal: " + context)
+	_check(not overlay._plate.intersects(overlay._skip.get_rect()), "the plaque leaves room for skip: " + context)
+	_check(type_size * pixels >= 20.0, "the cue is readable in physical pixels: " + context)
+	_check(hint.get_visible_line_count() == hint.get_line_count(), "all wrapped lines are shown: " + context)
+	for i in hint.text.length():
+		var glyph := hint.get_character_bounds(i)
+		if not hint.text[i].strip_edges().is_empty():
+			_check(glyph.has_area() and Rect2(Vector2.ZERO, hint.size).grow(1).encloses(glyph),
+					"the entire glyph fits in the label: %s %s" % [context, hint.text[i]])
 
 
 func _wait_for_phase(lesson: Lesson, phase: int, seconds: float) -> void:
@@ -332,6 +377,7 @@ func _practice_lesson(mode: String) -> void:
 			_check(false, "next objective did not open: %s %d" % [mode, index])
 			return
 		_check(lesson._lane.match_state == same_match and same_match.court == court, "the same match survives every objective")
+		_check_plaque(lesson, "%s step %d" % [mode, index])
 		await _capture("%s_%d_目标" % [mode, index + 1])
 		if index == 0 and mode == "escape":
 			var initial_lives: int = lesson._lane.escape.lives[0]
@@ -376,6 +422,7 @@ func _practice_lesson(mode: String) -> void:
 				else:
 					_check(not bumps.is_empty() and 1 in exits, "real collision knocked the training rival out")
 		_check(steps.size() == index + 1, "exactly one lesson step event per objective")
+		_check_plaque(lesson, "%s success %d" % [mode, index])
 		await _capture("%s_%d_达标" % [mode, index + 1])
 	_check(await _wait_for(func(): return game.screen == Game.Screen.COUNTDOWN, 3.0), "mode lesson continues into its original trial")
 	_check(game.simulation != null and game.simulation.mode == mode and game.account.profile == wallet and game.record.score == 0,
