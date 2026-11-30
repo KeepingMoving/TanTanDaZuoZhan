@@ -54,7 +54,8 @@ func _ready() -> void:
 	_body_font = _face
 	_heavy_font = _bold
 	if OS.has_feature("web"):
-		_body_font = preload("res://ui/fonts/NotoSansSC-Regular.woff")
+		# The same file supplies the global web theme. Keep this panel's glyph cache independent.
+		_body_font = preload("res://ui/fonts/NotoSansSC-Regular.woff").duplicate()
 		var strong := FontVariation.new()
 		strong.base_font = _body_font
 		strong.variation_embolden = 0.55
@@ -566,3 +567,6 @@ func _layout() -> void:
 	if not is_equal_approx(_face.oversampling, density):
 		_face.oversampling = density
 		_bold.oversampling = density
+	var web_face := _body_font as FontFile
+	if web_face and not is_equal_approx(web_face.oversampling, density):
+		web_face.oversampling = density
