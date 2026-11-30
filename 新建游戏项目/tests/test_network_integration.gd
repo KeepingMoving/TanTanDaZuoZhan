@@ -69,8 +69,8 @@ func _run() -> void:
 	if not await _until(func(): return clients.all(func(c: Client): return c.online), "eleven independent handshakes"):
 		_finish()
 		return
-	if await _matchmaking(clients):
-		await _rooms(clients)
+	if await _matchmaking(clients) and await _rooms(clients):
+		await _quick_match(clients[10])
 	_finish()
 
 
@@ -142,6 +142,30 @@ func _make_client() -> Client:
 func _client_endpoint() -> String:
 	var address := "%s:%d" % [ADDRESS, port]
 	return "ws://%s/ws" % address if use_websocket else address
+
+
+func _quick_match(first: Client) -> void:
+	var second := _make_client()
+	if not await _until(func(): return second.online, "second quick player connected"):
+		return
+	first.request("quick_join", {"nickname": "快赛甲"})
+	second.request("quick_join", {"nickname": "快赛乙"})
+	if not await _until(func(): return first.latest("match").get("quick", false) and second.latest("match").get("quick", false),
+			"two real clients entered quick match"):
+		return
+	var start := first.latest("match")
+	if not _check(start.id == second.latest("match").id and start.snapshot.bot_seats == PackedInt32Array([2,3,4,5]),
+			"two clients and four bots share one authoritative match"):
+		return
+	if not await _until(func(): return _launch_count(first, start.id, 2) > 0 and _launch_count(second, start.id, 2) > 0,
+			"both clients observe the expert bot launch"):
+		return
+	if not await _until(func(): return first.latest("result").get("id") == start.id and second.latest("result").get("id") == start.id,
+			"both clients receive the same quick-match result", 12.0):
+		return
+	_check(first.latest("result").snapshot.standings == second.latest("result").snapshot.standings,
+			"real peers agree on the mixed roster standings")
+	print("PASS quick match: 2 real clients + 4 authoritative bots, replicated shots and same result")
 
 
 func _matchmaking(clients: Array[Client]) -> bool:

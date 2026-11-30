@@ -10,6 +10,7 @@ const Catalog := preload("res://cosmetics/catalog.tres")
 const Arena := preload("res://network/art/cloud_arena.webp")
 const Beacon := preload("res://network/art/match_beacon.webp")
 const Club := preload("res://network/art/cloud_club.webp")
+const BrassAction := preload("res://network/art/brass_action.webp")
 const Covers := {
 	"drum": preload("res://ui/sky/modes/drum.webp"),
 	"paint": preload("res://ui/sky/modes/paint.webp"),
@@ -111,6 +112,7 @@ func present(page: String, data: Dictionary) -> void:
 		"join": _show_join(data)
 		"room": _show_room(mode, data.room)
 		"queue": _show_queue(mode, data)
+		"leaving": _heading(_body, "正在返回主大厅")
 		"address", "connecting", "interrupted": _show_connection(page, data)
 	if not str(data.message).is_empty():
 		var message := _label(_footer if _footer.visible else _body, data.message, 15, GOLD)
@@ -119,7 +121,7 @@ func present(page: String, data: Dictionary) -> void:
 		message.max_lines_visible = 2
 	if data.pending:
 		for button in _card.find_children("*", "Button", true, false):
-			if button.name != &"disconnect":
+			if button.name != &"disconnect" and not (button.name == &"cancel" and data.get("awaiting_quick", false)):
 				button.disabled = true
 	_scroll.set_deferred("scroll_vertical", old_scroll)
 	_layout.call_deferred()
@@ -131,7 +133,7 @@ func clear_message() -> void:
 
 func _show_home(mode: String, data: Dictionary) -> void:
 	var head := _strip(_body)
-	_heading(head, "对战大厅")
+	_heading(head, "好友同玩")
 	if data.get("balance", -1) >= 0:
 		var shop := _button(head, "商店与衣柜", "wardrobe", "quiet")
 		shop.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -140,15 +142,15 @@ func _show_home(mode: String, data: Dictionary) -> void:
 			shop.icon = item.portrait
 			shop.add_theme_constant_override("icon_max_width", 24)
 		update_balance(data.balance)
-	_section("公开匹配", "6 人同场")
+	_section("选择玩法", Modes.title(mode))
 	_modes(mode, true)
-	_button(_body, "匹配%s对局" % Modes.title(mode), "queue", "gold")
-	_section("好友房", "4–10 人")
+	_section("好友房间", "4–10 人")
 	var join_row := _strip(_body)
+	_button(join_row, "创建房间", "create", "gold")
 	_button(join_row, "输入房间码", "open_join", "jade")
-	_button(join_row, "创建房间", "create", "neutral")
+	_button(_body, "六人真人匹配", "queue", "neutral")
 	var nav := _strip(_body)
-	_button(nav, "返回离线练习", "back", "quiet")
+	_button(nav, "返回主大厅", "back", "quiet")
 	if not data.get("browser", false):
 		_button(nav, "更换服务器", "disconnect", "quiet")
 
@@ -182,6 +184,10 @@ func _show_room(mode: String, room: Dictionary) -> void:
 	_label(ticket, "房间码", 15, MUTED)
 	var code := _label(ticket, str(room.code), 31, GOLD, true)
 	code.name = "RoomCodeDisplay"
+	var numbering := FontVariation.new()
+	numbering.base_font = _heavy_font
+	numbering.spacing_glyph = 2
+	code.add_theme_font_override("font", numbering)
 	var copy := _button(ticket, "复制房间码", "copy", "quiet")
 	copy.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var members: Array = room.members
@@ -208,11 +214,14 @@ func _show_room(mode: String, room: Dictionary) -> void:
 		var start := _button(toolbar, "开始对局", "start", "gold")
 		start.disabled = members.size() < room.min or ready_count != members.size()
 	var rule := "至少 %d 人，全员准备后由房主开赛" % room.min
+	if ready_count == members.size() and members.size() >= room.min:
+		rule = "全员准备就绪，可以开赛" if room.host == room.self else "全员准备就绪，等待房主开赛"
 	_label(_footer, rule, 14, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _show_queue(mode: String, data: Dictionary) -> void:
 	var head := _strip(_body)
-	_heading(head, "匹配中")
+	var quick: bool = data.get("quick", false)
+	_heading(head, "快速匹配" if quick else "真人匹配中")
 	_label(head, Modes.title(mode), 20, GOLD, true)
 	_line(_body)
 	var dial := QueueDial.new()
@@ -224,12 +233,13 @@ func _show_queue(mode: String, data: Dictionary) -> void:
 	count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	count.offset_top = -83
 	count.offset_bottom = -23
-	var desc := _label(dial, "已匹配玩家", 15, MINT)
+	var desc := _label(dial, "已匹配真人", 15, MINT)
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	desc.offset_top = -26
 	_line(_body)
-	_label(_body, "同玩法凑齐 %d 人后自动开赛" % data.target, 17, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var hint := "真人优先，空位由人机补齐" if quick else "同玩法凑齐 %d 名真人后自动开赛" % data.target
+	_label(_body, hint, 17, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_button(_body, "取消匹配", "cancel", "neutral")
 
 func _show_connection(page: String, data: Dictionary) -> void:
@@ -242,15 +252,15 @@ func _show_connection(page: String, data: Dictionary) -> void:
 				_label(_body, "服务器地址", 16, MUTED)
 				_edit(_body, "Endpoint", "主机名:端口 或 wss://…/ws", data.endpoint)
 			_button(_body, "连接服务器", "connect", "gold")
-			_button(_body, "返回离线练习", "back", "quiet")
+			_button(_body, "返回主大厅", "back", "quiet")
 		"connecting":
 			if not data.get("browser", false):
 				_label(_body, data.endpoint, 18, MUTED)
-			_button(_body, "取消连接", "disconnect", "neutral")
+			_button(_body, "取消并返回主大厅", "back", "neutral")
 		"interrupted":
 			_label(_body, "正在尝试恢复原席位。", 18, MUTED)
 			_button(_body, "立即重试", "retry", "gold")
-			_button(_body, "返回连接页", "disconnect", "quiet")
+			_button(_body, "返回主大厅", "back", "quiet")
 
 func _modes(selected: String, illustrated: bool) -> void:
 	var row := _strip(_body)
@@ -404,6 +414,7 @@ func _button(parent: Control, title: String, verb: String, kind: String) -> Butt
 		"jade":
 			fill = Color("#3b877d")
 			edge = Color("#8bd8ba")
+			ink = Color("#092f32")
 		"quiet":
 			fill = Color("#15313b70")
 			edge = Color("#52717b77")
@@ -412,18 +423,32 @@ func _button(parent: Control, title: String, verb: String, kind: String) -> Butt
 	for key in ["font_color", "font_focus_color", "font_hover_color", "font_hover_pressed_color", "font_pressed_color"]:
 		button.add_theme_color_override(key, ink)
 	button.add_theme_color_override("font_disabled_color", Color("#8aa2a8"))
-	button.add_theme_stylebox_override("normal", _box(fill, edge, 7, 1))
-	button.add_theme_stylebox_override("hover", _box(fill.lightened(0.13), IVORY, 7, 1))
-	button.add_theme_stylebox_override("pressed", _box(fill.darkened(0.13), edge, 7, 1))
+	if kind in ["gold", "jade"]:
+		var tint := Color.WHITE if kind == "gold" else Color("#8cf4ff")
+		button.add_theme_stylebox_override("normal", _brass(tint))
+		button.add_theme_stylebox_override("hover", _brass(tint * Color(1.06, 1.06, 1.06)))
+		button.add_theme_stylebox_override("pressed", _brass(tint.darkened(0.16)))
+	else:
+		button.add_theme_stylebox_override("normal", _box(fill, edge, 7, 1))
+		button.add_theme_stylebox_override("hover", _box(fill.lightened(0.13), IVORY, 7, 1))
+		button.add_theme_stylebox_override("pressed", _box(fill.darkened(0.13), edge, 7, 1))
 	button.add_theme_stylebox_override("disabled", _box(Color("#293e48"), Color("#526874"), 7, 1))
 	button.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, IVORY, 7, 2))
-	if kind == "gold":
-		var detail := GoldButtonEtching.new()
-		button.add_child(detail)
-		detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.pressed.connect(func(): action.emit(verb))
 	parent.add_child(button)
 	return button
+
+static func _brass(tint: Color) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = BrassAction
+	box.modulate_color = tint
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		box.set_texture_margin(side, 25)
+		box.set_content_margin(side, 17)
+	for side in [SIDE_TOP, SIDE_BOTTOM]:
+		box.set_texture_margin(side, 8)
+		box.set_content_margin(side, 4)
+	return box
 
 static func _box(fill: Color, edge: Color, radius: int, thickness: int) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
@@ -498,16 +523,3 @@ class LobbyMedal extends Control:
 			star.append(c + Vector2.UP.rotated(i * PI / 4.0) * radius)
 		draw_colored_polygon(star, brass)
 		draw_circle(c, 2.1, Color("#fff2c7"), true, -1, true)
-
-
-class GoldButtonEtching extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		if (get_parent() as Button).disabled:
-			return
-		draw_line(Vector2(10, 3), Vector2(size.x - 10, 3), Color("#fff3caaa"), 1)
-		var c := Vector2(size.x - 16.0, size.y * 0.5)
-		draw_polyline(PackedVector2Array([c + Vector2(-3, -4), c + Vector2(1, 0), c + Vector2(-3, 4)]),
-				Color("#785a31"), 1.7, true)

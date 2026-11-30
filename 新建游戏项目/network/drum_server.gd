@@ -8,10 +8,13 @@ const Wire := preload("res://network/drum_wire.gd")
 const Hosted := preload("res://network/hosted_drum_match.gd")
 const Modes := preload("res://modes/match_modes.gd")
 const Economy := preload("res://profile/economy_host.gd")
+const Catalog := preload("res://cosmetics/catalog.tres")
+const Hosting := preload("res://network/hosting_config.tres")
 
 var _wire: Node
 var _tuning: Resource
 var _match_size := 6
+var _quick_wait_seconds := Hosting.quick_wait_seconds
 var _room_min := 4
 var _room_max := 10
 var _reconnect_seconds := 30.0
@@ -24,6 +27,7 @@ var _instance_id := _crypto.generate_random_bytes(12).hex_encode()
 var _economy := Economy.new()
 var _next_payout_retry := 0.0
 var _queue: Array[State.Player] = []
+var _quick_deadlines: Dictionary[String, float] = {}
 var _peers: Dictionary[int, State.Player] = {}
 var _away: Dictionary[String, State.Player] = {}
 var _rooms: Dictionary[String, State.Room] = {}
@@ -37,6 +41,7 @@ func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> bool:
 	_tuning = tuning
 	_ticks_per_second = Engine.physics_ticks_per_second
 	_match_size = clampi(int(options.get("match_size", 6)), 2, 20)
+	_quick_wait_seconds = clampf(float(options.get("quick_wait_seconds", Hosting.quick_wait_seconds)), 0.0, 5.0)
 	_room_max = clampi(int(options.get("room_max", 10)), 2, 20)
 	_room_min = clampi(int(options.get("room_min", 4)), 2, _room_max)
 	_reconnect_seconds = clampf(float(options.get("reconnect_seconds", 30.0)), 1.0, 300.0)
@@ -52,6 +57,9 @@ func _physics_process(delta: float) -> void:
 	if _wire == null:
 		return
 	_clock += delta
+	for mode: String in _quick_deadlines.keys():
+		if _clock + 0.000001 >= _quick_deadlines[mode]:
+			_service_queue(mode, true, true)
 	if _clock >= _next_payout_retry:
 		_next_payout_retry = _clock + 5.0
 		_economy.retry_payouts()
@@ -101,12 +109,12 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 	match verb:
 		"profile_hello", "profile_prove", "profile_get", "shop_buy", "shop_equip":
 			_economy.handle(peer, verb, data, member != null)
-		"queue_join":
+		"queue_join", "quick_join":
 			if not Modes.valid(data.get("mode", "drum")):
 				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
 			else:
-				_queue_join(peer, member, data.get("mode", "drum"), data)
-		"queue_cancel":
+				_queue_join(peer, member, data.get("mode", "drum"), data, verb == "quick_join")
+		"queue_cancel", "quick_cancel":
 			if member == null or _queue.has(member):
 				if member != null:
 					_remove(member)
@@ -207,31 +215,42 @@ static func _map_count(mode: String, revision: int) -> int:
 	return 3 if revision == 1 else 1
 
 
-func _queue_join(peer: int, member: State.Player, mode: String, data: Dictionary) -> void:
+func _queue_join(peer: int, member: State.Player, mode: String, data: Dictionary, quick: bool) -> void:
 	if member != null and _queue.has(member):
-		_service_queue(member.mode)
+		_service_queue(member.mode, member.quick)
+		return
+	if quick and member != null and member.quick and _games.has(member.match_id):
+		_send_match(member)
 		return
 	if not _can_enter(peer, member):
 		return
 	var joining := _new_player(peer, data)
 	joining.mode = mode
+	joining.quick = quick
 	_queue.append(joining)
-	_service_queue(mode)
+	_service_queue(mode, quick)
 
 
-func _service_queue(mode: String) -> void:
+func _service_queue(mode: String, quick := false, fill := false) -> void:
 	var waiting: Array[State.Player] = []
 	for member in _queue:
-		if member.mode == mode:
+		if member.mode == mode and member.quick == quick:
 			waiting.append(member)
-	while waiting.size() >= _match_size:
+	while waiting.size() >= _match_size or (fill and not waiting.is_empty()):
 		var batch: Array[State.Player] = waiting.slice(0, _match_size)
 		for member in batch:
 			_queue.erase(member)
 		_start(batch, "", mode)
 		waiting = waiting.slice(_match_size)
+		if quick:
+			_quick_deadlines.erase(mode)
+	if quick:
+		if waiting.is_empty():
+			_quick_deadlines.erase(mode)
+		else:
+			_quick_deadlines.get_or_add(mode, _clock + _quick_wait_seconds)
 	for member in waiting:
-		_event(member.peer, "queued", {"mode": mode, "count": waiting.size(), "target": _match_size})
+		_event(member.peer, "queued", {"mode": mode, "count": waiting.size(), "target": _match_size, "quick": quick})
 
 
 func _new_code() -> String:
@@ -335,19 +354,46 @@ func _broadcast_room(room: State.Room) -> void:
 			_send_room(room, member, rows)
 
 
+func _fill_quick_seats(game: State.Game, match_seed: int) -> Array[Dictionary]:
+	var bot_outfits: Array[Dictionary] = []
+	var count := _match_size - game.seats.size()
+	if not game.quick or count <= 0:
+		return bot_outfits
+	var rng := RandomNumberGenerator.new()
+	rng.seed = match_seed
+	var names := Names.practice_roster("", count, rng)
+	var skins := Catalog.draw_bot_skins(count, _economy.appearance(game.seats[0].account).skin, rng)
+	var trails := Catalog.draw_bot_trails(count, rng)
+	var impacts := Catalog.draw_bot_impacts(count, rng)
+	for i in count:
+		var bot := State.Player.new()
+		bot.nickname = "人机·" + names[i + 1]
+		bot.is_bot = true
+		bot.mode = game.mode
+		game.seats.append(bot)
+		bot_outfits.append({"skin": skins[i] if i < skins.size() else Catalog.DEFAULT_SKIN,
+				"trail": trails[i] if i < trails.size() else Catalog.DEFAULT_TRAIL,
+				"impact": impacts[i] if i < impacts.size() else Catalog.DEFAULT_IMPACT})
+	return bot_outfits
+
+
 func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	var game := State.Game.new()
 	game.id = "%s-%s-%d" % [mode, _instance_id, _next_id]
 	game.mode = mode
 	_next_id += 1
 	game.code = code
+	game.quick = members[0].quick
 	game.seats.assign(members)
 	var match_seed := randi()
 	var revision := Wire.MAP_POOL_REVISION
 	for member in members:
 		revision = mini(revision, member.map_revision)
 	var layout_index := posmod(match_seed, _map_count(mode, revision))
-	game.sim = Hosted.new(_tuning, members.size(), match_seed, _ticks_per_second, mode, null, layout_index)
+	var bot_outfits := _fill_quick_seats(game, match_seed)
+	game.sim = Hosted.new(_tuning, game.seats.size(), match_seed, _ticks_per_second, mode, null, layout_index)
+	if not bot_outfits.is_empty():
+		game.sim.configure_quick_bots(members.size(), match_seed)
 	_games[game.id] = game
 	if not code.is_empty():
 		_rooms[code].match_id = game.id
@@ -355,24 +401,25 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	for seat in game.seats.size():
 		var member := game.seats[seat]
 		roster.append(member.nickname)
-		game.appearances.append(_economy.appearance(member.account))
+		game.appearances.append(bot_outfits[seat - members.size()] if member.is_bot else _economy.appearance(member.account))
 		member.match_id = game.id
 		member.match_seat = seat
 		member.full_seq = 0
 		member.last_seq = 0
 		member.ready = false
 		member.result = {}
-		if member.token.is_empty():
+		if not member.is_bot and member.token.is_empty():
 			_issue_token(member)
 	game.sim.set_roster(roster)
 	for member in game.seats:
-		_send_match(member)
+		if not member.is_bot:
+			_send_match(member)
 
 
 func _send_match(member: State.Player) -> void:
 	var game := _games[member.match_id]
 	_event(member.peer, "match", {"id": game.id, "mode": game.mode, "seat": member.match_seat,
-			"count": game.seats.size(), "code": game.code, "token": member.token,
+			"count": game.seats.size(), "code": game.code, "quick": game.quick, "token": member.token,
 			"last_seq": member.last_seq, "snapshot": game.status_snapshot()})
 
 
@@ -466,7 +513,7 @@ func _remove(member: State.Player) -> void:
 	_away.erase(member.token)
 	if _queue.has(member):
 		_queue.erase(member)
-		_service_queue(member.mode)
+		_service_queue(member.mode, member.quick)
 	var old_id := member.match_id
 	member.peer = 0
 	member.match_id = ""
@@ -491,7 +538,7 @@ func _remove(member: State.Player) -> void:
 			game.completed_early[member.match_seat] = true
 		game.sim.withdraw(member.match_seat)
 		for other in game.seats:
-			if other.match_id == old_id:
+			if not other.is_bot and other.match_id == old_id:
 				return
 		if not game.completed_early.is_empty():
 			# Let the next authority step seal the escape round for eliminated spectators.
@@ -504,7 +551,7 @@ func _is_unstarted_queue_match(member: State.Player) -> bool:
 	if member.match_id.is_empty() or not member.code.is_empty():
 		return false
 	var game := _games[member.match_id]
-	return game.sim.ready_ticks > 0
+	return not game.quick and game.sim.ready_ticks > 0
 
 
 func _requeue_group(leaver: State.Player) -> void:
@@ -524,35 +571,40 @@ func _requeue_group(leaver: State.Player) -> void:
 
 
 func _finish(game: State.Game) -> void:
-	var result := {"id": game.id, "mode": game.mode, "snapshot": game.status_snapshot(), "code": game.code}
-	var accounts := []
-	for seat in game.seats.size():
+	var result := {"id": game.id, "mode": game.mode, "snapshot": game.status_snapshot(),
+			"code": game.code, "quick": game.quick}
+	var ranks := {}
+	for standing: Dictionary in result.snapshot.standings:
+		var seat := int(standing.seat)
 		var participant := game.seats[seat]
-		if participant.account.is_empty():
+		if participant.is_bot or participant.account.is_empty():
 			continue
 		if participant.match_id == game.id or game.completed_early.has(seat):
-			accounts.append(participant.account)
-	var paid := _economy.settle(game.id, accounts)
+			ranks[participant.account] = int(standing.rank)
+	var paid := _economy.settle(game.id, ranks)
 	if _rooms.has(game.code):
 		_rooms[game.code].match_id = ""
 		_rooms[game.code].roster_changed()
 	for member in game.seats:
-		if member.match_id != game.id:
+		if member.is_bot or member.match_id != game.id:
 			continue
 		member.match_id = ""
 		member.ready = false
 		member.full_seq = 0
 		member.result = result.duplicate()
 		member.result["seat"] = member.match_seat
-		member.result["reward"] = paid.get(member.account, 0)
-		member.result["reward_pending"] = member.account in accounts and not paid.has(member.account)
+		var receipt: Dictionary = paid.get(member.account, {})
+		member.result["reward_detail"] = receipt
+		member.result["reward"] = receipt.get("total", 0)
+		member.result["reward_pending"] = member.account in ranks and receipt.is_empty()
 		_event(member.peer, "result", member.result)
 	game.sim.dispose()
 	_games.erase(game.id)
 
-func _confirm_payout(account: String, match_id: String, amount: int) -> void:
+func _confirm_payout(account: String, match_id: String, receipt: Dictionary) -> void:
 	for member: State.Player in _peers.values() + _away.values():
 		if member.account == account and member.result.get("id") == match_id and member.result.get("reward_pending", false):
-			member.result.reward = amount
+			member.result.reward_detail = receipt
+			member.result.reward = receipt.total
 			member.result.reward_pending = false
 			_event(member.peer, "result", member.result)

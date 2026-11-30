@@ -20,7 +20,7 @@ func _run() -> void:
 			break
 		for index in ModeCatalog.MAPS[mode].size():
 			game.tuning.practice_seed = index
-			if not await _press_action("开始" + ModeCatalog.title(mode)):
+			if not await _start_trial_from_shop():
 				break
 			if not _check_opening(mode, index):
 				break
@@ -56,7 +56,10 @@ func _check_random_rounds() -> void:
 			seed(fixture_seed)
 			expected = posmod(randi(), ModeCatalog.MAPS[mode].size())
 		seed(fixture_seed)
-		_click(game.hud.start_button.get_global_rect().get_center())
+		if game.screen == Game.Screen.RESULT:
+			_click(game.hud.start_button.get_global_rect().get_center())
+		elif not await _start_trial_from_shop():
+			return
 		if not _check_opening(mode, expected):
 			return
 		_finish_countdown()

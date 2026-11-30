@@ -52,8 +52,8 @@ var selected_mode := "drum"
 var _playing_mode := "drum"
 var _mode_buttons := HBoxContainer.new()
 var _actions := BoxContainer.new()
-var _practice_art := LobbyButtonArt.new()
-var _online_art := LobbyButtonArt.new()
+var _quick_art := LobbyButtonArt.new()
+var _friends_art := LobbyButtonArt.new()
 var _change := Button.new()
 var _boutique := preload("res://ui/sky/boutique_badge.gd").new()
 var _pause := Button.new()
@@ -124,6 +124,7 @@ var _headline: Label
 var _description: Label
 var _pause_progress := ProgressBar.new()
 var _detail: Label
+var _earnings: Label
 var _combo_tween: Tween
 var _results := false
 var _seconds_left := 0
@@ -335,6 +336,16 @@ func _build_card() -> void:
 	_pause_progress.add_theme_stylebox_override("fill", _surface(Color("#258a83"), 3))
 	_copy.add_child(_pause_progress)
 	_detail = _label(_copy, "", 15, MUTED)
+	_earnings = _label(_copy, "", 16, Color("#66410f"), true)
+	_earnings.name = "MatchEarnings"
+	_earnings.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var receipt_style := _surface(Color("#fff0bf"), 9, true, Color("#d8a545"))
+	receipt_style.content_margin_left = 12
+	receipt_style.content_margin_right = 10
+	receipt_style.content_margin_top = 5
+	receipt_style.content_margin_bottom = 5
+	_earnings.add_theme_stylebox_override("normal", receipt_style)
+	_earnings.hide()
 	for label: Label in [_headline, _description, _detail]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_copy.add_child(_actions)
@@ -345,8 +356,8 @@ func _build_card() -> void:
 	_style_button(_change, false)
 	_actions.add_child(_change)
 	_change.pressed.connect(_secondary_action)
-	_practice_art.attach(_button, "practice")
-	_online_art.attach(_change, "online")
+	_quick_art.attach(_button, "quick")
+	_friends_art.attach(_change, "friends")
 
 func _secondary_action() -> void:
 	if _paused or _results:
@@ -452,15 +463,15 @@ func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: in
 	_standings.clear()
 	_live_board.set_standings(_standings)
 	_update_own_rank()
-	_change.text = "在线对战"
+	_change.text = "好友同玩"
 	_change.show()
 	_postcard.show()
 	_final_scroll.hide()
 	_pause_progress.max_value = maxi(1, round_seconds)
 	_pause_progress.hide()
 	_ice_caption = "双倍" if multiplier == 2 else "%d 倍" % multiplier
-	_button.text = "开始" + Modes.title(selected_mode)
-	_practice_art.set_mode(selected_mode)
+	_button.text = "快速匹配"
+	_button.tooltip_text = "快速匹配 · " + Modes.title(selected_mode)
 	_play.hide()
 	_shade.hide()
 	_menu.show()
@@ -545,8 +556,8 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 			if row.seat == maxi(0, _online_seat):
 				var life_text := "清圈前剩余" if end_reason == "zone_closed" else "剩余"
 				summary = "%s %d 条命   ·   存活 %.1f 秒" % [life_text, row.get("rank_lives", score), row.get("survival", 0.0)]
-	if not wallet_text.is_empty():
-		winner += "\n" + wallet_text
+	_earnings.text = wallet_text
+	_earnings.visible = not wallet_text.is_empty()
 	_medal.show()
 	_medal.set_placement(my_rank)
 	_pause_progress.hide()
@@ -560,6 +571,8 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 		_animate_sheet(true)
 
 func _show_card(eyebrow: String, title: String, body: String, detail: String, action: String) -> void:
+	if not _results:
+		_earnings.hide()
 	_eyebrow.text = eyebrow
 	_headline.text = title
 	_description.text = body
@@ -603,6 +616,8 @@ func _set_home(value: bool) -> void:
 	if _home == value:
 		return
 	_home = value
+	if value:
+		_earnings.hide()
 	_sky.visible = value
 	_tag.visible = value
 	_home_title.visible = value
@@ -614,14 +629,15 @@ func _set_home(value: bool) -> void:
 	_reset_reveal()
 	for label: Label in [_eyebrow, _headline, _description, _detail]:
 		label.visible = not value
-	_practice_art.visible = value
-	_online_art.visible = value
+	_quick_art.visible = value
+	_friends_art.visible = value
 	_postcard.home = value
 	_layout_showcase()
 	if value:
 		_menu.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		_art.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	else:
+		_button.tooltip_text = ""
 		_actions.vertical = false
 		_menu.add_theme_stylebox_override("panel", _surface(Color.TRANSPARENT, 24, true))
 	_style_button(_button, true)

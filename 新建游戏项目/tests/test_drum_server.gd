@@ -32,12 +32,12 @@ class Lobby:
 	var server := Server.new()
 	var failures := PackedStringArray()
 
-	func _init(ready := 0) -> void:
+	func _init(ready := 0, options: Dictionary = {}) -> void:
 		var tuning := Tuning.new()
 		tuning.ready_seconds = ready
 		tuning.round_seconds = 4
 		tuning.ice_seconds = 1
-		server.configure(wire, tuning, {"reconnect_seconds": 1.0})
+		server.configure(wire, tuning, {"reconnect_seconds": 1.0}.merged(options, true))
 
 	func request(peer: int, verb: String, payload: Dictionary = {}) -> void:
 		wire.request_received.emit(peer, verb, payload)
@@ -70,6 +70,18 @@ static func run() -> PackedStringArray:
 	_check_queue(public)
 	errors.append_array(public.failures)
 	public.close()
+	var quick := Lobby.new(1)
+	_check_quick(quick)
+	errors.append_array(quick.failures)
+	quick.close()
+	var shorter := Lobby.new(0, {"quick_wait_seconds": 0.1})
+	shorter.request(2, "quick_join")
+	shorter.tick(5)
+	shorter.check(shorter.wire.last(2, "match").is_empty(), "自定义快匹等候提前触发")
+	shorter.tick(1)
+	shorter.check(shorter.wire.last(2, "match").get("count") == 6, "服务端未读取自定义补位时间")
+	errors.append_array(shorter.failures)
+	shorter.close()
 	var friends := Lobby.new()
 	_check_rooms(friends)
 	errors.append_array(friends.failures)
@@ -84,6 +96,62 @@ static func run() -> PackedStringArray:
 		errors.append_array(mixed.failures)
 		mixed.close()
 	return errors
+
+
+static func _check_quick(lobby: Lobby) -> void:
+	var wire := lobby.wire
+	lobby.request(2, "quick_join")
+	lobby.request(2, "quick_cancel")
+	lobby.request(3, "quick_join")
+	lobby.server.peer_lost(3)
+	lobby.tick(30)
+	lobby.check(lobby.server._games.is_empty() and lobby.server._quick_deadlines.is_empty(), "空快速队列不应独自开机器人局")
+	lobby.request(4, "queue_join")
+	lobby.request(5, "room_create")
+	for mode: String in ["drum", "paint", "escape"]:
+		var peer: int = ["drum", "paint", "escape"].find(mode) + 10
+		lobby.request(peer, "quick_join", {"mode": mode})
+		lobby.request(peer, "quick_join", {"mode": mode})
+		lobby.check(wire.last(peer, "queued").count == 1, "重复快匹没有合并同一席位")
+	lobby.tick(29)
+	lobby.check(lobby.server._games.is_empty(), "半秒前有真人空位时抢先开赛")
+	lobby.tick(1)
+	lobby.check(lobby.server._games.size() == 3 and wire.last(4, "match").is_empty() and wire.last(5, "room").members.size() == 1,
+			"三个玩法、公匹真人队列与好友房未独立")
+	for peer in range(10, 13):
+		var info := wire.last(peer, "match")
+		lobby.check(info.quick and info.count == 6 and info.snapshot.bot_seats == PackedInt32Array([1,2,3,4,5]),
+				"快赛席位和补位标识有误")
+		lobby.check(info.snapshot.disconnected.is_empty(), "机器人显示为掉线")
+		var game = lobby.server._games[info.id]
+		lobby.check(game.sim.quick_bots[0].profile.contact_budget == 3 and game.sim.quick_bots[0].profile.error_degrees == 6.0
+				and game.sim.quick_bots[1].profile.contact_budget == 2, "前两个人机档位不正确")
+		for seat in info.snapshot.bot_seats:
+			var bot = game.seats[seat]
+			lobby.check(bot.account.is_empty() and bot.token.is_empty() and bot.nickname.begins_with("人机·"), "人机占用账户或有重连凭据")
+	lobby.request(10, "quick_join")
+	lobby.check(lobby.server._games.size() == 3, "开赛重试产生重复快速比赛")
+	lobby.server.peer_lost(10)
+	lobby.request(20, "reconnect", {"token": wire.last(10, "match").token})
+	lobby.check(wire.last(20, "match").get("id") == wire.last(10, "match").id, "快赛倒计时重连席位变更")
+	lobby.tick(300)
+	for peer: int in [20, 11, 12]:
+		var final := wire.last(peer, "result")
+		var launches := 0
+		for seat in final.snapshot.bot_seats:
+			launches += int(final.snapshot.seats[seat].launches)
+		lobby.check(launches > 0 and final.snapshot.bot_seats.size() == 5, "本模式的人机没有实际发射")
+	for peer in range(30, 36):
+		lobby.request(peer, "quick_join")
+	var full := wire.last(35, "match")
+	lobby.check(full.quick and full.count == 6 and full.snapshot.bot_seats.is_empty(), "六个真人未立即同局或插入机器人")
+	for peer in range(30, 36):
+		lobby.check(wire.last(peer, "match").id == full.id, "同一批次真人分到了不同的比赛")
+	lobby.request(37, "quick_join")
+	lobby.tick(30)
+	var solo := wire.last(37, "match")
+	lobby.request(37, "leave")
+	lobby.check(not lobby.server._games.has(solo.id), "最后一名真人主动离开后空局仍运行")
 
 
 static func _check_shared_maps(lobby: Lobby, capability: Variant, expected: int) -> void:

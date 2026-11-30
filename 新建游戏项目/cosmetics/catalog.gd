@@ -14,12 +14,17 @@ const DEFAULT_OUTFIT := {"skin": DEFAULT_SKIN, "trail": DEFAULT_TRAIL, "impact":
 @export_range(0, 1000000) var template_price := 100
 @export_dir var published_directory := ""
 @export_range(0, 1000000) var finish_reward := 20
+@export var podium_bonuses := PackedInt32Array([30, 20, 10])
 var _published: Dictionary[String, Product] = {}
 var _template_stock: Dictionary[String, Product] = {}
 var _published_loaded := false
 var _generation := 0
 var _source_stamp := ""
 var _last_source_scan := 0
+
+func match_reward(rank: int) -> Dictionary:
+	var bonus := maxi(0, podium_bonuses[rank - 1]) if rank > 0 and rank <= podium_bonuses.size() else 0
+	return {"rank": rank, "finish": finish_reward, "bonus": bonus, "total": finish_reward + bonus}
 
 func change_number() -> int:
 	return _generation

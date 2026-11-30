@@ -20,6 +20,7 @@ var selected_mode := "drum"
 var _wire: Wire
 var _account: Account
 var _open_shop_after_bind := false
+var _quick_route := false
 var _covered := false
 var _panel := LobbyPanel.new()
 var _page := "address"
@@ -73,14 +74,17 @@ func configure(wire: Wire, account: Account = null) -> void:
 		_wire.connection_failed.connect(_on_failed)
 		_wire.connection_lost.connect(_on_lost)
 
-func open_lobby(for_shop := false) -> void:
+func open_lobby(for_shop := false, quick := false) -> void:
 	_active = true
 	_covered = false
 	_open_shop_after_bind = for_shop
-	if not _connected and not _browser_endpoint.is_empty():
-		_attempt()
+	_quick_route = quick
+	if _connected:
+		_bound()
+	elif for_shop and _browser_endpoint.is_empty():
+		_show_page("address")
 	else:
-		_show_page("home" if _connected else "address")
+		_attempt()
 
 func is_open() -> bool:
 	return visible
@@ -110,14 +114,17 @@ func _on_action(verb: String) -> void:
 		"connect", "retry":
 			_attempt()
 		"back":
-			return_to_practice()
+			return_to_main()
 		"disconnect":
 			_disconnect()
 			_show_page("address")
 		"queue":
 			_request("queue_join", {"mode": selected_mode})
 		"cancel":
-			_request("queue_cancel")
+			if _quick_route and _pending == "quick_join":
+				return_to_main()
+			else:
+				_request("queue_cancel")
 		"create":
 			_request("room_create", {"mode": selected_mode})
 		"open_join":
@@ -275,14 +282,24 @@ func _on_connected() -> void:
 		_bound()
 
 func _bound() -> void:
+	if not _active or not _connected:
+		return
 	_timeout.stop()
 	if not _token.is_empty():
 		_request("reconnect", {"token": _token})
+	elif _quick_route:
+		_start_quick()
 	else:
 		_show_page("home")
 		if _open_shop_after_bind:
 			_open_shop_after_bind = false
 			wardrobe_requested.emit()
+
+func _start_quick() -> void:
+	_queue_count = 0
+	_queue_target = 6
+	_show_page("queue")
+	_request("quick_join", {"mode": selected_mode})
 
 func _account_failed(message: String) -> void:
 	_disconnect()
@@ -292,14 +309,18 @@ func _wallet_changed() -> void:
 	if _page == "home" and _account.online:
 		_panel.update_balance(int(_account.profile.coins))
 
-func return_to_practice() -> void:
+func return_to_main() -> void:
 	_disconnect()
 	_active = false
+	_quick_route = false
 	hide()
 	back_requested.emit()
 
 func _on_lost() -> void:
 	if not _active or not _connected:
+		return
+	if _page == "leaving":
+		return_to_main()
 		return
 	_connected = false
 	if _account:
@@ -346,7 +367,7 @@ func _on_timeout() -> void:
 func _request(verb: String, data: Dictionary = {}) -> void:
 	if not _connected or not _pending.is_empty():
 		return
-	if verb in ["queue_join", "room_create", "room_join", "reconnect"]:
+	if verb in ["quick_join", "queue_join", "room_create", "room_join", "reconnect"]:
 		data = data.duplicate()
 		data["map_pool"] = Wire.MAP_POOL_REVISION
 		if _account and verb != "reconnect":
@@ -378,11 +399,16 @@ func _on_event(verb: String, info: Dictionary) -> void:
 			_clear_seat()
 			_queue_count = int(info.count)
 			_queue_target = int(info.target)
+			_quick_route = info.get("quick", _quick_route)
 			_show_page("queue")
 		"idle":
 			_clear_seat()
-			_show_page("home")
+			if _quick_route:
+				return_to_main()
+			else:
+				_show_page("home")
 		"room":
+			_quick_route = false
 			_recover_until = 0
 			_room = info
 			_match = {}
@@ -391,6 +417,10 @@ func _on_event(verb: String, info: Dictionary) -> void:
 				_after_room_ready = false
 				_request("room_ready", {"ready": true, "version": _room.version})
 		"match":
+			if _quick_route and previous_request == "queue_cancel":
+				_leave_quick()
+				return
+			_quick_route = info.get("quick", _quick_route)
 			_recover_until = 0
 			_match = info
 			_token = info.get("token", _token)
@@ -409,9 +439,18 @@ func _on_event(verb: String, info: Dictionary) -> void:
 				_navigate_result()
 		"error":
 			var message := str(info.get("message", "服务器未接受此次操作。"))
-			if previous_request == "reconnect" or info.get("code") == "reconnect_failed":
-				_clear_seat()
-				_show_page("home", message)
+			if previous_request == "quick_join":
+				_disconnect()
+				_show_page("address", message)
+			elif _page == "leaving":
+				return_to_main()
+			elif previous_request == "reconnect" or info.get("code") == "reconnect_failed":
+				if _quick_route:
+					_disconnect()
+					_show_page("address", message)
+				else:
+					_clear_seat()
+					_show_page("home", message)
 			elif previous_request == "room_join" and _page == "join":
 				_show_join(message)
 			elif _page not in ["play", "result"]:
@@ -426,7 +465,14 @@ func leave_match() -> void:
 	if _page != "play":
 		return
 	match_interrupted.emit()
+	if _quick_route:
+		_leave_quick()
+		return
 	_show_page("home")
+	_request("leave")
+
+func _leave_quick() -> void:
+	_show_page("leaving")
 	_request("leave")
 
 func return_from_match() -> void:
@@ -444,6 +490,12 @@ func _navigate_result() -> void:
 	var replay := _result_action == "replay"
 	_result_action = ""
 	if str(_match.get("code", "")).is_empty():
+		if _quick_route:
+			if replay:
+				_start_quick()
+			else:
+				_leave_quick()
+			return
 		_show_page("home")
 		if replay:
 			_request("queue_join", {"mode": selected_mode})
@@ -486,4 +538,5 @@ func _render() -> void:
 				"outfit": _account.outfit() if _account else {},
 				"balance": int(_account.profile.coins) if _account and _account.online else -1,
 				"queued": _queue_count, "target": _queue_target, "message": _message,
+				"quick": _quick_route, "awaiting_quick": _pending == "quick_join",
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})

@@ -6,6 +6,7 @@ const DRUM_WAVE := "fx_22588a7b541366f6d47f" # 鼓浪破空
 var peers: Array[Client] = []
 var client_files: String
 var address: String
+var expected_coins := 0
 
 func _initialize() -> void:
 	create_timer(300).timeout.connect(func(): _check(false, "shop journey deadline"); _finish())
@@ -36,7 +37,7 @@ func _run() -> void:
 		_new_game()
 		var owned: Array = game.account.profile.owned
 		var expected := PAID_SKINS + ["milk_frog", "chubby", "bean_bun", "basic", "stars", "comet", "tap", "prism", STAR_ORBIT, DRUM_WAVE]
-		_check(game.account.profile.coins == 20 and owned.size() == expected.size()
+		_check(game.account.profile.coins == expected_coins and owned.size() == expected.size()
 				and expected.all(func(id): return id in owned), "restarted client's offline wardrobe")
 		_check(game.account.outfit() == {"skin":PAID_SKINS.back(),"trail":STAR_ORBIT,"impact":DRUM_WAVE}, "last confirmed outfit recovered offline")
 		if await _try_once("chubby", "basic") and await _wear_offline("mimi"):
@@ -47,7 +48,7 @@ func _run() -> void:
 			_check(game.account.outfit() == {"skin":"mimi","trail":STAR_ORBIT,"impact":DRUM_WAVE}, "owned skin equipped offline survives restart")
 			await _connect_from_shop()
 			await _until(func(): return game.account.pending.is_empty() and game.account.profile.equipped.skin == "mimi", "same authority confirmed paid outfit chosen offline")
-			_check(game.account.profile.coins == 20 and game.account.profile.equipped.trail == STAR_ORBIT and game.account.profile.equipped.impact == DRUM_WAVE, "sync kept balance and both effect slots")
+			_check(game.account.profile.coins == expected_coins and game.account.profile.equipped.trail == STAR_ORBIT and game.account.profile.equipped.impact == DRUM_WAVE, "sync kept balance and both effect slots")
 		game.queue_free()
 		await process_frame
 	print("SHOP_JOURNEY_ERRORS=", failures.size())
@@ -85,7 +86,7 @@ func _try_once(skin: String, trail: String, impact := "tap") -> bool:
 		return false
 	if not await _shop_click("Slot_impact") or not await _shop_click("Item_" + impact):
 		return false
-	if not await _shop_click("Trial") or not await _press("开始" + Modes.title("drum")):
+	if not await _shop_click("Trial"):
 		return false
 	var actor: Node = game.court._balls[0].view
 	_check(actor.skin_id == skin and actor.trail_id == trail and actor.impact_id == impact, "practice applies all three trial slots")
@@ -170,7 +171,7 @@ func _earn_and_buy() -> void:
 			if not await _pay("impact", DRUM_WAVE, 100): return
 		elif number >= 20 and not unlocks.is_empty() and (number - 20) % 6 == 0:
 			if not await _pay("skin", unlocks.pop_front(), 120): return
-	if _check(unlocks.is_empty() and game.account.profile.coins == 20, "all purchases in this run paid from match rewards"):
+	if _check(unlocks.is_empty() and game.account.profile.coins == expected_coins, "all purchases in this run paid from match rewards"):
 		print("Completed ", final_match, " matches, owned ", game.account.profile.owned.size(), " cosmetics, balance ", game.account.profile.coins)
 
 func _one_match(number: int, final_match: bool) -> bool:
@@ -210,15 +211,26 @@ func _one_match(number: int, final_match: bool) -> bool:
 	if not _check(roster[0].latest("match").snapshot.appearances[seat] == outfit and view.skin_id == outfit.skin
 			and view.trail_id == outfit.trail and view.impact_id == outfit.impact, "official three-slot outfit visible locally and to an opponent"):
 		return false
-	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT and game.account.profile.coins == prior + 20, "result and exactly one reward for " + id):
+	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT, "result for " + id):
 		return false
 	if not await _until(func(): return roster[0].latest("result").get("id", "") == id, "opponent received the sealed result"):
 		return false
 	var sealed_score := int(roster[0].latest("result").snapshot.seats[seat].score)
+	var reward_rank := 0
+	for row: Dictionary in roster[0].latest("result").snapshot.standings:
+		if row.seat == seat:
+			reward_rank = row.rank
+	var podium: Dictionary = {1: 30, 2: 20, 3: 10}
+	var bonus: int = podium.get(reward_rank, 0)
+	expected_coins += 20 + bonus
+	if not _check(reward_rank > 0 and prior + 20 + bonus == expected_coins, "account balance includes each sealed finish once"):
+		return false
+	if not await _until(func(): return game.account.profile.coins == expected_coins, "wallet reflects final placement " + id):
+		return false
 	var expected_best := previous_best if variant == "escape" else maxi(previous_best, sealed_score)
 	if not _check(game.record.score == expected_best, "personal best from own seat in %s, match %d" % [variant, number]):
 		return false
-	_check(game.hud._detail.text.contains("+20"), "reward visible on result")
+	_check(game.hud._earnings.visible and game.hud._earnings.text.contains("完赛 +20") and game.hud._earnings.text.contains("第 %d 名 +%d" % [reward_rank, bonus]) and game.hud._earnings.text.contains("合计 +%d 币" % (20 + bonus)), "sealed reward breakdown visible")
 	if final_match:
 		await _capture("reward")
 	game.lobby.return_from_match()
@@ -234,11 +246,11 @@ func _one_match(number: int, final_match: bool) -> bool:
 	return true
 
 func _pay(slot: String, id: String, price: int) -> bool:
-	if not await _press("商店与衣柜  ·  %d 币" % price):
+	if not await _press("商店与衣柜  ·  %d 币" % expected_coins):
 		return false
 	if not await _shop_click("Slot_" + slot) or not await _shop_click("Item_" + id) or not await _shop_click("Primary"):
 		return false
-	_check(game.account.profile.coins == price and id not in game.account.profile.owned, "preview and confirmation do not spend")
+	_check(game.account.profile.coins == expected_coins and expected_coins >= price and id not in game.account.profile.owned, "preview and confirmation do not spend")
 	if id == "stars":
 		# Observe the real acknowledgement at the transport, but simulate losing it
 		# before the wallet controller sees it. Restart with the saved operation ID.
@@ -261,7 +273,8 @@ func _pay(slot: String, id: String, price: int) -> bool:
 		return false
 	if not await _until(func(): return id in game.account.profile.owned and game.account.pending.is_empty(), "permanently purchased " + id):
 		return false
-	_check(game.account.profile.coins == 0, "exact catalog charge")
+	expected_coins -= price
+	_check(game.account.profile.coins == expected_coins, "exact catalog charge")
 	if not await _shop_click("Page_closet") or not await _shop_click("Slot_" + slot) or not await _shop_click("Item_" + id):
 		return false
 	if not await _shop_click("Primary") or not await _until(func(): return game.account.profile.equipped[slot] == id and game.account.pending.is_empty(), "equipped through closet"):

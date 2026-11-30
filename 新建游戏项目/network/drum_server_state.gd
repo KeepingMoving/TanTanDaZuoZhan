@@ -3,6 +3,8 @@ extends RefCounted
 
 class Player:
 	var nickname := ""
+	var quick := false
+	var is_bot := false
 	var map_revision := 0
 	var mode := "drum"
 	var account := ""
@@ -42,6 +44,7 @@ class Room:
 		return seat
 
 class Game:
+	var quick := false
 	var mode := "drum"
 	var id := ""
 	var code := ""
@@ -57,6 +60,11 @@ class Game:
 		frame["id"] = id
 		if full:
 			frame["appearances"] = appearances.duplicate(true)
+			var bots := PackedInt32Array()
+			for seat in seats.size():
+				if seats[seat].is_bot:
+					bots.append(seat)
+			frame["bot_seats"] = bots
 		var disconnected := PackedInt32Array()
 		var withdrawn := PackedInt32Array()
 		var last_seq := PackedInt32Array()
@@ -66,7 +74,7 @@ class Game:
 			if member.match_id != id:
 				if not completed_early.has(seat):
 					withdrawn.append(seat)
-			elif member.peer == 0:
+			elif member.peer == 0 and not member.is_bot:
 				disconnected.append(seat)
 		frame["disconnected"] = disconnected
 		frame["withdrawn"] = withdrawn

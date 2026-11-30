@@ -51,13 +51,13 @@ func _exercise() -> void:
 	nickname.text_submitted.emit(nickname.text)
 	if not _check(game.account.nickname == "四海汽水", "home nickname committed before connecting"):
 		return
+	# Use this run's dedicated server as the last-used host.
+	game.account.endpoint = _client_endpoint()
 	if mode == "escape" and not await _press(Modes.title(mode)):
 		return
-	if not await _press("在线对战"):
+	if not await _press("好友同玩"):
 		return
 	if not _check(game.screen == Game.Screen.NET_LOBBY, "main scene opened online lobby"):
-		return
-	if not await _type_in("Endpoint", _client_endpoint()) or not await _press("连接服务器"):
 		return
 	if not await _until(func(): return _button("创建房间") != null, "connected game lobby buttons"):
 		return
@@ -262,6 +262,8 @@ func _touch_at(point: Vector2, down: bool) -> void:
 func _capture(label: String) -> void:
 	if capture_dir.is_empty():
 		return
+	if game.screen == Game.Screen.NET_RESULT and game.hud._reveal_tween and game.hud._reveal_tween.is_running():
+		await game.hud._reveal_tween.finished
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()

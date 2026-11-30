@@ -4,3 +4,4 @@
 
 [resource]
 script = ExtResource("1")
+quick_wait_seconds = 0.5

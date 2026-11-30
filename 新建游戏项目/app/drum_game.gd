@@ -64,7 +64,7 @@ func _ready() -> void:
 	court.transient_drum_hit.connect(_on_bumper)
 	court.effects_changed.connect(hud.update_items)
 	court.item_collected.connect(hud.show_pickup)
-	hud.start_requested.connect(start_round)
+	hud.start_requested.connect(_open_network.bind(false, true))
 	hud.nickname_submitted.connect(_rename_player)
 	hud.mode_selected.connect(_show_intro)
 	hud.restart_requested.connect(_restart)
@@ -100,7 +100,7 @@ func _rename_player(value: String) -> void:
 	hud.set_nickname(account.nickname, not saved and not Names.clean(value).is_empty())
 	court.set_seat_name(0, account.nickname)
 
-func _open_network(for_shop := false) -> void:
+func _open_network(for_shop := false, quick := false) -> void:
 	if screen != Screen.INTRO and not (screen == Screen.WARDROBE and for_shop):
 		return
 	_practice_trial.clear()
@@ -123,7 +123,7 @@ func _open_network(for_shop := false) -> void:
 		wire.event_received.connect(_accept_board_event)
 	lobby.selected_mode = hud.selected_mode
 	_display_lobby()
-	lobby.open_lobby(for_shop)
+	lobby.open_lobby(for_shop, quick)
 
 func _open_wardrobe() -> void:
 	if screen != Screen.INTRO and screen != Screen.NET_LOBBY:
@@ -172,11 +172,11 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 		"try":
 			wardrobe.hide()
 			if _shop_return == Screen.NET_LOBBY:
-				lobby.return_to_practice()
+				lobby.return_to_main()
 			else:
 				_show_setup()
 			_practice_trial = {"skin": data.skin, "trail": data.trail, "impact": data.get("impact", Catalog.DEFAULT_IMPACT)}
-			_show_intro()
+			start_round()
 		"back":
 			wardrobe.hide()
 			screen = _shop_return
@@ -221,11 +221,15 @@ func _end_network_match(info: Dictionary) -> void:
 	var mine: Dictionary = info.snapshot.seats[remote_play.seat]
 	if info.snapshot.get("finished", false) and remote_play.seat not in info.snapshot.get("withdrawn", []):
 		record.finish(remote_play.mode, mine.score)
-	var reward_text := ""
+	var reward_text := "本局未获得游戏币"
 	if info.get("reward_pending", false):
-		reward_text = "完赛奖励待同步"
+		reward_text = "游戏币待到账 · 等待服务器确认"
 	elif info.get("reward", 0) > 0:
-		reward_text = "完赛 +%d 游戏币" % info.reward
+		var receipt: Dictionary = info.get("reward_detail", {})
+		if receipt.get("rank", 0) > 0:
+			reward_text = "完赛 +%d   ·   第 %d 名 +%d\n合计 +%d 币" % [receipt.finish, receipt.rank, receipt.bonus, receipt.total]
+		else:
+			reward_text = "完赛 +%d 币" % info.reward
 		if account.online:
 			reward_text += "   ·   余额 %d 币" % int(account.profile.coins)
 	var friend_room := not str(info.get("code", "")).is_empty()

@@ -26,8 +26,8 @@ func _play(id: String, level: int) -> bool:
 	if not await _press_action(title):
 		return false
 	_check(game.hud.selected_mode == id, "mode selection")
-	_check(game.hud._practice_art._title == game.hud.Lettering.texture_for(id) and game.hud.start_button.text == "开始" + title,
-			"start lettering and accessible caption follow the selected mode")
+	_check(game.hud.start_button.text == "快速匹配" and title in game.hud.start_button.tooltip_text,
+			"quick match carries the selected mode")
 	if resize_check and level == 1:
 		var original := root.size
 		for extent: Vector2i in [Vector2i(960, 432), Vector2i(720, 450), Vector2i(480, 720), original]:
@@ -41,7 +41,7 @@ func _play(id: String, level: int) -> bool:
 				await _capture("%s_setup_%dx%d" % [id, extent.x, extent.y])
 	if level == 1:
 		await _capture(id + "_setup")
-	if not await _press_action("开始" + title):
+	if not await _start_trial_from_shop():
 		return false
 	game.suspended = false
 	_finish_countdown()

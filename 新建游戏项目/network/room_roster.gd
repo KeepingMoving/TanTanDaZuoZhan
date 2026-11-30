@@ -3,7 +3,7 @@ extends Container
 
 const GAP := 8.0
 const CARD_WIDTH := 108.0
-const CARD_HEIGHT := 102.0
+const CARD_HEIGHT := 113.0
 const MAX_COLUMNS := 5
 
 func _ready() -> void:
@@ -56,6 +56,7 @@ func _notification(what: int) -> void:
 
 class SeatCard extends Control:
 	const Catalog := preload("res://cosmetics/catalog.tres")
+	const Pavilion := preload("res://network/art/seat_pavilion.webp")
 	const INK := Color("#f2f7f3")
 	const GOLD := Color("#ffdaa0")
 	const MINT := Color("#9af1de")
@@ -71,7 +72,7 @@ class SeatCard extends Control:
 	var occupied := false
 	var online := true
 	var tint := SILVER
-	var halo := Color("#385e6d")
+	var prepared := false
 
 	func _init() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -85,6 +86,11 @@ class SeatCard extends Control:
 		_label(self_badge, "Self", 11, MINT)
 		host_badge.text = "房主"
 		self_badge.text = "我"
+		for badge in [host_badge, self_badge]:
+			var enamel := StyleBoxFlat.new()
+			enamel.bg_color = Color("#123947")
+			enamel.set_corner_radius_all(5)
+			badge.add_theme_stylebox_override("normal", enamel)
 		player_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 	func _label(label: Label, node_name: String, font_size: int, color: Color) -> void:
@@ -100,10 +106,9 @@ class SeatCard extends Control:
 	func display(player: Dictionary, host: bool, mine: bool) -> void:
 		occupied = not player.is_empty()
 		online = player.get("connected", true)
-		var prepared: bool = player.get("ready", false)
+		prepared = online and player.get("ready", false)
 		var product := Catalog.item(str(player.get("skin", ""))) if occupied else null
 		portrait = product.portrait if product and product.slot == "skin" else null
-		halo = product.preview_color.darkened(0.54) if portrait else Color("#365663")
 		host_badge.visible = occupied and host
 		self_badge.visible = occupied and mine
 		player_name.visible = occupied
@@ -111,8 +116,6 @@ class SeatCard extends Control:
 		status.text = ("已准备" if prepared else "待准备") if online else "掉线"
 		tint = (MINT if prepared else SILVER) if online else CORAL
 		if occupied:
-			frame.bg_color = Color("#164656") if mine else Color("#173749")
-			frame.border_color = GOLD if host else (Color("#7cd3cd") if mine else Color("#507a88"))
 			tooltip_text = " · ".join(PackedStringArray([player_name.text, status.text]))
 		else:
 			frame.bg_color = Color("#0f2e3caf")
@@ -130,31 +133,31 @@ class SeatCard extends Control:
 
 	func _arrange() -> void:
 		var middle := size.y * 0.5
-		player_name.position = Vector2(5, size.y - 47)
+		player_name.position = Vector2(5, roundf(size.y * 0.58))
 		player_name.size = Vector2(maxf(0.0, size.x - 10), 24)
-		status.position = Vector2(2, size.y - 24 if occupied else middle + 5)
+		status.position = Vector2(2, roundf(size.y * 0.78) if occupied else middle + 5)
 		status.size = Vector2(maxf(0.0, size.x - 4), 20)
-		host_badge.position = Vector2(4, 2)
-		host_badge.size = Vector2(31, 19)
-		self_badge.position = Vector2(size.x - 25, 2)
-		self_badge.size = Vector2(21, 19)
+		host_badge.position = Vector2(6, 5)
+		host_badge.size = Vector2(29, 16)
+		self_badge.position = Vector2(size.x - 25, 5)
+		self_badge.size = Vector2(19, 16)
 
 	func _draw() -> void:
-		draw_style_box(frame, Rect2(Vector2.ZERO, size))
 		var center := Vector2(size.x * 0.5, size.y * 0.5 - 11.0)
 		if not occupied:
+			draw_style_box(frame, Rect2(Vector2.ZERO, size))
 			draw_circle(center, 12, Color("#4b6b79"), false, 1, true)
 			draw_line(center - Vector2(5, 0), center + Vector2(5, 0), FADED, 1.3, true)
 			draw_line(center - Vector2(0, 5), center + Vector2(0, 5), FADED, 1.3, true)
 			return
-		var radius := clampf((size.y - 55) * 0.45, 19.0, 32.0)
-		center.y = (size.y - 47) * 0.5 + 2.0
-		draw_circle(center, radius + 2, Color("#102e40"), true, -1, true)
-		draw_circle(center, radius, halo, true, -1, true)
-		draw_arc(center, radius + 1, PI * 1.03, PI * 1.82, 20, Color("#d6e6d6a8"), 1.1, true)
+		# The portrait stands on the painted dais; the lower nameplate stays clear.
+		var finish := Color.WHITE if prepared else Color("#c7d3d3") if online else Color("#88959b")
+		draw_texture_rect(Pavilion, Rect2(Vector2.ZERO, size), false, finish)
+		var radius := minf(size.x * 0.225, size.y * 0.245)
+		center.y = size.y * 0.315
 		if portrait:
 			var source := portrait.get_size()
-			var extent := source * (radius * 2.22 / maxf(source.x, source.y))
+			var extent := source * (radius * 2.1 / maxf(source.x, source.y))
 			draw_texture_rect(portrait, Rect2(center - extent * 0.5, extent), false, Color.WHITE if online else Color("#b0b7bb"))
 		else:
 			draw_circle(center - Vector2(0, radius * 0.23), radius * 0.24, SILVER, true, -1, true)

@@ -20,8 +20,16 @@ func open(directory: String) -> bool:
 		if not filename.ends_with(".payout"):
 			continue
 		var batch := Files.read(outbox.path_join(filename))
-		if batch.get("version") != 1 or not batch.get("accounts") is Array or not batch.get("amount") is int:
+		if batch.get("version") == 1 and batch.get("accounts") is Array and batch.get("amount") is int:
+			var legacy := {}
+			for account: String in batch.accounts:
+				legacy[account] = _old_reward(batch.amount)
+			batch = {"version": 2, "awards": legacy}
+		if batch.get("version") != 2 or not batch.get("awards") is Dictionary:
 			return false
+		for award: Variant in batch.awards.values():
+			if not _valid_award(award):
+				return false
 		pending[filename.trim_suffix(".payout")] = batch
 	return true
 
@@ -83,7 +91,12 @@ func _valid_account(record: Dictionary, account: String) -> bool:
 		return false
 	if record.equipped.has("impact") and record.equipped.impact not in record.owned:
 		return false
-	return record.get("operations", {}) is Dictionary and record.get("rewards", {}) is Dictionary and record.get("revision", 0) is int
+	if not record.get("operations", {}) is Dictionary or not record.get("rewards", {}) is Dictionary or not record.get("revision", 0) is int:
+		return false
+	for receipt: Variant in record.get("rewards", {}).values():
+		if not (receipt is int and receipt >= 0) and not _valid_award(receipt):
+			return false
+	return true
 
 func profile(account: String) -> Dictionary:
 	var record := _account(account)
@@ -134,10 +147,21 @@ func _transact(record: Dictionary, action: String, item_id: String, op: String, 
 	next.operations[op] = {"item": item_id, "action": action, "code": code}
 	return code if _save(next) else "storage"
 
-func begin_payout(match_id: String, accounts: Array) -> void:
+static func _old_reward(amount: int) -> Dictionary:
+	return {"rank": 0, "finish": amount, "bonus": 0, "total": amount}
+
+static func _valid_award(award: Variant) -> bool:
+	if not award is Dictionary or not award.get("rank") is int or not award.get("finish") is int or not award.get("bonus") is int:
+		return false
+	return award.rank >= 0 and award.finish >= 0 and award.bonus >= 0 and award.get("total") == award.finish + award.bonus
+
+func begin_payout(match_id: String, accounts: Array, ranks := {}) -> void:
 	if accounts.is_empty() or pending.has(match_id):
 		return
-	pending[match_id] = {"version": 1, "accounts": accounts.duplicate(), "amount": Catalog.finish_reward}
+	var awards := {}
+	for account: String in accounts:
+		awards[account] = Catalog.match_reward(ranks.get(account, 0))
+	pending[match_id] = {"version": 2, "awards": awards}
 
 ## Save the sealed result before crediting its first participant. A crash after a
 ## partial payout replays the durable batch; each per-account receipt is unique.
@@ -148,19 +172,22 @@ func pay(match_id: String) -> Dictionary:
 		if not Files.write(path, batch):
 			return {}
 	var credited := {}
-	for account: String in batch.accounts:
+	for account: String in batch.awards:
 		var record := _account(account)
 		if record.is_empty():
 			continue
 		if not record.rewards.has(match_id):
 			var next := record.duplicate(true)
-			next.rewards[match_id] = batch.amount
-			next.coins += int(batch.amount)
+			var award: Dictionary = batch.awards[account]
+			next.rewards[match_id] = award
+			next.coins += int(award.total)
 			next.revision += 1
 			if not _save(next):
 				continue
-		credited[account] = batch.amount
-	if credited.size() == batch.accounts.size():
+			record = next
+		var receipt: Variant = record.rewards[match_id]
+		credited[account] = _old_reward(receipt) if receipt is int else receipt
+	if credited.size() == batch.awards.size():
 		if _directory.is_empty() or DirAccess.remove_absolute(path) == OK:
 			pending.erase(match_id)
 	return credited

@@ -69,10 +69,12 @@ func _run() -> void:
 					"button overflows card padding at %s" % size_to_test)
 			await _capture("intro_%dx%d" % [size_to_test.x, size_to_test.y])
 	_check(button.is_visible_in_tree(), "intro must contain a visible start button")
-	_click(button.get_global_rect().get_center())
+	if not await _start_trial_from_shop():
+		_finish()
+		return
 	game.suspended = false
 	_finish_countdown()
-	_check(game.screen == Game.Screen.PLAY, "start button did not enter play")
+	_check(game.screen == Game.Screen.PLAY, "wardrobe trial did not enter play")
 	if game.screen != Game.Screen.PLAY:
 		_finish()
 		return
@@ -124,6 +126,7 @@ func _run() -> void:
 	for i in range(game.round_state.tick, 10800):
 		game._physics_process(STEP)
 	_check(game.screen == Game.Screen.RESULT and game.round_state.seconds_left() == 0, "180-second result missing")
+	_check(game.account.profile.coins == 0 and not game.hud._earnings.visible, "offline trial completion leaves the wallet unchanged and shows no reward")
 	var seal := game.round_state.score
 	var second_window := PersonalRecord.new(game.account.storage)
 	_check(seal > 0 and second_window.score == seal and game.record.score == seal, "completed drum score survives reopening")
@@ -171,13 +174,26 @@ func _press_action(label: String) -> bool:
 	for button: Button in game.hud.find_children("*", "Button", true, false):
 		if button.text == label and button.is_visible_in_tree():
 			_click(button.get_global_rect().get_center())
-			if label == "开始" + ModeCatalog.title("drum") and game.screen == Game.Screen.INTRO:
-				var hovered := root.gui_get_hovered_control()
-				errors.append("Start click at %s over %s in %s, card %s" % [button.get_global_rect(),
-						hovered.get_path() if hovered else "outside", root.get_visible_rect(), game.hud.modal_card.get_global_rect()])
 			return true
 	errors.append("missing action: " + label)
 	return false
+
+func _start_trial_from_shop() -> bool:
+	if not await _press_action("商店与衣柜"):
+		return false
+	await process_frame
+	await process_frame
+	# The shop opens on a new offer. Switch to the closet to practise in the equipped outfit.
+	var closet := game.wardrobe.find_child("Page_closet", true, false) as Button
+	_click(closet.get_global_rect().get_center())
+	await process_frame
+	var trial := game.wardrobe.find_child("Trial", true, false) as Button
+	if trial == null or not trial.is_visible_in_tree():
+		errors.append("wardrobe trial button unavailable")
+		return false
+	_click(trial.get_global_rect().get_center())
+	_check(game.screen == Game.Screen.COUNTDOWN, "wardrobe trial started the selected mode")
+	return game.screen == Game.Screen.COUNTDOWN
 
 func _test_competitions() -> void:
 	game.tuning.practice_bot_count = Settings.practice_bot_count
@@ -200,7 +216,7 @@ func _test_competitions() -> void:
 			player_outfit = {"skin": "milk_mouse", "trail": "stars", "impact": "prism"}
 			game._open_wardrobe()
 			game._shop_action("try", player_outfit)
-		if not await _press_action("开始" + ModeCatalog.title("drum")):
+		elif not await _start_trial_from_shop():
 			return
 		game.suspended = false
 		_check(game.bots[0].profile == game.bots[0].PRESETS[level], "incorrect AI profile for " + label)

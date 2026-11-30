@@ -19,6 +19,12 @@ var _event_serial := 0
 var _recent_impacts: Array[Array] = []
 var _impact_serial := 0
 var _roster := PackedStringArray()
+var quick_bots: Array[RefCounted] = []
+var _first_bot := 0
+var _bump_rng := RandomNumberGenerator.new()
+var _next_bump_tick := 0
+
+const BOT_VIEW := Vector2(1152, 648)
 
 func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 		mode_id: String = "drum", existing_court: Court = null, layout_index := 0) -> void:
@@ -53,6 +59,53 @@ func make_bot(seat: int, difficulty: int, seed_value: int) -> RefCounted:
 	bot.configure(seat, difficulty, seed_value, tuning)
 	return bot
 
+func configure_quick_bots(first_seat: int, match_seed: int) -> void:
+	_first_bot = first_seat
+	_bump_rng.seed = match_seed
+	for seat in range(first_seat, rules.seats.size()):
+		var expert := seat == first_seat
+		var bot := make_bot(seat, 2 if expert else 1, match_seed + seat * 104729)
+		if expert:
+			# Keep the deeper route search, but give others time and space to react.
+			bot.profile = bot.profile.duplicate()
+			bot.profile.reaction_seconds *= 1.45
+			bot.profile.error_degrees = 6.0
+		bot.released.connect(_release_bot.bind(seat))
+		quick_bots.append(bot)
+
+func _step_quick_bots(delta: float) -> void:
+	for index in quick_bots.size():
+		var seat := _first_bot + index
+		quick_bots[index].step(delta, court, can_launch(seat), rules.seats[seat].combo, BOT_VIEW)
+
+func _release_bot(direction: Vector2, power: float, charge: float, seat: int) -> void:
+	if seat == _first_bot + 1 and rules.tick >= _next_bump_tick:
+		# An occasional nearby nudge instead of another perfect scoring shot.
+		if _bump_rng.randf() < 0.28:
+			var bump := _nearby_bump(seat, direction)
+			if not bump.is_zero_approx():
+				direction = bump
+				power = minf(power, 0.78)
+				charge = 0.0
+				_next_bump_tick = rules.tick + 7 * rules.ticks_per_second
+	submit_shot(seat, direction, power, charge)
+
+func _nearby_bump(seat: int, intended: Vector2) -> Vector2:
+	var origin := court.position_of(seat)
+	if mode == "escape" and origin.distance_to(variant_rules.center) > variant_rules.radius * 0.62:
+		return Vector2.ZERO
+	var closest := 200.0
+	var direction := Vector2.ZERO
+	for rival in court.seat_count():
+		if rival == seat or not court.is_seat_active(rival) or court.protection_of(rival) > 0.0:
+			continue
+		var offset := court.position_of(rival) - origin
+		var distance := offset.length()
+		if distance > 0.0 and distance < closest and intended.dot(offset / distance) > 0.55:
+			closest = distance
+			direction = offset / distance
+	return direction
+
 func can_launch(seat: int) -> bool:
 	return ready_ticks == 0 and not finished() and rules.can_launch(seat) and court.is_seat_active(seat) and (variant_rules == null or variant_rules.can_play(seat))
 
@@ -72,6 +125,7 @@ func advance(delta: float, handle_controls: Callable = Callable()) -> void:
 			court.set_ice(rules.is_ice())
 		if handle_controls.is_valid():
 			handle_controls.call(delta)
+		_step_quick_bots(delta)
 		court.step(delta)
 	if variant_rules != null:
 		variant_rules.after_step(court, delta, elapsed, left)
@@ -167,6 +221,7 @@ func snapshot(full: bool = true) -> Dictionary:
 	return frame
 
 func dispose() -> void:
+	quick_bots.clear()
 	if is_instance_valid(court) and court.transient_drum_hit.is_connected(_on_transient_hit):
 		court.transient_drum_hit.disconnect(_on_transient_hit)
 	if is_instance_valid(court) and court.seat_drum_hit.is_connected(_on_hit):

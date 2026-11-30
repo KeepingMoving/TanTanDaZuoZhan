@@ -1,7 +1,7 @@
 extends RefCounted
 ## Handles private account messages independently of room membership and public match frames.
 signal reply(peer: int, verb: String, payload: Dictionary)
-signal credited(account: String, match_id: String, amount: int)
+signal credited(account: String, match_id: String, reward: Dictionary)
 const Wallet := preload("res://profile/wallet_store.gd")
 var store := Wallet.new()
 var _crypto := Crypto.new()
@@ -92,8 +92,8 @@ func _publish(account: String, exclude := 0) -> void:
 		if peer != exclude and _bindings[peer] == account:
 			reply.emit(peer, "profile", view)
 
-func settle(match_id: String, recipients: Array) -> Dictionary:
-	store.begin_payout(match_id, recipients)
+func settle(match_id: String, ranks: Dictionary) -> Dictionary:
+	store.begin_payout(match_id, ranks.keys(), ranks)
 	return _pay(match_id) if store.pending.has(match_id) else {}
 
 func retry_payouts() -> void:

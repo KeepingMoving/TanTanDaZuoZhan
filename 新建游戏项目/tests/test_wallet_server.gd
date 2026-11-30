@@ -24,15 +24,105 @@ func _run() -> void:
 	if writer != null:
 		writer.close()
 	_disk_wallet(base)
+	_ranked_wallet(base.path_join("ranked"))
+	_pending_award(base.path_join("pending"))
+	_match_awards(false)
+	_match_awards(true)
 	_upgrade_starters(base)
 	_cached_starters(base.path_join("client"))
 	_qualifying_exit(false)
 	_qualifying_exit(true)
 	_authorized_session()
+	_quick_rewards()
 	for message in errors:
 		printerr("FAIL ", message)
 	print("WALLET_SERVER_ERRORS=", errors.size())
 	quit(0 if errors.is_empty() else 1)
+
+func _ranked_wallet(directory: String) -> void:
+	var store := Store.new()
+	_check(store.open(directory), "open ranked ledger")
+	var ranks := {}
+	for rank: int in [1, 2, 3, 4]:
+		ranks[("rank%d" % rank).sha256_text()] = rank
+	var accounts := ranks.keys()
+	store.begin_payout("ranked", accounts, ranks)
+	var sealed: Dictionary = store.pending.ranked.duplicate(true)
+	var paid := store.pay("ranked")
+	for i in accounts.size():
+		_check(paid[accounts[i]].total == [50, 40, 30, 20][i] and store.profile(accounts[i]).coins == [50, 40, 30, 20][i], "durable reward for rank %d" % (i+1))
+	var path := ProjectSettings.globalize_path(directory).path_join("payouts/ranked.payout")
+	# The last wallet had not been written when the authority stopped.
+	var last: String = accounts.back()
+	var wallet := ProjectSettings.globalize_path(directory).path_join("accounts/" + last + ".wallet")
+	var before := Records.read(wallet)
+	before.coins = 0
+	before.rewards.clear()
+	_check(Records.write(wallet, before) and Records.write(path, sealed), "seed interrupted ranked payments")
+	var restart := Store.new()
+	_check(restart.open(directory), "reopen ranked wallet")
+	restart.pay("ranked")
+	restart.begin_payout("ranked", accounts) # Re-delivery with different inputs must return the sealed receipts.
+	var replay := restart.pay("ranked")
+	for account: String in accounts:
+		_check(replay[account] == paid[account] and restart.profile(account).coins == paid[account].total, "ranked receipt survives restart and duplicate settlement")
+
+func _match_awards(quick: bool) -> void:
+	var lobby := Fixture.Lobby.new()
+	var accounts := []
+	for peer in range(10, 14):
+		var view := _login(lobby, peer, crypto.generate_rsa(2048))
+		accounts.append(view.account)
+		if quick:
+			lobby.request(peer, "quick_join")
+		elif peer == 10:
+			lobby.request(peer, "room_create")
+		else:
+			lobby.request(peer, "room_join", {"code": lobby.wire.last(10, "room").code})
+	if quick:
+		lobby.tick(30)
+	else:
+		for peer in range(10, 14):
+			lobby.request(peer, "room_ready", {"ready": true})
+		lobby.request(10, "room_start")
+	var id: String = lobby.wire.last(10, "match").id
+	var game = lobby.server._games[id]
+	lobby.tick(236)
+	var scores := [40000, 30000, 30000 if quick else 20000, 10000, 0, 0]
+	var ranks := [1, 2, 2 if quick else 3, 4]
+	var amounts := [50, 40, 40 if quick else 30, 20]
+	for i in game.seats.size():
+		game.sim.rules.seats[i].score = scores[i]
+	lobby.tick(5)
+	for i in accounts.size():
+		var result: Dictionary = lobby.wire.last(10 + i, "result")
+		var amount: int = amounts[i]
+		_check(result.get("reward") == amount and result.reward_detail.rank == ranks[i] and result.reward_detail.finish == 20
+				and not result.reward_pending and lobby.wire.last(10 + i, "profile").coins == amount,
+				"authoritative %s rank %d reward" % ["quick" if quick else "room", ranks[i]])
+	_check(lobby.server._economy.store._accounts.size() == accounts.size(), "only verified human accounts credited")
+	lobby.close()
+
+func _pending_award(directory: String) -> void:
+	var lobby := Fixture.Lobby.new()
+	var economy = lobby.server._economy
+	_check(economy.store.open(directory), "open disk-backed authority")
+	var profile := _login(lobby, 10, crypto.generate_rsa(2048))
+	for peer in range(10, 16):
+		lobby.request(peer, "queue_join")
+	var id: String = lobby.wire.last(10, "match").id
+	var staged := ProjectSettings.globalize_path(directory).path_join("payouts/" + id + ".payout.new")
+	_check(DirAccess.make_dir_absolute(staged) == OK, "simulate unwritable payout")
+	lobby.tick(240)
+	var pending: Dictionary = lobby.wire.last(10, "result").duplicate(true)
+	_check(pending.get("reward_pending", false) and pending.reward == 0 and pending.reward_detail.is_empty() and economy.store.profile(profile.account).coins == 0, "unwritten award never published as paid")
+	_check(DirAccess.remove_absolute(staged) == OK, "unblock payout storage")
+	economy.retry_payouts()
+	var confirmed: Dictionary = lobby.wire.last(10, "result")
+	_check(not confirmed.reward_pending and confirmed.reward_detail.total == confirmed.reward and confirmed.reward > 0, "pending result gains a confirmed receipt on retry")
+	var reopened := Store.new()
+	_check(reopened.open(directory) and reopened.profile(profile.account).coins == confirmed.reward, "awarded amount is already durable when seat receives confirmation")
+	lobby.close()
 
 func _disk_wallet(directory: String) -> void:
 	var store := Store.new()
@@ -201,6 +291,10 @@ func _qualifying_exit(empty_room: bool) -> void:
 		lobby.request(peer, "queue_join", {"mode": "escape"})
 	var info: Dictionary = lobby.wire.last(10, "match")
 	var game = lobby.server._games[info.id]
+	var receipts: Array[Dictionary] = []
+	lobby.server._economy.credited.connect(func(account: String, match_id: String, reward: Dictionary):
+		if account == view.account and match_id == info.id:
+			receipts.append(reward))
 	# Cause a normal last-life ring crossing for the local account.
 	lobby.tick(1)
 	game.sim.variant_rules.lives[0] = 1
@@ -213,7 +307,8 @@ func _qualifying_exit(empty_room: bool) -> void:
 	for peer in range(11, 16 if empty_room else 15):
 		lobby.request(peer, "leave")
 	lobby.tick(2)
-	_check(lobby.wire.last(10, "profile").coins == 20 and not lobby.server._games.has(info.id), "departed spectator credited after finish")
+	_check(receipts.size() == 1 and receipts[0].finish == 20 and lobby.wire.last(10, "profile").coins == receipts[0].total and not lobby.server._games.has(info.id),
+			"departed spectator credited once at their sealed finishing rank")
 	lobby.close()
 
 func _authorized_session() -> void:
@@ -248,4 +343,16 @@ func _authorized_session() -> void:
 	lobby.tick(240)
 	lobby.request(20, "profile_get")
 	_check(lobby.wire.last(20, "profile").coins == 0 and not view.is_empty(), "active withdrawal earns zero")
+	lobby.close()
+
+func _quick_rewards() -> void:
+	var lobby := Fixture.Lobby.new()
+	var profile := _login(lobby, 10, crypto.generate_rsa(2048))
+	var payouts: Array[String] = []
+	lobby.server._economy.credited.connect(func(account: String, _id: String, _receipt: Dictionary): payouts.append(account))
+	lobby.request(10, "quick_join")
+	lobby.tick(30 + 240)
+	var result := lobby.wire.last(10, "result")
+	_check(result.get("reward", 0) > 0 and result.reward == result.reward_detail.total and payouts == [profile.account],
+			"only the real participant in a five-bot quick match is paid")
 	lobby.close()
