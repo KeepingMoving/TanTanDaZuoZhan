@@ -24,8 +24,8 @@ func _run() -> void:
 func _exercise_routes() -> void:
 	if not await _press("跳过") or not await _press("快速匹配"):
 		return
-	if not _check(game.screen == Game.Screen.TUTORIAL and game.wire == null and game.simulation == null,
-			"home queue teaches before contacting the server or creating a live match"):
+	if not _check(game.screen == Game.Screen.TUTORIAL and game.wire == null and game.court.seat_count() == 4,
+			"home queue opens its four-seat coaching match before contacting the matchmaking server"):
 		return
 	if not await _press("跳过") or not await _until(func(): return game.screen == Game.Screen.NET_MATCH, "drum queue after lesson"):
 		return

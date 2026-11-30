@@ -567,7 +567,9 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	_art.add_theme_stylebox_override("panel", _surface(Color("#fffcf0"), 16, true, Color("#e3c389")))
 	_headline.add_theme_color_override("font_color", Color("#815020"))
 	_description.add_theme_color_override("font_color", Color("#624429"))
-	_show_card("在线结算" if _online_seat >= 0 else "自由练习", "第 %d 名" % my_rank, summary, winner, "再来一局")
+	var heading := "在线结算" if _online_seat >= 0 else "自由练习"
+	var warmup := end_reason == "warmup"
+	_show_card("热身完成" if warmup else heading, "第 %d 名" % my_rank, summary, winner, "快速匹配" if warmup else "再来一局")
 	if entering:
 		_animate_sheet(true)
 
@@ -658,7 +660,7 @@ func _animate_card() -> void:
 	_entry_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_entry_tween.tween_property(_menu, "modulate:a", 1.0, 0.16)
 
-func show_play(layout_index := 0) -> void:
+func show_play(layout_index := 0, warmup := false) -> void:
 	_set_home(false)
 	_boutique.hide()
 	_mode_buttons.hide()
@@ -684,6 +686,8 @@ func show_play(layout_index := 0) -> void:
 	_pickup_timer.paused = false
 	_pickup_box.hide()
 	update_items(0.0, 0.0)
+	if warmup:
+		_notice("热身开始，自由击鼓！")
 
 func show_mode_hint(mode: String, learned_steps := 0) -> void:
 	match mode:

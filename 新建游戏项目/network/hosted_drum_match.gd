@@ -14,6 +14,7 @@ var variant_rules: RefCounted
 var _owns_court: bool
 var rules: Rules
 var ready_ticks: int
+var automatic_spawns := true
 var tuning: Tuning
 var _recent_hits: Array[Dictionary] = []
 var _event_serial := 0
@@ -114,14 +115,16 @@ func _nearby_bump(seat: int, intended: Vector2) -> Vector2:
 func can_launch(seat: int) -> bool:
 	return ready_ticks == 0 and not finished() and rules.can_launch(seat) and court.is_seat_active(seat) and (variant_rules == null or variant_rules.can_play(seat))
 
-func advance(delta: float, handle_controls: Callable = Callable()) -> void:
+## A guided match can hold the mode clock at a playable moment while physics,
+## cooldowns and every participant's inputs continue on the normal fixed tick.
+func advance(delta: float, handle_controls: Callable = Callable(), mode_time := -1.0) -> void:
 	if ready_ticks > 0:
 		ready_ticks -= 1
 		return
 	if finished():
 		return
 	rules.advance_tick()
-	var elapsed := float(rules.tick) / rules.ticks_per_second
+	var elapsed := mode_time if mode_time >= 0.0 else float(rules.tick) / rules.ticks_per_second
 	var left := maxf(0.0, rules.round_seconds - elapsed)
 	if variant_rules != null:
 		variant_rules.before_step(court, delta, elapsed, left)
@@ -131,7 +134,7 @@ func advance(delta: float, handle_controls: Callable = Callable()) -> void:
 		if handle_controls.is_valid():
 			handle_controls.call(delta)
 		_step_quick_bots(delta)
-		court.step(delta)
+		court.step(delta, automatic_spawns)
 	if variant_rules != null:
 		variant_rules.after_step(court, delta, elapsed, left)
 

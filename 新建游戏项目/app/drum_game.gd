@@ -15,6 +15,7 @@ const PersonalRecord := preload("res://profile/personal_record.gd")
 const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const GameMusic := preload("res://audio/game_music.gd")
+const FirstShot := preload("res://tutorial/first_shot.gd")
 
 enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE, TUTORIAL }
 
@@ -46,6 +47,8 @@ var record: PersonalRecord
 var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _practice_trial := {}
+var _first_warmup := false
+var _warm_charged_launch := -1
 var _room_guide := ""
 var _room_guide_step := 0
 var _room_steps := []
@@ -72,7 +75,7 @@ func _ready() -> void:
 	sling.aim_changed.connect(_on_aim_changed)
 	court.pair_bumped.connect(_on_pair_bump)
 	court.effects_changed.connect(hud.update_items)
-	court.item_collected.connect(hud.show_pickup)
+	court.item_collected.connect(_on_pickup)
 	hud.start_requested.connect(_start_quick_match)
 	hud.nickname_submitted.connect(_rename_player)
 	hud.mode_selected.connect(_show_intro)
@@ -104,36 +107,49 @@ func _teach_mode_before(mode: String, proceed: Callable) -> void:
 func _show_first_shot(mode: String, proceed: Callable) -> void:
 	var previous := screen
 	screen = Screen.TUTORIAL
+	sling.cancel()
 	hud.hide()
-	court.hide()
+	court.show()
 	if previous == Screen.NET_LOBBY:
 		lobby.cover_menu(true)
 	get_viewport().gui_release_focus()
-	music.play_group("lobby" if mode == "basic" else mode)
+	music.play_group("drum" if mode == "basic" else mode)
 	var layer := CanvasLayer.new()
 	layer.name = "FirstShotLayer"
 	layer.layer = 22
 	add_child(layer)
-	var lesson: Control = load("res://tutorial/first_shot.gd").new()
+	var lesson := FirstShot.new()
 	lesson.name = "FirstShot"
-	lesson.call(&"configure", StringName(mode), account.mode_lesson_steps(mode))
+	lesson.configure(StringName(mode), account.mode_lesson_steps(mode), court, camera, tuning, account.nickname, _practice_outfit())
 	if mode != "basic":
-		lesson.connect(&"step_learned", account.remember_mode_step.bind(mode, int(lesson.call(&"step_count"))))
-	lesson.connect(&"finished", _finish_first_shot.bind(layer, mode, previous, proceed), CONNECT_ONE_SHOT)
+		lesson.step_learned.connect(account.remember_mode_step.bind(mode, lesson.step_count()))
+	lesson.finished.connect(_finish_first_shot.bind(layer, lesson, mode, previous, proceed), CONNECT_ONE_SHOT)
 	layer.add_child(lesson)
 	lesson.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _finish_first_shot(layer: CanvasLayer, mode: String, previous: Screen, proceed: Callable) -> void:
+func _finish_first_shot(layer: CanvasLayer, lesson: FirstShot, mode: String, previous: Screen, proceed: Callable) -> void:
 	# The dismissal may originate in a GUI mouse, touch, or keyboard event.
 	# Consume it before exposing the Start button underneath.
 	get_viewport().set_input_as_handled()
+	var warmup := lesson.take_warmup()
 	layer.hide()
 	layer.process_mode = Node.PROCESS_MODE_DISABLED
 	layer.queue_free()
 	remove_child(layer)
 	if mode != "basic":
 		account.finish_mode_lesson(mode)
+	if warmup:
+		simulation = warmup
+		_first_warmup = true
+		if warmup.rules.best_combo >= 2:
+			account.remember_mode_step(1, "drum", 2)
+		hud.show()
+		hud.set_online_seat(-1)
+		_play_local_match(FirstShot.Lane.MATCH_SEED)
+		return
 	screen = previous
+	court.reset_court()
+	_frame_court(0.0, true)
 	court.show()
 	hud.visible = screen != Screen.NET_LOBBY
 	if screen == Screen.NET_LOBBY:
@@ -379,6 +395,9 @@ func _restart() -> void:
 	if screen == Screen.NET_RESULT:
 		_display_lobby()
 		lobby.replay_from_match()
+	elif screen == Screen.RESULT and _first_warmup:
+		_show_setup()
+		_start_quick_match()
 	else:
 		start_round()
 
@@ -397,6 +416,8 @@ func _exit_tree() -> void:
 		wire.queue_free()
 
 func _clear_practice() -> void:
+	_first_warmup = false
+	_warm_charged_launch = -1
 	bots.clear()
 	world.clear()
 	if simulation:
@@ -423,6 +444,9 @@ func start_round() -> void:
 		var impact := bot_impacts[index] if index < bot_impacts.size() else Catalog.DEFAULT_IMPACT
 		court.set_seat_outfit(index + 1, bot_skins[index], trail, impact)
 	_practice_trial.clear()
+	_play_local_match(match_seed)
+
+func _play_local_match(match_seed: int) -> void:
 	simulation.drum_scored.connect(_on_drum_hit)
 	simulation.unscored_drum_struck.connect(_on_bumper)
 	round_state = simulation.rules
@@ -437,16 +461,18 @@ func start_round() -> void:
 		bot.aim_changed.connect(_bot_aim.bind(seat))
 		bot.released.connect(_submit_launch.bind(seat))
 		bots.append(bot)
-	_frame_court(0.0, true)
+	if not _first_warmup:
+		_frame_court(0.0, true)
 	manual_pause = false
 	countdown_ticks = simulation.ready_ticks
 	screen = Screen.COUNTDOWN if countdown_ticks > 0 else Screen.PLAY
-	music.play_group(simulation.mode, true)
+	music.play_group(simulation.mode, not _first_warmup)
 	standings_dirty = false
 	hud.hide_paused()
-	hud.show_play(layout_index)
+	hud.set_playing_mode(simulation.mode)
+	hud.show_play(court.layout_index, _first_warmup)
 	hud.show_mode_hint("")
-	hud.show_countdown(tuning.ready_seconds)
+	hud.show_countdown(ceili(float(countdown_ticks) / Engine.physics_ticks_per_second))
 	hud.update_standings(simulation.standings())
 	_update_status()
 	if simulation.mode == "escape":
@@ -502,8 +528,9 @@ func _physics_process(delta: float) -> void:
 		var table := simulation.standings()
 		hud.update_standings(table)
 		var points := _my_score(table)
-		record.finish(simulation.mode, points)
-		hud.show_result(points, round_state.best_combo, state.get("reason", ""))
+		if not _first_warmup:
+			record.finish(simulation.mode, points)
+		hud.show_result(points, round_state.best_combo, "warmup" if _first_warmup else state.get("reason", ""))
 		return
 	if round_state.has_launched and round_state.tick <= round_state.next_launch_tick:
 		var duration := maxf(1.0, ceili(tuning.cooldown_seconds * Engine.physics_ticks_per_second))
@@ -569,7 +596,8 @@ func _show_setup() -> void:
 func _on_viewport_resized() -> void:
 	# The gesture anchor belongs to the old screen coordinates.
 	sling.cancel()
-	_frame_court(0.0, true)
+	if screen != Screen.TUTORIAL:
+		_frame_court(0.0, true)
 
 
 func _frame_court(delta: float, snap: bool) -> void:
@@ -658,6 +686,8 @@ func _submit_launch(direction: Vector2, power: float, charge: float, seat: int) 
 	if not simulation.submit_shot(seat, direction, power, charge):
 		return
 	if seat == 0:
+		if _first_warmup:
+			_warm_charged_launch = round_state.seats[0].launches if is_equal_approx(power, 1.0) and is_equal_approx(charge, 1.0) else -1
 		hud.play_launch()
 		_update_status()
 
@@ -677,6 +707,10 @@ func _on_pair_bump(first: int, second: int, closing_speed: float) -> void:
 	if screen == Screen.PLAY and (first == 0 or second == 0):
 		hud.ball_bump(closing_speed)
 
+func _on_pickup(kind: StringName) -> void:
+	if screen != Screen.TUTORIAL:
+		hud.show_pickup(kind)
+
 func _on_bumper(seat: int, point: Vector2) -> void:
 	if screen != Screen.PLAY:
 		return
@@ -694,6 +728,11 @@ func _on_drum_hit(seat: int, drum_index: int, combo: int, points: int) -> void:
 		court.show_hit(drum_index, combo, points)
 		standings_dirty = true
 		if seat == 0:
+			if _first_warmup and account.needs_mode_lesson("drum"):
+				if combo >= 2:
+					account.remember_mode_step(1, "drum", 2)
+				if account.mode_lesson_steps("drum") == 1 and _warm_charged_launch == round_state.seats[0].launches:
+					account.remember_mode_step(2, "drum", 2)
 			hud.hit_feedback(combo, points)
 			_update_status()
 		else:

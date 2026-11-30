@@ -473,7 +473,7 @@ func set_ice(enabled: bool) -> void:
 			ball.view.place(ball.center)
 
 
-func step(delta: float) -> void:
+func step(delta: float, automatic_spawns := true) -> void:
 	if delta <= 0.0 or _active_balls.is_empty():
 		return
 	_impact_clock += delta
@@ -484,13 +484,14 @@ func step(delta: float) -> void:
 			_exit_ball(ball)
 		_advance_effects(ball, delta)
 		ball.velocity = ball.velocity.move_toward(Vector2.ZERO, half_drag)
-	if _shared_spawns:
+	if automatic_spawns and _shared_spawns:
 		_spawn_clock += delta
 		if _spawn_clock + 0.000001 >= _config.pickup_interval:
 			_spawn_clock -= _config.pickup_interval
 			_advance_spawn_origin()
-	pickups.advance(delta, position_of(_spawn_origin), _can_spawn_pickup, _pickup_fallback_area())
-	if _single_use:
+	if automatic_spawns:
+		pickups.advance(delta, position_of(_spawn_origin), _can_spawn_pickup, _pickup_fallback_area())
+	if automatic_spawns and _single_use:
 		_drum_clock += delta
 		if _drum_clock + 0.000001 >= _config.transient_drum_interval:
 			_drum_clock -= _config.transient_drum_interval

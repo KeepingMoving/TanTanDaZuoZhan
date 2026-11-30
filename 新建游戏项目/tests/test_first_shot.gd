@@ -2,9 +2,10 @@ extends "res://tests/test_drum_game.gd"
 ## Exercise the first visit through the same viewport input used by real players.
 
 const Lesson := preload("res://tutorial/first_shot.gd")
-const Court := preload("res://arena/drum_court.gd")
+const Match := preload("res://network/hosted_drum_match.gd")
 
 var profiles := "user://test_runs/first_shot_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+var roster := PackedStringArray()
 
 
 func _run() -> void:
@@ -12,13 +13,18 @@ func _run() -> void:
 	await _open("complete")
 	await _play_lesson()
 	await _reopen_in_lobby("complete")
+	# Another player skipped the opening match and still needs both objectives of each mode.
+	await _open("novice")
+	var opening_skip := _lesson().find_child("SkipLesson", true, false) as Button
+	_click(opening_skip.get_global_rect().get_center())
+	await process_frame
 	for mode in ["drum", "paint", "escape"]:
 		await _practice_lesson(mode)
-		await _reopen_in_lobby("complete")
+		await _reopen_in_lobby("novice")
 		_check(not game.account.needs_mode_lesson(mode), "mode completion survives a fresh scene: " + mode)
 		if await _open_trial(mode):
 			_check(game.screen == Game.Screen.COUNTDOWN and _lesson() == null, "repeat trial enters gameplay: " + mode)
-		await _reopen_in_lobby("complete")
+		await _reopen_in_lobby("novice")
 	await _open("skip")
 	await _skip_lesson()
 	await _reopen_in_lobby("skip")
@@ -105,10 +111,16 @@ func _play_lesson() -> void:
 	if lesson == null:
 		return
 	var skip := lesson.find_child("SkipLesson", true, false) as Button
-	var court := lesson.find_child("LessonCourt", true, false) as Court
-	if skip == null or court == null:
-		_check(false, "lesson needs a skip button and a real practice court")
+	var court := game.court
+	if skip == null:
+		_check(false, "lesson needs a skip button")
 		return
+	var match_before: Match = lesson._lane.match_state
+	var local_ball := court._balls[0].view
+	_check(match_before.court == court and court.is_visible_in_tree(), "first shot uses the visible main scene court")
+	var bot_start := PackedVector2Array()
+	for seat in range(1, court.seat_count()):
+		bot_start.append(court.position_of(seat))
 	var wallet := game.account.profile.duplicate(true)
 	_check(skip.is_visible_in_tree(), "skipping is possible before the first shot")
 	await _capture("01_第一次起手")
@@ -119,6 +131,8 @@ func _play_lesson() -> void:
 				"an idle player receives a stronger visual hint without advancing")
 	else:
 		_check(false, "idle hint missing")
+	_check_coaches(match_before, bot_start)
+	await _capture("01b_等待时的示范与陪练")
 	_click(start)
 	await process_frame
 	_check(lesson.phase == Lesson.Phase.AIM, "a tap without pulling leaves the lesson ready")
@@ -133,17 +147,73 @@ func _play_lesson() -> void:
 	_mouse_motion(start + Vector2.DOWN * pull)
 	_mouse_button(start + Vector2.DOWN * pull, false)
 	_check(lesson.phase == Lesson.Phase.FLIGHT, "a real off-target release moves the ball")
+	# A coach's impact may arrive in the same physics step as the player's miss.
+	match_before.drum_scored.emit(2, court.drum_positions.find(lesson.goal_point()), 1, 10)
+	_check(lesson.phase == Lesson.Phase.FLIGHT, "another seat's impact never credits the local shot")
 	await _wait_for_phase(lesson, Lesson.Phase.AIM, 3.0)
-	_check(lesson.phase == Lesson.Phase.AIM and lesson.step_index == 0, "a miss offers another shot")
+	_check(lesson.phase == Lesson.Phase.AIM and lesson.step_index == 0 and lesson._lane.match_state == match_before
+			and match_before.rules.seats[0].launches >= 1, "a miss offers another shot in the same ongoing match")
 	await _launch_at_goal(lesson, false)
 	_check(lesson.phase == Lesson.Phase.FLIGHT, "completion waits for the physical impact")
+	var suspended_at := court.ball_position
+	var suspended_tick := match_before.rules.tick
+	lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	for frame in 20:
+		lesson._physics_process(1.0 / Engine.physics_ticks_per_second)
+	_check(lesson.phase == Lesson.Phase.FLIGHT and court.ball_position == suspended_at
+			and match_before.rules.tick == suspended_tick, "backgrounding in flight suspends the whole practice match")
+	lesson.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	await _wait_for_phase(lesson, Lesson.Phase.HIT, 3.0)
-	_check(lesson.phase == Lesson.Phase.HIT, "actual drum contact triggers the success feedback")
+	_check(lesson.phase == Lesson.Phase.HIT, "resuming the same flight reaches a real drum and triggers feedback")
 	await _capture("02_第一声鼓点")
-	_check(await _wait_for(func(): return game.screen == Game.Screen.INTRO, 3.0) and game.hud.start_button.is_visible_in_tree(),
-			"finishing enters the lobby without another button")
+	if not await _wait_for(func(): return game.screen == Game.Screen.PLAY, 3.0):
+		_check(false, "finishing the opening shot should lift the guide and continue an active warm-up")
+		return
+	_check(game.simulation == match_before and game.court._balls[0].view == local_ball and game.court.seat_count() == 4,
+			"the first shot continues in place with the same match, player and three coaches")
+	await _capture("03_原场自由热身")
+	_check(await _wait_for(func(): return match_before.can_launch(0), 3.0), "control becomes available in free play")
+	var launches := match_before.rules.seats[0].launches
+	var anchor := root.get_visible_rect().size * Vector2(0.48, 0.57)
+	_touch(anchor, true)
+	_touch(anchor - Vector2(130, 0), false)
+	_check(match_before.rules.seats[0].launches == launches + 1, "a real touch shot moves the same player in the warm-up")
+	if await _wait_for(func(): return game.screen == Game.Screen.RESULT, 39.0):
+		await _capture("04_热身结算")
+		_check(game.hud._change.is_visible_in_tree() and game.hud._change.text == "返回大厅",
+				"the player can return to the lobby from the warm-up result")
+		if await _press_action("快速匹配"):
+			var learned := _lesson()
+			_check(game.screen == Game.Screen.TUTORIAL and learned != null and learned.lesson_mode == &"drum"
+					and learned.step_index == 1,
+					"quick match from warm-up teaches only the charge step after a real combo")
+	else:
+		_check(false, "the finite warm-up reaches its result after the final whistle")
 	_check(game.wire == null and game.record.score == 0 and game.account.profile == wallet,
 			"learning the shot has no wallet, record or network side effects")
+
+
+func _check_coaches(match_state: Match, before: PackedVector2Array) -> void:
+	var court := match_state.court
+	_check(court.seat_count() == 4 and match_state.rules.seats.size() == 4,
+			"each training match has the local player and three active coach seats")
+	var names := PackedStringArray()
+	var skins := PackedStringArray()
+	var moving := 0
+	for seat in range(1, court.seat_count()):
+		var avatar := court._balls[seat].view
+		if seat <= before.size() and court.position_of(seat).distance_to(before[seat - 1]) > 1.0 and match_state.rules.seats[seat].launches > 0:
+			moving += 1
+		_check(not avatar.display_name.is_empty() and not names.has(avatar.display_name),
+				"each training opponent has a distinct displayed name")
+		names.append(avatar.display_name)
+		if not skins.has(avatar.skin_id):
+			skins.append(avatar.skin_id)
+	_check(moving >= 2, "at least two real coaches fired and moved while the player was idle")
+	_check(skins.size() >= 2, "training opponents wear distinguishable outfits")
+	if roster.is_empty():
+		roster = names
+	_check(names == roster, "the training roster is stable between visits and modes")
 
 
 func _skip_lesson() -> void:
@@ -151,12 +221,24 @@ func _skip_lesson() -> void:
 	if lesson == null:
 		_check(false, "skip case starts on a new tutorial")
 		return
+	var old_anchor := root.get_visible_rect().size * Vector2(0.5, 0.55)
+	_mouse_button(old_anchor, true)
+	_mouse_motion(old_anchor - Vector2(140, 0))
 	await _resize_window(Vector2i(640, 360))
+	_mouse_button(root.get_visible_rect().size * 0.5, false)
+	_check(lesson.phase == Lesson.Phase.AIM,
+			"resizing mid-drag cancels the stale gesture instead of firing into the new view")
 	var skip := lesson.find_child("SkipLesson", true, false) as Button
 	if skip == null:
 		_check(false, "skip action missing")
 		return
 	_check(root.get_visible_rect().encloses(skip.get_global_rect()), "skip remains on screen in a small window")
+	var view := game.court.get_global_transform_with_canvas()
+	for point: Vector2 in [game.court.ball_position, lesson.goal_point()]:
+		var screen_point := view * point
+		_check(root.get_visible_rect().has_point(screen_point) and not skip.get_global_rect().has_point(screen_point),
+				"the player and current target stay visible and outside the skip hit area in a small viewport")
+	await _capture("05_小屏场内引导")
 	var point := root.get_visible_rect().size * Vector2(0.50, 0.57)
 	_touch(point, true)
 	_touch(point - Vector2(0.20 * root.get_visible_rect().size.y, 0), false)
@@ -196,7 +278,7 @@ func _open_trial(mode: String) -> bool:
 
 
 func _launch_at_goal(lesson: Lesson, finger: bool, charge := false) -> void:
-	var court := lesson.find_child("LessonCourt", true, false) as Court
+	var court := game.court
 	var direction := court.ball_position.direction_to(lesson.goal_point())
 	var viewport_size := root.get_visible_rect().size
 	var anchor := viewport_size * Vector2(0.50, 0.55)
@@ -220,17 +302,28 @@ func _practice_lesson(mode: String) -> void:
 	if lesson == null:
 		_check(false, "first trial did not open mode lesson: " + mode)
 		return
-	_check(lesson.lesson_mode == StringName(mode) and game.wire == null and game.simulation == null,
-			"standalone lesson follows the actual trial route for " + mode)
-	var court := lesson.find_child("LessonCourt", true, false) as Court
+	var court := game.court
+	var same_match: Match = lesson._lane.match_state
+	_check(lesson.lesson_mode == StringName(mode) and game.wire == null and same_match.court == court
+			and court.is_visible_in_tree() and court.appearance_mode == mode,
+			"the lesson runs on the actual selected practice court: " + mode)
+	var bot_start := PackedVector2Array()
+	for seat in range(1, court.seat_count()):
+		bot_start.append(court.position_of(seat))
+	await create_timer(1.9).timeout
+	_check_coaches(same_match, bot_start)
+	_check(lesson.step_index == 0 and lesson.phase == Lesson.Phase.AIM, "coach play cannot complete the player's objective")
 	var drums: Array[int] = []
 	var pickups: Array[StringName] = []
 	var exits: Array[int] = []
 	var bumps: Array[float] = []
-	court.seat_drum_hit.connect(func(_seat: int, drum: int) -> void: drums.append(drum))
-	court.seat_item_collected.connect(func(_seat: int, kind: StringName) -> void: pickups.append(kind))
+	court.seat_drum_hit.connect(func(seat: int, drum: int) -> void:
+		if seat == 0: drums.append(drum))
+	court.seat_item_collected.connect(func(seat: int, kind: StringName) -> void:
+		if seat == 0: pickups.append(kind))
 	court.seat_exited.connect(func(seat: int) -> void: exits.append(seat))
-	court.pair_bumped.connect(func(_a: int, _b: int, speed: float) -> void: bumps.append(speed))
+	court.pair_bumped.connect(func(a: int, b: int, speed: float) -> void:
+		if (a == 0 and b == 1) or (a == 1 and b == 0): bumps.append(speed))
 	var steps: Array[int] = []
 	lesson.step_learned.connect(func(completed: int) -> void: steps.append(completed))
 	var count := 2
@@ -238,9 +331,16 @@ func _practice_lesson(mode: String) -> void:
 		if not await _wait_for(func(): return is_instance_valid(lesson) and lesson.step_index == index and lesson.phase == Lesson.Phase.AIM, 3.0):
 			_check(false, "next objective did not open: %s %d" % [mode, index])
 			return
+		_check(lesson._lane.match_state == same_match and same_match.court == court, "the same match survives every objective")
 		await _capture("%s_%d_目标" % [mode, index + 1])
 		if index == 0 and mode == "escape":
 			var initial_lives: int = lesson._lane.escape.lives[0]
+			# Run beyond an entire regulation escape match at the engine's fixed step.
+			for tick in 95 * Engine.physics_ticks_per_second:
+				lesson._physics_process(1.0 / Engine.physics_ticks_per_second)
+			_check(lesson.phase == Lesson.Phase.AIM and steps.is_empty() and not same_match.finished()
+					and lesson._lane.escape.lives[0] == initial_lives,
+					"waiting for help past the normal round clock does not end the lesson or cost a life")
 			var position_before := court.ball_position
 			var anchor := root.get_visible_rect().size * 0.5
 			_touch(anchor, true)
