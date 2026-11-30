@@ -149,9 +149,11 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	var runners: Array[Client] = friends if first else public_team
 	var paint_id: String = painters[0].latest("match").id
 	var escape_id: String = runners[0].latest("match").id
-	var opening: Dictionary = runners[0].latest("match").snapshot.mode_state
+	var escape_snapshot: Dictionary = runners[0].latest("match").snapshot
+	var opening: Dictionary = escape_snapshot.mode_state
 	if not _check(is_equal_approx(opening.radius, Vector2(opening["size"]).length() * 0.5)
-			and opening.stage == 1 and opening.next_radius < opening.radius, "full-map opening and first destination replicated"):
+			and escape_snapshot.left == (90 if full_length else 7) and opening.phase == "shrinking"
+			and opening.stage == 1 and opening.next_radius < opening.radius, "authoritative escape clock and first shrinking destination"):
 		return false
 	if not await _until(func(): return _playing(painters[0], paint_id) and _playing(runners[0], escape_id), "game clocks began"):
 		return false

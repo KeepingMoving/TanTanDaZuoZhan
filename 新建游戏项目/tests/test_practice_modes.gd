@@ -47,24 +47,28 @@ func _play(id: String, level: int) -> bool:
 	if game.screen != Game.Screen.PLAY:
 		return false
 	_check(game.court.seat_count() == 7 and game.bots.size() == 6 and game.simulation.mode == id, "seven correct seats")
+	var limit := 90 if id == "escape" else 180
+	_check(game.round_state.seconds_left() == limit and game.hud._pause_progress.max_value == limit, "mode clock and pause progress")
+	if id == "escape":
+		_check(game.hud._time.text == "01:30" and game.hud._phase.text == "安全圈收缩", "逃生开场时钟和缩圈提示")
 	var bot_outfits := _check_practice_outfits(game.account.profile.equipped)
 	var origin := root.get_visible_rect().size * Vector2(0.48, 0.6)
 	_touch(origin, true)
 	_touch(origin - Vector2(root.get_visible_rect().size.y * 0.22, 0), false)
 	_check(game.round_state.has_launched, "normal touchscreen launch")
 	var watched := false
-	for step in game.tuning.round_seconds * 60:
+	for step in limit * 60:
 		if game.screen == Game.Screen.RESULT:
 			break
 		game._physics_process(STEP)
 		if level == 1 and step == 1100:
 			await _capture(id + "_practice")
 		if id == "escape" and level == 1:
-			if step == 26 * 60:
+			if step == 1:
 				await _capture("escape_next_ring")
-			elif step == 50 * 60:
+			elif step == 8 * 60:
 				await _capture("escape_first_shrink")
-			elif step == 109 * 60:
+			elif step == 42 * 60:
 				await _capture("escape_cloud_bank")
 		if step == 119:
 			await _press_action("暂停")

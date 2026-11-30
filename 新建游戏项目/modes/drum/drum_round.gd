@@ -3,6 +3,7 @@ extends RefCounted
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
 
 var config: Tuning
+var round_seconds: int
 var ticks_per_second: int
 var tick: int = 0
 class PlayerScore:
@@ -29,6 +30,7 @@ var next_launch_tick: int:
 
 func _init(tuning: Tuning, physics_rate: int, seat_count: int = 1) -> void:
 	config = tuning
+	round_seconds = tuning.round_seconds
 	ticks_per_second = physics_rate
 	for i in maxi(1, seat_count):
 		seats.append(PlayerScore.new())
@@ -40,15 +42,15 @@ func advance_tick() -> void:
 
 
 func seconds_left() -> int:
-	return ceili(float(config.round_seconds * ticks_per_second - tick) / ticks_per_second)
+	return ceili(float(round_seconds * ticks_per_second - tick) / ticks_per_second)
 
 
 func is_ice() -> bool:
-	return tick >= (config.round_seconds - config.ice_seconds) * ticks_per_second
+	return tick >= (round_seconds - config.ice_seconds) * ticks_per_second
 
 
 func finished() -> bool:
-	return tick >= config.round_seconds * ticks_per_second
+	return tick >= round_seconds * ticks_per_second
 
 
 func can_launch(seat: int = 0) -> bool:

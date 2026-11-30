@@ -36,6 +36,8 @@ func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 	rules = Rules.new(config, tick_rate, seats)
 	ready_ticks = config.ready_seconds * tick_rate
 	variant_rules = Modes.make_rules(mode, config, seats)
+	if mode == "escape":
+		rules.round_seconds = variant_rules.duration
 	if variant_rules != null:
 		variant_rules.start(court, seed_value)
 		court.transient_drum_hit.connect(_on_transient_hit)
@@ -62,7 +64,7 @@ func advance(delta: float, handle_controls: Callable = Callable()) -> void:
 		return
 	rules.advance_tick()
 	var elapsed := float(rules.tick) / rules.ticks_per_second
-	var left := maxf(0.0, tuning.round_seconds - elapsed)
+	var left := maxf(0.0, rules.round_seconds - elapsed)
 	if variant_rules != null:
 		variant_rules.before_step(court, delta, elapsed, left)
 	if not rules.finished():

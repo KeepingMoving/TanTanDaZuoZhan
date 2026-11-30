@@ -753,6 +753,8 @@ func _notice(message: String) -> void:
 
 func update_status(seconds_left: int, score: int, combo: int, best_combo: int, ice: bool) -> void:
 	var safe_seconds := maxi(0, seconds_left)
+	if _seconds_left < 0:
+		_pause_progress.max_value = maxi(1, safe_seconds)
 	if _seconds_left != safe_seconds:
 		@warning_ignore("integer_division")
 		_time.text = "%02d:%02d" % [safe_seconds / 60, safe_seconds % 60]
@@ -788,7 +790,7 @@ func escape_status(state: Dictionary, seat: int) -> void:
 	match state.phase:
 		"open": _set_phase("", Instrument.MINT)
 		"warning": _set_phase("即将缩圈", Instrument.GOLD)
-		_: _set_phase("最后缩圈" if _seconds_left <= 30 else "安全圈收缩", Instrument.PINK)
+		_: _set_phase("最后缩圈" if state.get("next_radius", -1.0) == 0.0 else "安全圈收缩", Instrument.PINK)
 	var health: int = state.lives[seat]
 	var grace := ceili(float(state.protected_left[seat]))
 	if health == 0:

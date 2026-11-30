@@ -43,10 +43,10 @@ func _release() -> void:
 	mode = null
 
 func _tick(elapsed: float) -> void:
-	mode.before_step(court, STEP, elapsed, 180.0 - elapsed)
-	if not mode.finished() and elapsed < 180:
+	mode.before_step(court, STEP, elapsed, mode.duration - elapsed)
+	if not mode.finished() and elapsed < mode.duration:
 		court.step(STEP)
-	mode.after_step(court, STEP, elapsed, 180.0 - elapsed)
+	mode.after_step(court, STEP, elapsed, mode.duration - elapsed)
 
 func _check(ok: bool, message: String) -> void:
 	if not ok:
@@ -56,38 +56,35 @@ func _ring_timeline() -> void:
 	_setup(10)
 	for corner: Vector2 in [Vector2.ZERO, Vector2(mode.size.x, 0), Vector2(0, mode.size.y), mode.size]:
 		_check(mode.center.distance_to(corner) <= mode.initial_radius + 0.001, "开局需要覆盖矩形场地四角")
-	_check(is_equal_approx(mode.radius_at(30.0), mode.initial_radius), "前三十秒应保持全圈")
-	_check(is_equal_approx(mode.radius_at(45), 0.79 * mode.initial_radius), "第一轮应平滑缩到预告半径")
-	_check(is_equal_approx(mode.radius_at(60), mode.radius_at(70)), "第二轮收缩前应保持当前实线")
-	_check(is_zero_approx(mode.radius_at(180.0)), "终点归零")
+	_check(mode.duration == 90 and mode.radius_at(STEP) < mode.initial_radius, "九十秒赛程在第一物理帧收缩")
 	for seat in court.seat_count():
 		_check(mode.center.distance_to(court.position_of(seat)) + court.radius_of(seat) <= mode.radius + 0.01,
 				"十人开局位置需能放下所有球")
 	var view := preload("res://modes/match_modes.gd").make_view("escape")
 	root.add_child(view)
-	court.respawn_seat(0, Vector2(66, 66), 0.0)
-	_tick(24.0)
-	view.apply_state(mode.snapshot())
-	_check(mode.lives[0] == 3 and mode.snapshot().phase == "open" and not view._surface.get_shader_parameter("show_preview"), "开局四角安全且不误画小圈")
-	var target := mode.radius_at(60)
-	for time: float in [25, 30, 45, 59.9]:
-		_tick(time)
+	var ends := [15, 29, 42, 53, 63, 72, 79, 85, 90]
+	var radii := [0.76, 0.61, 0.49, 0.39, 0.30, 0.22, 0.15, 0.08, 0.0]
+	var start := 0.0
+	for i in ends.size():
+		var end: float = ends[i]
+		var target: float = radii[i] * mode.initial_radius
+		mode.before_step(court, STEP, start, mode.duration - start)
 		var frame := mode.snapshot()
 		view.apply_state(frame)
-		_check(frame.phase == ("warning" if time < 30 else "shrinking") and frame.stage == 1
+		_check(frame.phase == "shrinking" and frame.stage == i + 1
 				and is_equal_approx(frame.next_radius, target) and view._surface.get_shader_parameter("show_preview")
-				and is_equal_approx(view._surface.get_shader_parameter("preview_radius"), target), "首轮虚线应固定在该轮的真实终点")
-	_tick(60)
-	_check(is_equal_approx(mode.radius, target) and mode.snapshot().stage == 2, "第一轮实线应到达之前的虚线")
-	_tick(65)
-	_check(mode.snapshot().phase == "warning" and is_equal_approx(mode.snapshot().next_radius, mode.radius_at(90)), "新一轮预告要对准第二个缩圈终点")
+				and is_equal_approx(view._surface.get_shader_parameter("preview_radius"), target), "每轮开始即显示对应目标")
+		_check(is_equal_approx(mode.radius_at((start + end) * 0.5), (frame.radius + target) * 0.5)
+				and is_equal_approx(mode.radius_at(end), target), "实线应持续推进并准时到达之前的虚线")
+		start = end
 	view.free()
-	# An exactly touching center remains safe throughout a hold.
+	_setup(3)
+	_tick(42.0)
 	court.respawn_seat(0, mode.center + Vector2.RIGHT * mode.radius, 0.0)
 	var previous_lives := mode.lives[0]
-	_tick(70.0)
+	_tick(42.0)
 	_check(mode.lives[0] == previous_lives, "球心在线上误扣")
-	_tick(70.0 + STEP)
+	_tick(42.0 + STEP)
 	_check(mode.lives[0] == previous_lives - 1, "静止球被收缩的实线越过时应扣命")
 
 func _single_crossing_and_protection() -> void:
@@ -134,7 +131,7 @@ func _simultaneous(reverse: bool) -> void:
 func _too_large() -> void:
 	_setup(2)
 	# Only the large ball needs a respawn when the circle is 45 px wide in radius.
-	var time := 180.0 - 45.0 * 20.0 / mode.radius_at(160.0)
+	var time := 90.0 - 45.0 * 5.0 / mode.radius_at(85.0)
 	court.respawn_seat(1, mode.center, 0.0)
 	court.present_ball(0, mode.center + Vector2(55, 0), Vector2.ZERO, 66, 0.0)
 	_tick(time)
@@ -146,7 +143,7 @@ func _global_clear_and_time_limit() -> void:
 	mode.lives[0] = 2
 	mode.lives[1] = 1
 	mode.lives[2] = 1
-	_tick(180)
+	_tick(mode.duration)
 	var rows := mode.standings()
 	_check(mode.reason == "zone_closed" and mode.lives.count(0) == 3, "归零未清除所有剩余生命")
 	_check(rows[0].seat == 0 and rows[0].rank_lives == 2 and rows[1].rank == rows[2].rank,
@@ -154,14 +151,14 @@ func _global_clear_and_time_limit() -> void:
 	_setup(3)
 	mode.lives[2] = 1
 	court.present_transient_drums(PackedVector2Array([mode.center]))
-	_tick(180.0 - 20.0 * 20.0 / mode.radius_at(160.0))
+	_tick(90.0 - 20.0 * 5.0 / mode.radius_at(85.0))
 	_check(mode.reason == "zone_closed" and mode.standings()[2].rank_lives == 1,
 			"整个剩余安全区域均被实心鼓覆盖时，应按清零前的快照结算")
 	_setup(3)
 	mode.settings = mode.settings.duplicate()
 	mode.settings.close_fraction = 1.5
 	mode.lives[2] = 2
-	_tick(180)
+	_tick(mode.duration)
 	_check(mode.reason == "time_up" and mode.lives[0] == 3 and mode.standings()[2].rank == 3,
 			"计时结束仍有有效区域时应保留剩余生命")
 	_setup(3)
@@ -175,6 +172,17 @@ func _global_clear_and_time_limit() -> void:
 	hosted.withdraw(1)
 	hosted.advance(STEP)
 	_check(hosted.finished() and not hosted.submit_shot(0, Vector2.RIGHT, 1.0, 0.0), "提前结算后的冠军不应仍能发射")
+	hosted.dispose()
+	hosted = Hosted.new(match_tuning, 3, 86, 60, "escape")
+	hosted.rules.tick = 90 * 60 - 1
+	_check(hosted.rules.seconds_left() == 1 and not hosted.finished(), "末秒应保留最后一个物理步")
+	hosted.advance(STEP)
+	var final := hosted.snapshot()
+	_check(final.left == 0 and final.tick == 90 * 60 and final.finished and final.mode_state.reason == "zone_closed",
+			"权威端第 90 秒清圈和封盘应落在同一快照")
+	hosted.dispose()
+	hosted = Hosted.new(match_tuning, 3, 86, 60, "drum")
+	_check(hosted.snapshot().left == 180, "切回击鼓后显示三分钟")
 	hosted.dispose()
 
 func _bot_match(level: int) -> void:
@@ -193,7 +201,7 @@ func _bot_match(level: int) -> void:
 				next[seat] = clock[0] + ceili(Config.cooldown_seconds / STEP)
 				shots[seat] += 1)
 		bots.append(bot)
-	for tick in range(1, 10801):
+	for tick in range(1, mode.duration * 60 + 1):
 		clock[0] = tick
 		for i in bots.size():
 			bots[i].step(STEP, court, tick >= next[i + 1] and mode.can_play(i + 1), 0, Vector2(1050, 620))
@@ -207,7 +215,7 @@ func _bot_match(level: int) -> void:
 
 func _escape_decisions() -> void:
 	_setup(3)
-	_tick(90)
+	_tick(53)
 	var pos := mode.center + Vector2.RIGHT * mode.radius * 0.60
 	court.present_ball(1, pos, Vector2.RIGHT * 540.0, 22.0, 0)
 	court.present_transient_drums(PackedVector2Array())
