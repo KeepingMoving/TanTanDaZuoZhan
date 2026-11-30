@@ -1,5 +1,5 @@
 extends "res://tests/test_network_integration.gd"
-## Interactive main scene + three independent ENet peers + dedicated server.
+## Interactive main scene + three independent network peers + dedicated server.
 ## -- --capture-dir=... saves the lobby, full room, match and results with a renderer.
 
 const Game := preload("res://app/drum_game.gd")
@@ -24,6 +24,9 @@ func _run() -> void:
 			_finish()
 			return
 	if port == 0 and not _launch_server():
+		_finish()
+		return
+	if use_websocket and not await _wait_for_websocket_listener():
 		_finish()
 		return
 	if DisplayServer.get_name() == "headless":
@@ -54,8 +57,7 @@ func _exercise() -> void:
 		return
 	if not _check(game.screen == Game.Screen.NET_LOBBY, "main scene opened online lobby"):
 		return
-	var dest := "%s:%d" % [ADDRESS, port]
-	if not await _type_in("Endpoint", dest) or not await _press("连接服务器"):
+	if not await _type_in("Endpoint", _client_endpoint()) or not await _press("连接服务器"):
 		return
 	if not await _until(func(): return _button("创建房间") != null, "connected game lobby buttons"):
 		return
@@ -68,7 +70,7 @@ func _exercise() -> void:
 	var peers: Array[Client] = []
 	for id in 3:
 		peers.append(_make_client())
-	if not await _until(func(): return peers.all(func(c: Client): return c.online), "three other UDP clients connected"):
+	if not await _until(func(): return peers.all(func(c: Client): return c.online), "three other clients connected"):
 		return
 	var friend_names := ["大杯奶茶", "星光选手", "月亮曲奇"]
 	for index in peers.size():
@@ -160,7 +162,7 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	var anchor := size * Vector2(0.46, 0.62)
 	_touch_at(anchor, true)
 	_touch_at(anchor - direction * size.y * 0.23, false)
-	if not await _until(func(): return _launch_count(witness, id, seat) == 1, "touch sling accepted and observed by another UDP player"):
+	if not await _until(func(): return _launch_count(witness, id, seat) == 1, "touch sling accepted and observed by another player"):
 		return ""
 	if not await _until(func(): return int(witness.frames[id].seats[seat].score) > 0 and int(game.remote_play.latest.seats[seat].score) > 0,
 			"local and remote players see the same scoring seat"):

@@ -12,6 +12,8 @@ config_version=5
 
 config/name="弹弹大作战"
 run/main_scene="res://app/drum_game.tscn"
+run/main_scene.dedicated_server="res://network/server.tscn"
+run/flush_stdout_on_print.dedicated_server=true
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
@@ -26,6 +28,10 @@ window/handheld/orientation=0
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/vfx_studio/plugin.cfg")
+
+[gui]
+
+theme/custom_font.web="res://ui/fonts/NotoSansSC-Regular.woff"
 
 [input_devices]
 

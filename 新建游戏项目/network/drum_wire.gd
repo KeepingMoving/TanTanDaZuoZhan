@@ -13,6 +13,9 @@ const CHANNELS := 3
 ## The original map pool used a boolean. Revision 2 includes the enlarged outlines.
 const MAP_POOL_REVISION := 2
 const MAX_FRAME_BYTES := 64 * 1024
+## Along with regular snapshots, a socket can receive full paint boards and results.
+const SOCKET_BUFFER_BYTES := 256 * 1024
+const WEB_CONNECT_SECONDS := 20.0
 var _cached_frame: Dictionary = {}
 var _compressed := PackedByteArray()
 
@@ -32,6 +35,32 @@ func listen(port: int, bind_address: String = "*", capacity: int = 128) -> Error
 		multiplayer.multiplayer_peer = peer
 	return status
 
+func listen_websocket(port: int, bind_address: String, capacity: int) -> Error:
+	var peer := _websocket_peer()
+	var status := peer.create_server(port, bind_address)
+	if status == OK:
+		multiplayer.multiplayer_peer = peer
+		# WebSocketMultiplayerPeer has no max_clients argument like ENet.
+		multiplayer.peer_connected.connect(func(id: int) -> void:
+			if multiplayer.get_peers().size() > capacity:
+				peer.disconnect_peer(id))
+	return status
+
+func connect_websocket(url: String) -> Error:
+	close_connection()
+	var peer := _websocket_peer()
+	peer.handshake_timeout = WEB_CONNECT_SECONDS
+	var status := peer.create_client(url)
+	if status == OK:
+		multiplayer.multiplayer_peer = peer
+	return status
+
+static func _websocket_peer() -> WebSocketMultiplayerPeer:
+	var peer := WebSocketMultiplayerPeer.new()
+	peer.inbound_buffer_size = SOCKET_BUFFER_BYTES
+	peer.outbound_buffer_size = SOCKET_BUFFER_BYTES
+	return peer
+
 func connect_host(host: String, port: int) -> Error:
 	close_connection()
 	var peer := ENetMultiplayerPeer.new()
@@ -42,7 +71,7 @@ func connect_host(host: String, port: int) -> Error:
 
 func close_connection() -> void:
 	var peer := multiplayer.multiplayer_peer
-	if peer is ENetMultiplayerPeer:
+	if peer != null and not peer is OfflineMultiplayerPeer:
 		peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
@@ -56,7 +85,14 @@ func send_event(peer_id: int, verb: String, payload: Dictionary) -> void:
 
 func send_frame(peer_id: int, payload: Dictionary) -> void:
 	if _online() and multiplayer.is_server():
-		# Compress each match sample once for all recipients, before ENet fragments it.
+		# A slow TCP link can omit superseded motion samples. Reliable events
+		# (paint patches, room changes and results) still pass through send_event.
+		var peer := multiplayer.multiplayer_peer as WebSocketMultiplayerPeer
+		if peer:
+			var socket := peer.get_peer(peer_id)
+			if socket == null or socket.get_current_outbound_buffered_amount() > MAX_FRAME_BYTES:
+				return
+		# Compress each match sample once for all recipients.
 		if not is_same(_cached_frame, payload):
 			_cached_frame = payload
 			_compressed = var_to_bytes(payload).compress(FileAccess.COMPRESSION_DEFLATE)
@@ -64,7 +100,7 @@ func send_frame(peer_id: int, payload: Dictionary) -> void:
 
 func _online() -> bool:
 	var peer := multiplayer.multiplayer_peer
-	return peer is ENetMultiplayerPeer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	return peer != null and not peer is OfflineMultiplayerPeer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func _request(verb: String, payload: Dictionary) -> void:

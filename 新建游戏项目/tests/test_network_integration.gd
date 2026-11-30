@@ -1,6 +1,6 @@
 extends SceneTree
-## Real UDP peers with separate multiplayer roots. By default, a child process
-## hosts a short round on an available loopback port and exits with this test.
+## Separate multiplayer roots share a short-lived loopback server.
+## Use -- --transport=websocket to exercise the web transport on native clients.
 
 const WIRE_SCRIPT := "res://network/drum_wire.gd"
 const SERVER_SCRIPT := "res://network/server_main.gd"
@@ -36,6 +36,7 @@ class Client:
 
 
 var port := 0
+var use_websocket := false
 var server_pid := -1
 var serial := 0
 var all_peers: Array[Client] = []
@@ -43,6 +44,7 @@ var failures := PackedStringArray()
 
 
 func _initialize() -> void:
+	use_websocket = "--transport=websocket" in OS.get_cmdline_user_args()
 	# Both the protocol suite and the interactive suite own a real child server.
 	create_timer(75.0).timeout.connect(func():
 		_check(false, "network suite exceeded its total deadline")
@@ -58,10 +60,13 @@ func _run() -> void:
 		if not _launch_server():
 			_finish()
 			return
+	if use_websocket and not await _wait_for_websocket_listener():
+		_finish()
+		return
 	var clients: Array[Client] = []
 	for index in 11:
 		clients.append(_make_client())
-	if not await _until(func(): return clients.all(func(c: Client): return c.online), "eleven independent ENet handshakes"):
+	if not await _until(func(): return clients.all(func(c: Client): return c.online), "eleven independent handshakes"):
 		_finish()
 		return
 	if await _matchmaking(clients):
@@ -70,11 +75,18 @@ func _run() -> void:
 
 
 func _launch_server(seconds := 7, ready_seconds := 1, profile_dir := "") -> bool:
-	var probe := PacketPeerUDP.new()
-	if not _check(probe.bind(0, ADDRESS) == OK, "loopback port allocation"):
-		return false
-	port = probe.get_local_port()
-	probe.close()
+	if use_websocket:
+		var tcp := TCPServer.new()
+		if not _check(tcp.listen(0, ADDRESS) == OK, "loopback TCP port allocation"):
+			return false
+		port = tcp.get_local_port()
+		tcp.stop()
+	else:
+		var udp := PacketPeerUDP.new()
+		if not _check(udp.bind(0, ADDRESS) == OK, "loopback UDP port allocation"):
+			return false
+		port = udp.get_local_port()
+		udp.close()
 	var args := PackedStringArray(["--headless", "--audio-driver", "Dummy", "--path",
 			ProjectSettings.globalize_path("res://"), "--script", SERVER_SCRIPT, "--",
 			"--bind=" + ADDRESS, "--port=%d" % port, "--round-seconds=%d" % seconds,
@@ -82,8 +94,24 @@ func _launch_server(seconds := 7, ready_seconds := 1, profile_dir := "") -> bool
 	if profile_dir.is_empty():
 		profile_dir = ProjectSettings.globalize_path("user://test_runs/%s_%s/host" % [OS.get_process_id(), port])
 	args.append("--profile-dir=" + profile_dir)
+	if use_websocket:
+		args.append("--transport=websocket")
 	server_pid = OS.create_process(OS.get_executable_path(), args, false)
 	return _check(server_pid > 0, "launching the dedicated server")
+
+
+func _wait_for_websocket_listener() -> bool:
+	# A WebSocket handshake can fail immediately while the new server is still booting.
+	var probe := StreamPeerTCP.new()
+	return await _until(func() -> bool:
+		probe.poll()
+		if probe.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+			probe.disconnect_from_host()
+			return true
+		if probe.get_status() != StreamPeerTCP.STATUS_CONNECTING:
+			probe.disconnect_from_host()
+			probe.connect_to_host(ADDRESS, port)
+		return false, "WebSocket server listening")
 
 
 func _make_client() -> Client:
@@ -101,9 +129,19 @@ func _make_client() -> Client:
 	client.wire.connection_failed.connect(func(): client.online = false)
 	client.wire.event_received.connect(client.record_event)
 	client.wire.frame_received.connect(client.record_frame)
-	_check(client.wire.connect_host(ADDRESS, port) == OK, "creating %s" % client.branch.name)
+	var status: Error
+	if use_websocket:
+		status = client.wire.connect_websocket(_client_endpoint())
+	else:
+		status = client.wire.connect_host(ADDRESS, port)
+	_check(status == OK, "creating %s" % client.branch.name)
 	all_peers.append(client)
 	return client
+
+
+func _client_endpoint() -> String:
+	var address := "%s:%d" % [ADDRESS, port]
+	return "ws://%s/ws" % address if use_websocket else address
 
 
 func _matchmaking(clients: Array[Client]) -> bool:
@@ -172,13 +210,13 @@ func _matchmaking(clients: Array[Client]) -> bool:
 	var match_info := original.latest("match")
 	if not _check(_has_name(match_info.snapshot.standings, match_info.seat, "测试选手5"), "queue nickname normalized by host"):
 		return false
-	var socket := original.wire.multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var socket := original.wire.multiplayer.multiplayer_peer
 	socket.disconnect_peer(1)
 	if not await _until(func(): return six[0].frames.get(id, {}).get("disconnected", []).has(int(match_info.seat)),
 			"server marked the disconnected seat"):
 		return false
 	var replacement := _make_client()
-	if not await _until(func(): return replacement.online, "replacement ENet handshake"):
+	if not await _until(func(): return replacement.online, "replacement handshake"):
 		return false
 	replacement.request("reconnect", {"token": match_info.token})
 	if not await _until(func(): return replacement.latest("match").get("id") == id, "reconnected to the same match"):

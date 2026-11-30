@@ -15,6 +15,7 @@ const DEFAULT_ENDPOINT := "127.0.0.1:24680"
 const RECONNECT_WINDOW_MS := 30000
 
 var endpoint := DEFAULT_ENDPOINT
+var _browser_endpoint := ""
 var selected_mode := "drum"
 var _wire: Wire
 var _account: Account
@@ -60,6 +61,10 @@ func configure(wire: Wire, account: Account = null) -> void:
 		_account.authenticated.connect(_bound)
 		_account.authentication_failed.connect(_account_failed)
 		_account.changed.connect(_wallet_changed)
+	if OS.has_feature("web"):
+		var location: JavaScriptObject = JavaScriptBridge.get_interface("window").location
+		_browser_endpoint = "%s://%s/ws" % ["wss" if location.protocol == "https:" else "ws", location.host]
+		endpoint = _browser_endpoint
 	if not _wire.event_received.is_connected(_on_event):
 		_wire.event_received.connect(_on_event)
 		_wire.connected.connect(_on_connected)
@@ -70,7 +75,10 @@ func open_lobby(for_shop := false) -> void:
 	_active = true
 	_covered = false
 	_open_shop_after_bind = for_shop
-	_show_page("home" if _connected else "address")
+	if not _connected and not _browser_endpoint.is_empty():
+		_attempt()
+	else:
+		_show_page("home" if _connected else "address")
 
 func is_open() -> bool:
 	return visible
@@ -131,14 +139,41 @@ func _on_action(verb: String) -> void:
 
 static func parse_endpoint(value: String) -> Dictionary:
 	var raw := value.strip_edges()
+	if raw.begins_with("ws://") or raw.begins_with("wss://"):
+		var scheme := raw.get_slice(":", 0)
+		var address := raw.substr(scheme.length() + 3)
+		var authority := address.get_slice("/", 0)
+		if authority.is_empty() or authority.contains("@") or authority.contains("?") or raw.contains("#") or raw.contains("\\"):
+			return {}
+		for character in raw:
+			if character.unicode_at(0) <= 32:
+				return {}
+		if authority.count(":") > 1 and not authority.begins_with("["):
+			return {}
+		var default_port := 443 if scheme == "wss" else 80
+		var server := _parse_host(authority, default_port)
+		if server.is_empty():
+			return {}
+		var host := str(server.host).to_lower()
+		if host.contains(":"):
+			host = "[" + host + "]"
+		if server.port != default_port:
+			host += ":%d" % server.port
+		var path := address.substr(authority.length())
+		return {"url": scheme + "://" + host + ("/" if path.is_empty() else path)}
+	return _parse_host(raw, Wire.DEFAULT_PORT)
+
+static func _parse_host(raw: String, default_port: int) -> Dictionary:
 	var host := raw
-	var port := Wire.DEFAULT_PORT
+	var port := default_port
 	var port_text := ""
 	if raw.begins_with("["):
 		var end := raw.find("]")
 		if end < 2:
 			return {}
 		host = raw.substr(1, end - 1)
+		if not host.contains(":") or not host.is_valid_ip_address():
+			return {}
 		var suffix := raw.substr(end + 1)
 		if not suffix.is_empty():
 			if not suffix.begins_with(":") or suffix.length() == 1:
@@ -174,12 +209,12 @@ func _attempt() -> void:
 		return
 	var dest := parse_endpoint(endpoint)
 	if dest.is_empty():
-		_show_page("address", "请输入有效的主机地址和 1 到 65535 之间的端口。")
+		_show_page("address", "请输入有效的主机地址、端口或 WebSocket 地址。")
 		return
 	_connecting = true
 	_show_page("connecting")
-	_timeout.start(6)
-	var status := _wire.connect_host(dest.host, dest.port)
+	_timeout.start(Wire.WEB_CONNECT_SECONDS if dest.has("url") else 6.0)
+	var status := _wire.connect_websocket(dest.url) if dest.has("url") else _wire.connect_host(dest.host, dest.port)
 	if status != OK:
 		_on_failed()
 
@@ -191,8 +226,11 @@ func _on_connected() -> void:
 	_timeout.stop()
 	if _account:
 		var dest := parse_endpoint(endpoint)
-		var host := str(dest.host).to_lower()
-		endpoint = ("[%s]:%d" if host.contains(":") else "%s:%d") % [host, dest.port]
+		if dest.has("url"):
+			endpoint = dest.url
+		else:
+			var host := str(dest.host).to_lower()
+			endpoint = ("[%s]:%d" if host.contains(":") else "%s:%d") % [host, dest.port]
 		_timeout.start(9.0)
 		_account.bind(endpoint)
 	else:
@@ -255,7 +293,8 @@ func _on_failed() -> void:
 		_show_page("interrupted", "暂时无法连接服务器。")
 		_retry.start(1.5)
 	else:
-		_show_page("address", "连接失败。请检查地址、端口，以及服务器是否已启动。")
+		var reason := "暂时无法连接游戏服务器，请稍后重试。" if not _browser_endpoint.is_empty() else "连接失败。请检查地址、端口，以及服务器是否已启动。"
+		_show_page("address", reason)
 
 func _on_timeout() -> void:
 	if _connecting:
@@ -403,7 +442,7 @@ func _show_page(page: String, message: String = "") -> void:
 
 func _render() -> void:
 	if visible:
-		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "code_input": _room_input, "room": _room,
+		_panel.present(_page, {"mode": selected_mode, "endpoint": endpoint, "browser": not _browser_endpoint.is_empty(), "code_input": _room_input, "room": _room,
 				"outfit": _account.outfit() if _account else {},
 				"balance": int(_account.profile.coins) if _account and _account.online else -1,
 				"queued": _queue_count, "target": _queue_target, "message": _message,

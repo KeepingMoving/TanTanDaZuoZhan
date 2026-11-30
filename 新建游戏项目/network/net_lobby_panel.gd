@@ -70,12 +70,14 @@ func present(page: String, data: Dictionary) -> void:
 	match page:
 		"address":
 			_header("在线对战", "连接服务器")
-			_label(_body, "输入游戏服务器的主机地址和端口。", 15, MUTED)
-			_edit("Endpoint", "主机名或 IP:端口", data.endpoint, endpoint_changed, "connect")
+			if not data.get("browser", false):
+				_label(_body, "输入主机地址和端口，或完整的 WebSocket 地址。", 15, MUTED)
+				_edit("Endpoint", "主机名:端口 或 wss://…/ws", data.endpoint, endpoint_changed, "connect")
 			_row([["连接服务器", "connect"], ["返回离线练习", "back"]])
 		"connecting":
 			_header("在线对战", "正在恢复对局" if data.recovering else "正在连接")
-			_label(_body, data.endpoint, 16, INK)
+			if not data.get("browser", false):
+				_label(_body, data.endpoint, 16, INK)
 			_row([["取消连接", "disconnect"]])
 		"home":
 			_header("在线对战", "对战大厅")
@@ -87,7 +89,10 @@ func present(page: String, data: Dictionary) -> void:
 			_label(_body, "好友房", 16, INK, true)
 			_edit("RoomCode", "输入房间码", data.code_input, code_changed, "join")
 			_row([["加入房间", "join"], ["创建房间", "create"]])
-			_row([["更换服务器", "disconnect"], ["返回离线练习", "back"]], false)
+			if data.get("browser", false):
+				_row([["返回离线练习", "back"]], false)
+			else:
+				_row([["更换服务器", "disconnect"], ["返回离线练习", "back"]], false)
 		"queue":
 			_header(title + "匹配", "正在寻找对手")
 			_label(_body, "已就位  %d / %d 人" % [data.queued, data.target], 22, INK, true)
@@ -172,7 +177,7 @@ func _edit(node_name: String, placeholder: String, value: String, changed: Signa
 	field.name = node_name
 	field.text = value
 	field.placeholder_text = placeholder
-	field.max_length = 96 if node_name == "Endpoint" else 16
+	field.max_length = 512 if node_name == "Endpoint" else 16
 	field.custom_minimum_size = Vector2(100, 42)
 	field.add_theme_font_override("font", _face)
 	field.add_theme_font_size_override("font_size", 17)

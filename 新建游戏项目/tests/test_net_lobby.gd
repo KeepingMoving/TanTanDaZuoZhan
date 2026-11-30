@@ -8,10 +8,14 @@ const Hud = preload("res://ui/drum_hud.gd")
 class TestWire extends Wire:
 	var requests: Array[Dictionary] = []
 	var attempts := 0
+	var last_url := ""
 	func _ready() -> void:
 		pass
 	func connect_host(_host: String, _port: int) -> Error:
 		attempts += 1
+		return OK
+	func connect_websocket(url: String) -> Error:
+		last_url = url
 		return OK
 	func close_connection() -> void:
 		pass
@@ -38,6 +42,11 @@ func _run() -> void:
 		_check(not Lobby.parse_endpoint(host).is_empty(), "valid endpoint " + host)
 	for host in ["", "host:", "host:70000", "host:-1", "host:zero", "two hosts", "[::1", "https://host"]:
 		_check(Lobby.parse_endpoint(host).is_empty(), "invalid endpoint " + host)
+	for url in ["ws://127.0.0.1:24680/ws", "wss://play.example/ws", "ws://[::1]:8001/ws"]:
+		_check(Lobby.parse_endpoint(url).get("url") == url, "WebSocket URL " + url)
+	_check(Lobby.parse_endpoint("wss://Test.Example:443/Play").get("url") == "wss://test.example/Play", "canonical WebSocket wallet scope")
+	for url in ["wss:///ws", "wss://server:70000/ws", "wss://key@host/ws", "ws://two hosts/ws", "wss://host/ws#fragment"]:
+		_check(Lobby.parse_endpoint(url).is_empty(), "invalid WebSocket URL " + url)
 	var viewport: Viewport = root
 	if capture_dir.is_empty():
 		viewport = SubViewport.new()
@@ -166,6 +175,15 @@ func _run() -> void:
 	_check(lobby._page == "address" and lobby._token.is_empty(), "ticket is not recoverable")
 	_button("back")
 	_check(seen.back() == "back" and not lobby.is_open(), "return to offline menu")
+	lobby._browser_endpoint = "wss://play.example/ws"
+	lobby.endpoint = lobby._browser_endpoint
+	lobby.open_lobby()
+	_check(lobby._page == "connecting" and wire.last_url == lobby.endpoint, "browser automatically connects to the game server")
+	wire.connection_failed.emit()
+	_check(lobby._page == "address" and lobby._panel.find_child("Endpoint", true, false) == null, "browser retries without requiring a host address")
+	_button("connect")
+	wire.connected.emit()
+	_check(lobby._page == "home" and lobby._panel.find_child("create", true, false) != null, "browser reaches the same friend room controls")
 	if viewport != root:
 		viewport.queue_free()
 	else:
