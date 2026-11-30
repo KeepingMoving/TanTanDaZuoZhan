@@ -69,6 +69,11 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var frame := Rect2(Vector2.ZERO, Vector2(shape)).grow(1.0)
 		var card := hud._menu.get_global_rect()
 		var button := hud._button.get_global_rect()
+		var friends := hud._change.get_global_rect()
+		if not button.size.is_equal_approx(friends.size) or not is_equal_approx(button.position.y, friends.position.y):
+			errors.append("home actions must share a width, height and baseline at %s: %s and %s" % [shape, button, friends])
+		if hud._quick_art.get_global_rect() != button or hud._friends_art.get_global_rect() != friends:
+			errors.append("home action artwork and click targets do not align at %s" % shape)
 		var art := hud._art.get_global_rect()
 		var gallery := hud._mode_buttons.get_global_rect()
 		if not frame.encloses(card) or not card.encloses(button) or not card.encloses(gallery):

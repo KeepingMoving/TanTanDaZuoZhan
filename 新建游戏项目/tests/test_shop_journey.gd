@@ -186,7 +186,7 @@ func _one_match(number: int, final_match: bool) -> bool:
 	if public_game:
 		game.lobby._on_action("queue")
 		for peer in roster:
-			peer.request("queue_join", {"mode":variant})
+			peer.request("quick_join", {"mode":variant})
 	else:
 		game.lobby._on_action("create")
 		if not await _until(func(): return game.lobby._page == "room", "friend room created"):

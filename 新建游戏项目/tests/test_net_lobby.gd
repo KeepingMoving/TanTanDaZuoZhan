@@ -69,17 +69,24 @@ func _run() -> void:
 	wire.connected.emit()
 	await _capture("lobby_home")
 	_button("queue")
-	_check(last_verb() == "queue_join", "public queue")
+	_check(last_verb() == "quick_join", "both public entries share the queue with automatic filling")
 	wire.event_received.emit("queued", {"count":1,"target":6})
-	var count_label := lobby._panel.find_child("QueueCount", true, false) as Label
-	_check(count_label != null and count_label.text.replace(" ", "") == "1/6", "queue displays the first real seat")
+	var flight := lobby._panel._flight
+	_check(is_instance_valid(flight) and flight.is_visible_in_tree() and not lobby._panel._card.visible,
+			"matchmaking takes over the full panel from the first frame")
+	await process_frame
+	await process_frame
+	var clock_before_update: float = flight.elapsed
 	wire.event_received.emit("queued", {"count":3,"target":6})
-	count_label = lobby._panel.find_child("QueueCount", true, false) as Label
-	_check(count_label != null and count_label.text.replace(" ", "") == "3/6", "queue refreshes server-reported progress")
+	_check(lobby._panel._flight == flight and flight.elapsed >= clock_before_update and flight.elapsed > 0.0,
+			"queue updates preserve the ongoing shot")
+	_check(flight.find_children("*", "Label", true, false).is_empty() and
+			flight.find_children("*", "Button", true, false).size() == 1, "only the cancel action accompanies the film")
 	await _capture("lobby_queue")
 	_button("cancel")
-	_check(last_verb() == "queue_cancel", "cancel public queue")
+	_check(last_verb() == "leave", "cancel public queue")
 	wire.event_received.emit("idle", {})
+	_check(lobby._page == "home" and not lobby._quick_route, "cancel returns to friend lobby")
 	_button("open_join")
 	_check(lobby._page == "join", "open dedicated room code entry")
 	await process_frame
@@ -254,8 +261,7 @@ func _run() -> void:
 	lobby.selected_mode = "paint"
 	lobby.open_lobby(false, true)
 	_check(lobby._page == "connecting", "quick starts connecting immediately")
-	var connecting_count := lobby._panel.find_child("QueueCount", true, false) as Label
-	_check(connecting_count != null and connecting_count.text == "···", "quick opens the matching dial without claiming seats before connecting")
+	_check(lobby._panel._flight != null and lobby._panel._flight.is_visible_in_tree(), "quick opens the film while connecting")
 	await _capture("lobby_quick_connecting")
 	_button("back")
 	_check(not lobby.is_open() and seen.back() == "back", "can cancel quick matchmaking before the transport connects")
@@ -263,18 +269,45 @@ func _run() -> void:
 	wire.connected.emit()
 	_check(last_verb() == "quick_join" and wire.requests.back().payload.mode == "paint" and wire.requests.back().payload.map_pool == Wire.MAP_POOL_REVISION, "quick binds mode and map pool")
 	_button("cancel")
+	_check(last_verb() == "leave", "cancel also releases an allocated match if join was in flight")
+	wire.event_received.emit("match", match_info)
+	_check(lobby._page == "leaving", "late start does not undo cancellation")
+	wire.event_received.emit("idle", {})
 	_check(not lobby.is_open() and seen.back() == "back", "cancel before quick queue confirmation")
+	lobby.open_lobby(false, true)
+	wire.connected.emit()
+	var busy := {"code":"account_busy", "retry_quick":true, "message":"该账号正在另一个窗口参赛。"}
+	wire.event_received.emit("error", busy)
+	_check(lobby._page == "queue" and lobby._pending == "quick_retry", "a local peer awaiting liveness detection keeps the film and cancellation")
+	lobby._retry.timeout.emit()
+	_check(last_verb() == "quick_join" and wire.requests.back().payload.mode == "paint", "liveness retry keeps the selected mode")
+	wire.event_received.emit("error", busy)
+	_button("cancel")
+	wire.event_received.emit("error", busy)
+	_check(lobby._page == "leaving" and last_verb() == "leave" and lobby._retry.is_stopped(), "cancel stops retries, including stale replies")
+	wire.event_received.emit("idle", {})
+	var requests_after_leave := wire.requests.size()
+	lobby._retry.timeout.emit()
+	_check(not lobby.is_open() and wire.requests.size() == requests_after_leave, "no automatic re-entry after cancel")
 	lobby.open_lobby(false, true)
 	wire.connected.emit()
 	wire.event_received.emit("queued", {"count":1, "target":6, "mode":"paint", "quick":true})
 	_button("cancel")
-	_check(last_verb() == "queue_cancel", "cancel a waiting quick match")
+	_check(last_verb() == "leave", "cancel a waiting quick match")
 	wire.event_received.emit("idle", {})
 	_check(not lobby.is_open() and seen.back() == "back", "cancelled quick queue returns to main menu")
 	lobby.open_lobby(false, true)
 	wire.connected.emit()
 	match_info.quick = true
+	match_info.snapshot = {"ready": 3}
 	wire.event_received.emit("match", match_info)
+	var reveal := viewport.get_node_or_null("MatchReveal/MatchFlight") as Control
+	_check(not lobby.is_open() and seen.back() == "play" and reveal != null, "game starts immediately under the exit sweep")
+	if reveal:
+		_check(reveal.mouse_filter == Control.MOUSE_FILTER_IGNORE and not reveal.get_child(0).is_visible_in_tree(),
+				"the departing film cannot intercept touch or keyboard input")
+	await create_timer(0.40).timeout
+	_check(not viewport.has_node("MatchReveal"), "the brief exit sweep releases its overlay")
 	var quick_result := standings.duplicate(true)
 	quick_result.merge({"quick":true, "code":""}, true)
 	wire.event_received.emit("result", quick_result)

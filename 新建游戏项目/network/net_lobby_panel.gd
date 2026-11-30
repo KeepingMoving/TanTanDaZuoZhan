@@ -3,12 +3,11 @@ extends Control
 const Modes := preload("res://modes/match_modes.gd")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const RoomRoster := preload("res://network/room_roster.gd")
-const QueueDial := preload("res://network/match_queue_dial.gd")
+const Flight := preload("res://network/net_lobby_flight.gd")
 const RoomClipboard := preload("res://network/net_lobby_clipboard.gd")
 const GameLogo := preload("res://ui/sky/game_title.png")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const Arena := preload("res://network/art/cloud_arena.webp")
-const Beacon := preload("res://network/art/match_beacon.webp")
 const Club := preload("res://network/art/cloud_club.webp")
 const BrassAction := preload("res://network/art/brass_action.webp")
 const Covers := {
@@ -41,6 +40,7 @@ var _bold := SystemFont.new()
 var _body_font: Font
 var _heavy_font: Font
 var _last_page := ""
+var _flight: Flight
 var clipboard := RoomClipboard.new()
 
 func _ready() -> void:
@@ -99,12 +99,31 @@ func _ready() -> void:
 func present(page: String, data: Dictionary) -> void:
 	var old_scroll := _scroll.scroll_vertical if page == _last_page else 0
 	_last_page = page
+	if _flight and page == "queue":
+		_update_flight_cancel(data)
+		return
 	for group in [_body, _footer]:
 		for child in group.get_children():
 			group.remove_child(child)
 			child.queue_free()
+	if _flight:
+		remove_child(_flight)
+		_flight.queue_free()
+		_flight = null
+	var flying := page == "queue"
+	_card.visible = not flying
+	_logo.visible = not flying
+	_backdrop.visible = not flying
+	if flying:
+		_flight = Flight.new()
+		add_child(_flight)
+		_flight.style_cancel(_heavy_font, _box(Color("#142d3be8"), Color("#e4c58d"), 22, 1),
+				_box(Color("#31565af5"), IVORY, 22, 1), _box(Color.TRANSPARENT, IVORY, 22, 2))
+		_flight.cancelled.connect(func() -> void: action.emit(_flight.cancel_action()))
+		_update_flight_cancel(data)
+		_layout()
+		return
 	match page:
-		"queue": _backdrop.texture = Beacon
 		"room", "join": _backdrop.texture = Club
 		_: _backdrop.texture = Arena
 	_footer.visible = page == "room"
@@ -113,8 +132,7 @@ func present(page: String, data: Dictionary) -> void:
 		"home": _show_home(mode, data)
 		"join": _show_join(data)
 		"room": _show_room(mode, data.room)
-		"queue": _show_queue(mode, data)
-		"leaving": _heading(_body, "正在返回主大厅")
+		"leaving": _heading(_body, "正在返回大厅")
 		"address", "connecting", "interrupted": _show_connection(page, data)
 	if not str(data.message).is_empty():
 		var message := _label(_footer if _footer.visible else _body, data.message, 15, GOLD)
@@ -123,10 +141,19 @@ func present(page: String, data: Dictionary) -> void:
 		message.max_lines_visible = 2
 	if data.pending:
 		for button in _card.find_children("*", "Button", true, false):
-			if button.name != &"disconnect" and not (button.name == &"cancel" and data.get("awaiting_quick", false)):
+			if button.name != &"disconnect":
 				button.disabled = true
 	_scroll.set_deferred("scroll_vertical", old_scroll)
 	_layout.call_deferred()
+
+func _update_flight_cancel(data: Dictionary) -> void:
+	var verb := "cancel" if str(data.get("connection_status", "")).is_empty() else "back"
+	_flight.set_cancellation(verb, not data.pending or data.get("awaiting_quick", false))
+
+func reveal_match(game: Node, layer_index: int) -> void:
+	if _flight and _flight.is_visible_in_tree():
+		_flight.peel_over_game(game, layer_index)
+		_flight = null
 
 func clear_message() -> void:
 	var message := _card.find_child("PageMessage", true, false) as Label
@@ -153,7 +180,7 @@ func _show_home(mode: String, data: Dictionary) -> void:
 	var join_row := _strip(_body)
 	_button(join_row, "创建房间", "create", "gold").disabled = not status.is_empty()
 	_button(join_row, "输入房间码", "open_join", "jade").disabled = not status.is_empty()
-	_button(_body, "六人真人匹配", "queue", "neutral").disabled = not status.is_empty()
+	_button(_body, "快速匹配", "queue", "neutral").disabled = not status.is_empty()
 	var nav := _strip(_body)
 	_button(nav, "返回主大厅", "back", "quiet")
 	if not data.get("browser", false):
@@ -222,32 +249,6 @@ func _show_room(mode: String, room: Dictionary) -> void:
 	if ready_count == members.size() and members.size() >= room.min:
 		rule = "全员准备就绪，可以开赛" if room.host == room.self else "全员准备就绪，等待房主开赛"
 	_label(_footer, rule, 14, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-func _show_queue(mode: String, data: Dictionary) -> void:
-	var head := _strip(_body)
-	var quick: bool = data.get("quick", false)
-	_heading(head, "快速匹配" if quick else "真人匹配中")
-	_label(head, Modes.title(mode), 20, GOLD, true)
-	_line(_body)
-	var dial := QueueDial.new()
-	_body.add_child(dial)
-	var connection_status: String = data.get("connection_status", "")
-	var status := "正在加入匹配" if data.get("awaiting_quick", false) else connection_status
-	dial.configure(data.queued if status.is_empty() else 0, data.target)
-	var count := _label(dial, "%d / %d" % [data.queued, data.target] if status.is_empty() else "···", 46, IVORY, true)
-	count.name = "QueueCount"
-	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	count.offset_top = -83
-	count.offset_bottom = -23
-	var desc := _label(dial, "已匹配真人" if status.is_empty() else status, 15, MINT)
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	desc.offset_top = -26
-	_line(_body)
-	var hint := "真人优先，空位由人机补齐" if quick else "同玩法凑齐 %d 名真人后自动开赛" % data.target
-	_label(_body, hint, 17, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_button(_body, "取消匹配", "cancel" if connection_status.is_empty() else "back", "neutral")
 
 func _show_connection(page: String, data: Dictionary) -> void:
 	var heading := {"address":"连接服务器", "connecting":"正在恢复对局" if data.recovering else "正在连接", "interrupted":"连接中断"}
@@ -489,6 +490,9 @@ func _layout() -> void:
 	var wide := bounds.size.x >= bounds.size.y * 1.25
 	var factor := minf(bounds.size.x / 1080, bounds.size.y / 600) if wide else minf(bounds.size.x / 455, bounds.size.y / 605)
 	factor = clampf(factor, 0.28, 1.65 if wide else 3.0)
+	if _flight:
+		_flight.place_cancel(bounds, factor)
+		return
 	var safe_size := bounds.size / factor
 	var space := safe_size - Vector2(36, 36)
 	var width := minf(space.x, 625)

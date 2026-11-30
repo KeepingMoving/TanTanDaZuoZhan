@@ -969,7 +969,9 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_copy.add_theme_constant_override("separation", separation)
 	_mode_buttons.add_theme_constant_override("separation", 7 if small else 14)
 	_actions.vertical = false
-	_actions.add_theme_constant_override("separation", separation)
+	# Keep any odd layout pixel in the gutter instead of making one button wider.
+	var action_gap := separation + posmod(floori(_home_box.size.x) - separation, 2)
+	_actions.add_theme_constant_override("separation", action_gap)
 	var action_height := 42.0 if small else 50.0
 	var controls_h := action_height + separation
 	var art_reserve := clampf(usable_h * 0.46, 135.0, 255.0) if stacked else 0.0
@@ -977,9 +979,9 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.32, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
 	for action: Button in [_button, _change]:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action.size_flags_stretch_ratio = 1.0
 		action.custom_minimum_size = Vector2(79, action_height)
 		action.add_theme_font_size_override("font_size", 17 if small else 22)
-	_button.size_flags_stretch_ratio = 1.16
 	_fit_copy()
 
 func _layout_showcase() -> void:

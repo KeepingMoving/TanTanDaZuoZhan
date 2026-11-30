@@ -74,6 +74,9 @@ func _boot() -> void:
 		return
 	get_tree().root.add_child(server)
 	var options := Hosting.room_options()
+	options["editor_local_enet"] = editor_local and transport == "enet"
+	if options.editor_local_enet:
+		wire.multiplayer.peer_connected.connect(_watch_editor_peer)
 	options["profile_dir"] = "user://server_wallets/%d" % port if profile_dir.is_empty() else profile_dir
 	_wallet_writer = LedgerFiles.claim_writer(options.profile_dir)
 	if _wallet_writer == null:
@@ -85,6 +88,12 @@ func _boot() -> void:
 	wire.multiplayer.peer_disconnected.connect(server.peer_lost)
 	set_physics_process(editor_local)
 	print("Drum server ready: %s:%d %s — %ds match, %ds ready, %ds ice" % [bind_ip, port, protocol, config.round_seconds, config.ready_seconds, config.ice_seconds])
+
+func _watch_editor_peer(id: int) -> void:
+	# F8 can kill the game process before it sends a disconnect packet on loopback.
+	var peer := (wire.multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id)
+	peer.ping_interval(250)
+	peer.set_timeout(4, 900, 2000)
 
 func _physics_process(delta: float) -> void:
 	if not wire.multiplayer.get_peers().is_empty() or server.has_live_sessions():

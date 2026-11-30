@@ -57,7 +57,9 @@ func _chime(notes: Array[float]) -> AudioStreamWAV:
 
 func _make_player(sample: AudioStreamWAV, volume: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
-	player.stream = sample
+	# Headless clients with no audio output do not need a mixer voice.
+	if AudioServer.get_driver_name() != "Dummy" or not Engine.get_write_movie_path().is_empty():
+		player.stream = sample
 	player.volume_db = volume
 	player.max_polyphony = 4
 	add_child(player)

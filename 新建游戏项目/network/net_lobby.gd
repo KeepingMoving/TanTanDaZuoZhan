@@ -13,6 +13,7 @@ const Modes = preload("res://modes/match_modes.gd")
 const LobbyPanel = preload("res://network/net_lobby_panel.gd")
 const DEFAULT_ENDPOINT := "127.0.0.1:24680"
 const RECONNECT_WINDOW_MS := 30000
+const QUICK_BUSY_RETRY_MS := 4500
 
 var endpoint := DEFAULT_ENDPOINT
 var _browser_endpoint := ""
@@ -21,6 +22,7 @@ var _wire: Wire
 var _account: Account
 var _open_shop_after_bind := false
 var _quick_route := false
+var _quick_from_friends := false
 var _covered := false
 var _panel := LobbyPanel.new()
 var _page := "address"
@@ -28,13 +30,12 @@ var _active := false
 var _connected := false
 var _connecting := false
 var _recover_until := 0
+var _quick_busy_until := 0
 var _token := ""
 var _pending := ""
 var _room := {}
 var _match := {}
 var _room_input := ""
-var _queue_count := 0
-var _queue_target := 6
 var _after_room_ready := false
 var _result_action := ""
 var _message := ""
@@ -54,7 +55,7 @@ func _ready() -> void:
 		timer.one_shot = true
 		add_child(timer)
 	_timeout.timeout.connect(_on_timeout)
-	_retry.timeout.connect(_attempt)
+	_retry.timeout.connect(_retry_due)
 
 func configure(wire: Wire, account: Account = null) -> void:
 	_wire = wire
@@ -79,6 +80,7 @@ func open_lobby(for_shop := false, quick := false) -> void:
 	_covered = false
 	_open_shop_after_bind = for_shop
 	_quick_route = quick
+	_quick_from_friends = false
 	if _connected:
 		_bound()
 	elif for_shop and _browser_endpoint.is_empty():
@@ -119,10 +121,17 @@ func _on_action(verb: String) -> void:
 			_disconnect()
 			_show_page("address")
 		"queue":
-			_request("queue_join", {"mode": selected_mode})
+			if _page == "home" and _connected and _pending.is_empty():
+				_quick_from_friends = true
+				_quick_route = true
+				_start_quick()
 		"cancel":
-			if _quick_route and _pending == "quick_join":
-				return_to_main()
+			if _quick_route:
+				# Reliable requests are ordered. Leave releases either a queue place
+				# or a match allocated just before the player pressed cancel.
+				if _pending in ["quick_join", "quick_retry"]:
+					_pending = ""
+				_leave_quick()
 			else:
 				_request("queue_cancel")
 		"create":
@@ -302,10 +311,17 @@ func _bound() -> void:
 			wardrobe_requested.emit()
 
 func _start_quick() -> void:
-	_queue_count = 0
-	_queue_target = 6
+	_quick_busy_until = 0
 	_show_page("queue")
 	_request("quick_join", {"mode": selected_mode})
+
+func _retry_due() -> void:
+	if _pending == "quick_retry":
+		_pending = ""
+		if _active and _connected and _page == "queue" and _quick_route:
+			_request("quick_join", {"mode": selected_mode})
+	elif _recover_until > 0:
+		_attempt()
 
 func _account_failed(message: String) -> void:
 	_disconnect()
@@ -389,6 +405,10 @@ func _request(verb: String, data: Dictionary = {}) -> void:
 func _on_event(verb: String, info: Dictionary) -> void:
 	if not _active or not _connected:
 		return
+	if _page == "leaving" and verb not in ["idle", "error"]:
+		return
+	if _page == "leaving" and verb == "error" and info.get("code") == "account_busy":
+		return # The queued quick_join failed; the subsequent leave still gets its own reply.
 	if verb == "session":
 		_token = info.get("token", "")
 		return
@@ -405,15 +425,15 @@ func _on_event(verb: String, info: Dictionary) -> void:
 			if _page == "play":
 				match_interrupted.emit()
 			_clear_seat()
-			_queue_count = int(info.count)
-			_queue_target = int(info.target)
 			_quick_route = info.get("quick", _quick_route)
 			_show_page("queue")
 		"idle":
 			_clear_seat()
-			if _quick_route:
+			if _quick_route and not _quick_from_friends:
 				return_to_main()
 			else:
+				_quick_route = false
+				_quick_from_friends = false
 				_show_page("home")
 		"room":
 			_quick_route = false
@@ -425,15 +445,14 @@ func _on_event(verb: String, info: Dictionary) -> void:
 				_after_room_ready = false
 				_request("room_ready", {"ready": true, "version": _room.version})
 		"match":
-			if _quick_route and previous_request == "queue_cancel":
-				_leave_quick()
-				return
 			_quick_route = info.get("quick", _quick_route)
 			_recover_until = 0
 			_match = info
 			_token = info.get("token", _token)
 			_result_action = ""
 			_page = "play"
+			if int(info.get("snapshot", {}).get("ready", 0)) >= 2:
+				_panel.reveal_match(get_parent(), layer)
 			hide()
 			match_started.emit(info)
 		"result":
@@ -447,7 +466,16 @@ func _on_event(verb: String, info: Dictionary) -> void:
 				_navigate_result()
 		"error":
 			var message := str(info.get("message", "服务器未接受此次操作。"))
-			if previous_request == "quick_join":
+			if previous_request == "quick_join" and _page == "queue" and _quick_route and info.get("code") == "account_busy" and info.get("retry_quick", false):
+				var now := Time.get_ticks_msec()
+				if _quick_busy_until == 0:
+					_quick_busy_until = now + QUICK_BUSY_RETRY_MS
+				if now < _quick_busy_until:
+					_pending = "quick_retry"
+					_render()
+					_retry.start(0.4)
+					return
+			if previous_request == "quick_join" or _page == "queue":
 				_disconnect()
 				_show_page("address", message)
 			elif _page == "leaving":
@@ -480,6 +508,8 @@ func leave_match() -> void:
 	_request("leave")
 
 func _leave_quick() -> void:
+	_retry.stop()
+	_quick_busy_until = 0
 	_show_page("leaving")
 	_request("leave")
 
@@ -529,6 +559,7 @@ func _disconnect() -> void:
 func _clear_seat() -> void:
 	_token = ""
 	_recover_until = 0
+	_quick_busy_until = 0
 	_match = {}
 	_room = {}
 	_after_room_ready = false
@@ -550,6 +581,5 @@ func _render() -> void:
 		_panel.present(page, {"mode": selected_mode, "endpoint": endpoint, "browser": not _browser_endpoint.is_empty(), "code_input": _room_input, "room": _room,
 				"outfit": _account.outfit() if _account else {},
 				"balance": int(_account.profile.coins) if _account and _account.online else -1,
-				"queued": _queue_count, "target": _queue_target, "message": _message,
-				"quick": _quick_route, "awaiting_quick": _pending == "quick_join", "connection_status": connection_status,
+				"message": _message, "awaiting_quick": _pending in ["quick_join", "quick_retry"], "connection_status": connection_status,
 				"recovering": _recover_until > 0, "pending": not _pending.is_empty()})

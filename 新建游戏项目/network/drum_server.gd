@@ -15,6 +15,7 @@ var _wire: Node
 var _tuning: Resource
 var _match_size := 6
 var _quick_wait_seconds := Hosting.quick_wait_seconds
+var _editor_local_enet := false
 var _room_min := 4
 var _room_max := 10
 var _reconnect_seconds := 30.0
@@ -42,6 +43,7 @@ func configure(wire: Node, tuning: Resource, options: Dictionary = {}) -> bool:
 	_ticks_per_second = Engine.physics_ticks_per_second
 	_match_size = clampi(int(options.get("match_size", 6)), 2, 20)
 	_quick_wait_seconds = clampf(float(options.get("quick_wait_seconds", Hosting.quick_wait_seconds)), 0.0, 5.0)
+	_editor_local_enet = options.get("editor_local_enet", false)
 	_room_max = clampi(int(options.get("room_max", 10)), 2, 20)
 	_room_min = clampi(int(options.get("room_min", 4)), 2, _room_max)
 	_reconnect_seconds = clampf(float(options.get("reconnect_seconds", 30.0)), 1.0, 300.0)
@@ -171,12 +173,16 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 			_error(peer, "unknown_request", "无法识别此操作。")
 
 
-func _can_enter(peer: int, member: State.Player) -> bool:
+func _can_enter(peer: int, member: State.Player, quick := false) -> bool:
 	var account := _economy.account_for(peer)
 	if not account.is_empty():
 		for other: State.Player in _peers.values() + _away.values():
 			if other != member and other.account == account and (not other.code.is_empty() or other.result.is_empty()):
-				_error(peer, "account_busy", "该账户已有参赛席位，请先结束原会话。")
+				var message := "该账号正在另一个窗口参赛，请先在原窗口退出房间或对局。"
+				if other.peer == 0:
+					message = "原席位仍在等待重连，约 %d 秒后可重新匹配。" % maxi(1, ceili(other.expires - _clock))
+				_event(peer, "error", {"code": "account_busy", "message": message,
+						"retry_quick": _editor_local_enet and quick and other.quick and other.peer > 0})
 				return false
 	if member == null:
 		return true
@@ -226,13 +232,33 @@ func _queue_join(peer: int, member: State.Player, mode: String, data: Dictionary
 	if quick and member != null and member.quick and _games.has(member.match_id):
 		_send_match(member)
 		return
-	if not _can_enter(peer, member):
+	if quick and member == null and _resume_quick(peer, mode, data):
+		return
+	if not _can_enter(peer, member, quick):
 		return
 	var joining := _new_player(peer, data)
 	joining.mode = mode
 	joining.quick = quick
 	_queue.append(joining)
 	_service_queue(mode, quick)
+
+
+func _resume_quick(peer: int, mode: String, data: Dictionary) -> bool:
+	# A restarted client still has its signing key, but not the previous in-memory ticket.
+	var account := _economy.account_for(peer)
+	if account.is_empty():
+		return false
+	for other: State.Player in _away.values():
+		if other.account != account or not other.quick or not _games.has(other.match_id):
+			continue
+		if other.mode != mode or _clock >= other.expires:
+			_remove(other)
+			return false
+		var resume := data.duplicate()
+		resume["token"] = other.token
+		_reconnect(peer, null, resume)
+		return true
+	return false
 
 
 func _service_queue(mode: String, quick := false, fill := false) -> void:

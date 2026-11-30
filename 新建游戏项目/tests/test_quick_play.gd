@@ -36,3 +36,15 @@ func _exercise() -> void:
 	if not await _until(func(): return game.screen == Game.Screen.INTRO and _button("快速匹配") != null and not game.lobby.is_open(), "quick result returns directly to main menu"):
 		return
 	print("PASS quick main scene: selected mode, automatic connection, two matches, five server bots, replay and return")
+	if not await _press("好友同玩") or not await _press("快速匹配"):
+		return
+	if not await _until(func(): return game.screen == Game.Screen.NET_MATCH and game.remote_play.can_aim(), "friend lobby quick match starts with only one player"):
+		return
+	var from_friends: Dictionary = game.lobby._match
+	if not _check(from_friends.quick and from_friends.mode == mode and from_friends.snapshot.bot_seats.size() == 5, "friend lobby uses the same server fill rules"):
+		return
+	if not await _until(func(): return game.screen == Game.Screen.NET_RESULT, "friend lobby quick match finishes", 15.0):
+		return
+	if not await _press("返回大厅") or not await _until(func(): return _button("创建房间") != null, "return to friend lobby after its quick match"):
+		return
+	print("PASS solo quick match and return from the friend lobby")
