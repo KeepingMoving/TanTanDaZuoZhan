@@ -10,7 +10,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	var hud := HUD.new()
 	viewport.add_child(hud)
 	hud.set_personal_best(12840)
-	if hud._best_badge.accessibility_name != "历史最高得分 12840":
+	if hud._postcard.best_badge.accessibility_name != "历史最高得分 12840":
 		errors.append("record plaque did not receive the player's score")
 	var shop_entries: Array[bool] = []
 	hud.wardrobe_requested.connect(func() -> void: shop_entries.append(true))
@@ -48,6 +48,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 				"score": 70 - 10 * maxi(index - 1, 0), "rank": 1 if index < 2 else index + 1,
 				"best_combo": 12 if seat == 0 else 4})
 	var signals := []
+	hud.online_requested.connect(func() -> void: signals.append("online"))
 	hud.start_requested.connect(func() -> void: signals.append("start"))
 	hud.restart_requested.connect(func() -> void: signals.append("restart"))
 	hud.setup_requested.connect(func() -> void: signals.append("setup"))
@@ -59,7 +60,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if option.text in ["低难度", "中难度", "高难度"]:
 			errors.append("difficulty button still present in the lobby")
 	for shape: Vector2i in [Vector2i(1152, 648), Vector2i(1440, 648), Vector2i(640, 360),
-			Vector2i(380, 720), Vector2i(480, 720), Vector2i(960, 432), Vector2i(720, 450), Vector2i(1024, 768)]:
+			Vector2i(380, 720), Vector2i(480, 720), Vector2i(720, 736), Vector2i(736, 720),
+			Vector2i(960, 432), Vector2i(720, 450), Vector2i(1024, 768)]:
 		viewport.size = shape
 		hud.show_intro()
 		await tree.process_frame
@@ -78,23 +80,49 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var prefix: Rect2 = hud._practice_art._start_rect
 		if not prefix.has_area() or prefix.end.x > hud._practice_art._title_rect.position.x or prefix.position.x < 0:
 			errors.append("start lettering overlaps mode or extends outside button at %s" % shape)
-		var badge := hud._best_badge.get_global_rect()
+		for skin in hud.Catalog.ids("skin"):
+			hud.set_outfit(skin, "basic")
+			var plate := hud._postcard.best_badge.get_global_rect()
+			var figure := hud._postcard.get_global_transform() * hud._postcard._figure_rect
+			var headroom := figure.position.y - plate.end.y
+			if absf(plate.get_center().x - figure.get_center().x) > 2 or headroom < 0 or headroom > plate.size.y:
+				errors.append("record must sit directly above %s at %s: plate=%s figure=%s" % [skin, shape, plate, figure])
+		hud.set_outfit("chubby", "basic")
+		var badge := hud._postcard.best_badge.get_global_rect()
 		var name_plate := hud._tag.get_global_rect()
 		var portrait_button := hud._postcard.avatar_button
 		var portrait := portrait_button.get_global_rect()
 		var artwork := hud._postcard.get_global_transform()
-		var title := artwork * hud._postcard._title_rect
+		var title := hud._home_title.get_global_rect()
 		var podium := artwork * hud._postcard._podium_rect
 		var shop := hud._boutique.get_global_rect()
+		var safe := hud._safe.get_global_rect()
+		if not hud._home_title.is_visible_in_tree() or hud._home_title.texture == null or not title.has_area() or not safe.grow(1).encloses(title):
+			errors.append("lobby title missing or clipped at %s" % shape)
+		else:
+			var texture_size := hud._home_title.texture.get_size()
+			var lettering_width := minf(title.size.x, title.size.y * texture_size.aspect())
+			var viewport_aspect := safe.size.aspect()
+			if viewport_aspect >= 1.6 and viewport_aspect <= 1.85 and lettering_width < safe.size.x * 0.39:
+				errors.append("landscape lobby title too small at %s: %.1f px" % [shape, lettering_width])
+			if viewport_aspect <= 0.8 and lettering_width < safe.size.x * 0.60:
+				errors.append("portrait lobby title too small at %s: %.1f px" % [shape, lettering_width])
+		if absf(title.get_center().x - safe.get_center().x) > 1 or title.get_center().y > safe.position.y + safe.size.y * 0.25:
+			errors.append("title is outside the top center at %s: title=%s safe=%s" % [shape, title, safe])
+		if title.intersects(shop) or title.intersects(gallery) or title.intersects(badge) or title.intersects(portrait):
+			errors.append("lobby title overlaps the shop, gallery or player at %s" % shape)
 		if not art.grow(1).encloses(badge) or not art.grow(1).encloses(name_plate) or not frame.encloses(shop):
 			errors.append("profile control clipped at %s" % shape)
-		if badge.end.y > title.position.y or title.end.y > portrait.get_center().y or podium.end.y > name_plate.position.y or shop.intersects(badge):
-			errors.append("record, title, avatar and nickname out of order at %s" % shape)
-		portrait_button.pressed.emit()
+		if podium.end.y > name_plate.position.y or shop.intersects(badge):
+			errors.append("shop or nickname collides with the showcase at %s" % shape)
+		_click_control(hud._tag._pen)
+		if not nickname.has_focus():
+			errors.append("rename button cannot be clicked at %s" % shape)
+		_click_control(portrait_button)
 		hud.focus_wardrobe_button()
 		if not portrait_button.has_focus() or shop_entries.size() != 1:
 			errors.append("avatar shop action or return focus failed at %s" % shape)
-		hud._boutique.pressed.emit()
+		_click_control(hud._boutique)
 		hud.focus_wardrobe_button()
 		if not hud._boutique.has_focus() or shop_entries.size() != 2:
 			errors.append("boutique sign shop action or return focus failed at %s" % shape)
@@ -105,7 +133,9 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var gap := hud._actions.position.y - hud._mode_buttons.get_rect().end.y
 		if gap < 0 or gap > hud._copy.get_theme_constant("separation") + 1 or not frame.encloses(actions):
 			errors.append("lobby layout at %s: gallery %s, actions %s, gap %.1f" % [shape, gallery, actions, gap])
-		if art.intersects(gallery) or (shape.x < shape.y and art.end.y > gallery.position.y):
+		if absf(actions.position.x - gallery.position.x) > 1 or absf(actions.end.x - gallery.end.x) > 1 or shop.intersects(gallery):
+			errors.append("gallery and actions must share their outer edges and clear the shop at %s" % shape)
+		if art.intersects(gallery) or (shape.x < shape.y * 1.08 and art.end.y > gallery.position.y):
 			errors.append("art and mode gallery failed to reflow at %s" % shape)
 		for line: Label in [hud._eyebrow, hud._headline, hud._detail, hud._description]:
 			if line.is_visible_in_tree():
@@ -113,6 +143,9 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var first_baseline := -1.0
 		for tile: Button in hud._mode_buttons.get_children():
 			var bounds := tile.get_global_rect()
+			_click_control(tile)
+			if not tile.button_pressed or hud.selected_mode != str(tile.name):
+				errors.append("mode card cannot be selected by clicking at %s: %s" % [shape, tile.name])
 			if not gallery.grow(1).encloses(bounds) or bounds.size.y < 76 or tile._image.texture == null:
 				errors.append("mode cover clipped, blank or too small at %s" % shape)
 			if tile._wordmark.texture == null or tile.accessibility_name != hud.Modes.title(str(tile.name)) or not bounds.grow(1).encloses(tile._wordmark.get_global_rect()):
@@ -123,14 +156,17 @@ static func run(tree: SceneTree) -> PackedStringArray:
 				if first_baseline >= 0.0 and absf(first_baseline - baseline) > 1.0:
 					errors.append("illustrated titles have uneven baselines at %s" % shape)
 				first_baseline = baseline
-		hud.start_button.pressed.emit()
+		# The remainder of the fixture checks drum scoring and phase labels.
+		_click_control(hud._mode_buttons.get_node("drum"))
+		_click_control(hud._change)
+		_click_control(hud.start_button)
 		hud.update_standings(ordered)
 		if hud._live_board.rows.map(func(row: Dictionary) -> int: return row.seat) != [1, 2, 3, 0]:
 			errors.append("top three and player's own row should remain visible")
 		hud.show_result(40, 12)
 		if hud._practice_art.is_visible_in_tree() or hud._button.get_theme_color("font_color").a < 1.0:
 			errors.append("result button did not restore its native label")
-		if portrait_button.is_visible_in_tree() or hud._tag.is_visible_in_tree() or hud._best_badge.is_visible_in_tree():
+		if hud._home_title.is_visible_in_tree() or portrait_button.is_visible_in_tree() or hud._tag.is_visible_in_tree() or hud._postcard.best_badge.is_visible_in_tree():
 			errors.append("lobby controls appeared over the result board")
 		await tree.process_frame
 		await tree.process_frame
@@ -189,6 +225,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.set_playing_mode("drum")
 		hud._pause.pressed.emit()
 		hud.show_paused()
+		if hud._home_title.is_visible_in_tree():
+			errors.append("lobby title remained on the pause sheet")
 		if not hud.blocks_input(Vector2.ONE) or not hud._pickup_timer.paused or hud._change.text != "返回大厅":
 			errors.append("pause did not lock play or give a return route")
 		if hud._medal.is_visible_in_tree() or not hud._pause_progress.is_visible_in_tree() or hud._sheet.is_processing():
@@ -197,7 +235,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.hide_paused()
 		if not hud._play.is_visible_in_tree() or not hud._items_box.is_visible_in_tree() or hud._pickup_timer.paused:
 			errors.append("resume did not preserve gameplay HUD")
-		if signals != ["start", "restart", "setup", "pause", "resume"]:
+		if signals != ["online", "start", "restart", "setup", "pause", "resume"]:
 			errors.append("unexpected practice action signals: %s" % [signals])
 		signals.clear()
 		hud.update_items(0, 0)
@@ -260,3 +298,18 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	viewport.queue_free()
 	await tree.create_timer(0.25).timeout
 	return errors
+
+
+static func _click_control(control: Control) -> void:
+	var point := control.get_global_rect().get_center()
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	control.get_viewport().push_input(motion, true)
+	for pressed: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = point
+		click.global_position = point
+		click.pressed = pressed
+		control.get_viewport().push_input(click, true)

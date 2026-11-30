@@ -54,9 +54,9 @@ func configure(id: String, title: String, group: ButtonGroup) -> void:
 func _layout() -> void:
 	_surface.set_shader_parameter("card_size", size)
 	var source := _wordmark.texture.get_size()
-	var fit := minf(size.x * 0.91 / source.x, size.y * 0.32 / source.y)
+	var fit := minf(size.x * 0.86 / source.x, size.y * 0.32 / source.y)
 	_wordmark.size = source * fit
-	_wordmark.position = Vector2((size.x - _wordmark.size.x) * 0.5, size.y * 0.89 - FACE_BASELINES[str(name)] * fit)
+	_wordmark.position = Vector2((size.x - _wordmark.size.x) * 0.5, size.y * 0.88 - FACE_BASELINES[str(name)] * fit)
 
 func _select(pressed_now: bool) -> void:
 	if _transition:

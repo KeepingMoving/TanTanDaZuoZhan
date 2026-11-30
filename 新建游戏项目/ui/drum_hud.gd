@@ -71,8 +71,8 @@ var _stage := ColorRect.new()
 var _stage_material := ShaderMaterial.new()
 var _signature: Label
 var _sky := TextureRect.new()
+var _home_title := TextureRect.new()
 var _tag := NicknameTag.new()
-var _best_badge := preload("res://ui/sky/personal_best_badge.gd").new()
 var _shop_from_avatar := false
 var _nickname := ""
 var _home := false
@@ -257,6 +257,13 @@ func _build_card() -> void:
 	_menu.add_theme_stylebox_override("panel", _surface(PAPER, 24, true))
 	_menu.add_child(_sheet)
 	_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_home_title.name = "GameTitle"
+	_home_title.texture = preload("res://ui/sky/game_title.png")
+	_home_title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_home_title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_home_title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_home_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_home_title)
 	_art = _panel(_menu, MINT, 16)
 	_stage_material.shader = MatchSheet.Ticket
 	_stage_material.set_shader_parameter("portrait_stage", true)
@@ -269,7 +276,6 @@ func _build_card() -> void:
 	_signature = _label(_art, "", 15, Color("#153e49"), true)
 	_signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_postcard.avatar_button.pressed.connect(_open_shop.bind(true))
-	_art.add_child(_best_badge)
 	_art.add_child(_tag)
 	_tag.build(_font, _bold)
 	_tag.submitted.connect(func(value: String) -> void: nickname_submitted.emit(value))
@@ -379,7 +385,7 @@ func set_nickname(value: String, save_failed := false) -> void:
 	_tag.set_value(value, save_failed)
 
 func set_personal_best(value: int) -> void:
-	_best_badge.set_personal_best(value)
+	_postcard.best_badge.set_personal_best(value)
 
 func _open_shop(from_avatar: bool) -> void:
 	_shop_from_avatar = from_avatar
@@ -598,7 +604,7 @@ func _set_home(value: bool) -> void:
 	_home = value
 	_sky.visible = value
 	_tag.visible = value
-	_best_badge.visible = value
+	_home_title.visible = value
 	_sheet_header.visible = not value
 	_sheet.visible = not value
 	_headline_row.visible = not value
@@ -837,7 +843,7 @@ func _layout() -> void:
 	# canvas_items/expand changes the logical short side at extreme aspect ratios.
 	# Account for physical window pixels too: reducing a desktop window shouldn't
 	# shrink text below a readable size while there is still space to reflow it.
-	var stacked := bounds.size.x < bounds.size.y * 0.92
+	var stacked := bounds.size.x < bounds.size.y * (1.08 if _home else 0.92)
 	var reference := Vector2(430, 690) if stacked else Vector2(1000, 605)
 	var minimum := Vector2(310, 450) if stacked else Vector2(540, 306)
 	var fit := minf(bounds.size.x / reference.x, bounds.size.y / reference.y)
@@ -902,6 +908,7 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	_detail.add_theme_font_size_override("font_size", 13 if small else 15)
 	_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button.custom_minimum_size = Vector2(92, 41 if small else 47)
+	_button.size_flags_stretch_ratio = 1.0
 	_change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_change.custom_minimum_size = Vector2(86, 41 if small else 47)
 	_button.add_theme_font_size_override("font_size", 16 if small else 18)
@@ -915,37 +922,47 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_menu.position = Vector2.ZERO
 	_menu.size = area
 	var small := area.y < 430 or area.x < 395
-	var pad := 12.0 if small else 22.0
-	var left := maxf(pad, (area.x - 1100.0) * 0.5)
+	var pad := clampf(minf(area.x, area.y) * 0.029, 8.0, 20.0)
+	var left := maxf(clampf(area.x * 0.045, 14.0, 48.0), (area.x - 1056.0) * 0.5)
 	var room_w := area.x - 2.0 * left
-	var shop_w := 132.0 if small else 165.0
-	var shop_h := 46.0 if small else 58.0
-	_place(_boutique, area.x - left - shop_w, pad, shop_w, shop_h)
-	var top := pad + shop_h + (5.0 if small else 10.0)
-	var usable_h := area.y - top - pad
+	var title_w := minf(room_w * 0.80, 350.0) if stacked else minf(room_w * 0.49, area.y * 0.75)
+	var title_h := title_w * _home_title.texture.get_height() / _home_title.texture.get_width()
+	_place(_home_title, (area.x - title_w) * 0.5, pad, title_w, title_h)
+	var shop_w := 116.0 if stacked or small else 157.0
+	var shop_h := 40.0 if stacked or small else 52.0
+	var shop_x := area.x - left - shop_w
+	var shop_y := pad + maxf(0.0, (title_h - shop_h) * 0.30)
+	if shop_x < _home_title.get_rect().end.x + 8.0:
+		shop_y = pad + title_h + 2.0
+	_place(_boutique, shop_x, shop_y, shop_w, shop_h)
+	var top := maxf(pad + title_h, shop_y + shop_h) + (5.0 if stacked else pad * 0.45)
+	var usable_h := area.y - top - 1.65 * pad
 	if stacked:
-		var width := minf(room_w, 535.0)
+		var width := minf(room_w, 510.0)
 		_home_box = Rect2((area.x - width) * 0.5, top, width, usable_h)
-		_place(_art, left, top, room_w, 90.0)
+		var portrait_w := minf(width, 350.0)
+		_place(_art, (area.x - portrait_w) * 0.5, top, portrait_w, 90.0)
 	else:
-		var gap := 10.0 if small else 26.0
-		var left_w := floorf(room_w * 0.37)
-		_place(_art, left, pad, left_w, area.y - 2.0 * pad)
+		var gap := clampf(room_w * 0.042, 14.0, 44.0)
+		var left_w := floorf(room_w * 0.32)
+		var portrait_h := minf(usable_h, left_w * 1.30)
+		_place(_art, left, top + (usable_h - portrait_h) * 0.5, left_w, portrait_h)
 		_home_box = Rect2(left + left_w + gap, top, room_w - left_w - gap, usable_h)
-	var separation := 7 if small else 12
+	var separation := 9 if small else 16
 	_copy.add_theme_constant_override("separation", separation)
-	_mode_buttons.add_theme_constant_override("separation", 5 if small else 9)
+	_mode_buttons.add_theme_constant_override("separation", 7 if small else 14)
 	_actions.vertical = false
 	_actions.add_theme_constant_override("separation", separation)
-	var action_height := 43.0 if small else 52.0
+	var action_height := 42.0 if small else 50.0
 	var controls_h := action_height + separation
-	var art_reserve := clampf(usable_h * 0.48, 165.0, 265.0) if stacked else 0.0
+	var art_reserve := clampf(usable_h * 0.46, 135.0, 255.0) if stacked else 0.0
 	var image_w := (_home_box.size.x - (_mode_buttons.get_child_count() - 1) * _mode_buttons.get_theme_constant("separation")) / _mode_buttons.get_child_count()
-	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.38, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
+	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.32, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
 	for action: Button in [_button, _change]:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		action.custom_minimum_size = Vector2(79, action_height)
 		action.add_theme_font_size_override("font_size", 17 if small else 22)
+	_button.size_flags_stretch_ratio = 1.16
 	_fit_copy()
 
 func _layout_showcase() -> void:
@@ -956,15 +973,11 @@ func _layout_showcase() -> void:
 		_place(_postcard, 4, 3, extent.x - 8, maxf(0, extent.y - signature_h - 5))
 		_place(_signature, 6, extent.y - signature_h - 5, extent.x - 12, signature_h)
 		return
-	var badge_w := minf(extent.x * 0.90, clampf(extent.y * 0.60, 156, 245))
-	var badge_h := badge_w / 4.4
-	var name_w := minf(extent.x, 232.0)
+	var name_w := minf(extent.x * 0.90, 214.0)
 	var name_h := clampf(extent.y * 0.11, 34, 43)
-	var gap := clampf(extent.y * 0.014, 3, 8)
-	_place(_best_badge, (extent.x - badge_w) * 0.5, 0, badge_w, badge_h)
+	var gap := clampf(extent.y * 0.025, 5, 11)
 	_place(_tag, (extent.x - name_w) * 0.5, extent.y - name_h, name_w, name_h)
-	var top := badge_h + gap
-	_place(_postcard, 0, top, extent.x, maxf(0, extent.y - name_h - gap - top))
+	_place(_postcard, 0, 0, extent.x, maxf(0, extent.y - name_h - gap))
 
 func _fit_copy() -> void:
 	# Wrapped labels publish their new minimum height after their width changes.
@@ -973,8 +986,11 @@ func _fit_copy() -> void:
 		var space := maxf(0, _home_box.size.y - min_content)
 		var offset_y := space * 0.5
 		if _home_stacked:
-			offset_y = space
-			_art.size.y = maxf(0, space - 8)
+			var gap := float(_copy.get_theme_constant("separation"))
+			_art.size.y = minf(maxf(0.0, space - gap), _art.size.x * 1.22)
+			var inset := maxf(0.0, (space - _art.size.y - gap) * 0.5)
+			_art.position.y = _home_box.position.y + inset
+			offset_y = inset + _art.size.y + gap
 		_copy.position = (_home_box.position + Vector2(0, offset_y)).round()
 		_copy.size = Vector2(_home_box.size.x, min_content)
 		return

@@ -1,8 +1,8 @@
 extends Control
 ## The lobby uses the same selected portrait as the court, on a floating toy drum.
-const TITLE := preload("res://ui/sky/game_title.png")
 const PODIUM := preload("res://ui/sky/drum_stage.png")
 var avatar_button := Button.new()
+var best_badge := preload("res://ui/sky/personal_best_badge.gd").new()
 var portrait: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres"):
 	set(value):
 		portrait = value
@@ -11,10 +11,10 @@ var home := true:
 	set(value):
 		home = value
 		avatar_button.visible = value
+		best_badge.visible = value
 		_layout_art()
 var _age := 0.0
 var _lift := 0.0
-var _title_rect := Rect2()
 var _podium_rect := Rect2()
 var _figure_rect := Rect2()
 
@@ -28,6 +28,7 @@ func _ready() -> void:
 	for state in ["normal", "hover", "pressed", "focus"]:
 		avatar_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	add_child(avatar_button)
+	add_child(best_badge)
 	visibility_changed.connect(_visibility_changed)
 	resized.connect(_layout_art)
 	_layout_art()
@@ -45,17 +46,19 @@ func _layout_art() -> void:
 	if not is_inside_tree() or size.x <= 0 or size.y <= 0:
 		return
 	var center_x := size.x * 0.5
-	_title_rect = Rect2()
+	var plinth := Vector2(size.x * 0.66, size.y * 0.09)
+	var feet := Vector2(center_x, size.y - plinth.y * 0.76 - size.y * 0.05)
+	var figure := _fitted(portrait, Vector2(size.x * 0.67, size.y * 0.80))
 	if home:
-		var logo_size := _fitted(TITLE, Vector2(size.x * 0.98, size.y * 0.30))
-		_title_rect = Rect2(Vector2(center_x - logo_size.x * 0.5, 0), logo_size)
-	var free_h := size.y - _title_rect.size.y
-	var plinth := _fitted(PODIUM, Vector2(size.x * 0.76, free_h * 0.27))
-	if not home:
-		plinth = Vector2(size.x * 0.66, free_h * 0.09)
-	var feet := Vector2(center_x, size.y - plinth.y * 0.76 - free_h * 0.05)
+		var badge_w := minf(size.x * 0.78, clampf(size.y * 0.68, 105.0, 222.0))
+		best_badge.size = Vector2(badge_w, badge_w * best_badge.PLATE.get_height() / best_badge.PLATE.get_width())
+		var gap := clampf(size.y * 0.032, 5.0, 12.0)
+		var stage_h := maxf(1.0, size.y - best_badge.size.y - gap - 2.0)
+		plinth = _fitted(PODIUM, Vector2(size.x * 0.83, stage_h * 0.30))
+		feet = Vector2(center_x, size.y - plinth.y * 0.82 - 2.0)
+		figure = _fitted(portrait, Vector2(size.x * 0.80, stage_h - plinth.y * 0.82))
+		best_badge.position = Vector2(center_x - badge_w * 0.5, feet.y - figure.y - gap - best_badge.size.y)
 	_podium_rect = Rect2(feet - Vector2(plinth.x * 0.5, plinth.y * 0.18), plinth)
-	var figure := _fitted(portrait, Vector2(size.x * 0.67, free_h * 0.80))
 	_figure_rect = Rect2(feet - Vector2(figure.x * 0.5, figure.y), figure)
 	var hit_size := figure.max(Vector2(44, 44))
 	avatar_button.position = _figure_rect.get_center() - hit_size * 0.5
@@ -65,8 +68,6 @@ func _layout_art() -> void:
 func _draw() -> void:
 	if not _figure_rect.has_area():
 		return
-	if home:
-		draw_texture_rect(TITLE, _title_rect, false)
 	if home:
 		draw_texture_rect(PODIUM, _podium_rect, false)
 	else:
