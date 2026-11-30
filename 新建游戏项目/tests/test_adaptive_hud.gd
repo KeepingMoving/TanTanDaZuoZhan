@@ -141,6 +141,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			errors.append("result action not visible at %s" % shape)
 		if not result_card.encloses(hud._change.get_global_rect()) or not hud._final_scroll.is_visible_in_tree():
 			errors.append("result list or difficulty action clipped at %s" % shape)
+		if hud._final_scroll.get_global_rect().intersects(hud._actions.get_global_rect()):
+			errors.append("result list overlaps the action buttons at %s" % shape)
 		if hud._final_board.rows != ordered or not hud._headline.text.contains("第 5 名") or not hud._detail.text.contains("2 位选手并列第一"):
 			errors.append("final standings lost an entrant, tie or player's rank")
 		if not hud._medal.is_visible_in_tree() or hud._change.text != "返回大厅" or hud._sheet._particles.particle_count() == 0:
@@ -214,6 +216,28 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud._rank_tween.custom_step(0.20)
 		if not hud._live_board.visible or not hud.blocks_input(bottom_row) or hud._ranking.get_global_rect() != expanded:
 			errors.append("expanding the rankings failed to restore correct bounds at %s" % shape)
+	viewport.size = Vector2i(1152, 648)
+	var last_font_size := 100
+	for count: int in [1, 4, 7, 10, 20]:
+		var entrants: Array[Dictionary] = []
+		for seat in count:
+			entrants.append({"seat":seat, "name":"第十名的十字昵称测试", "rank":seat + 1,
+				"score":12345 - seat, "status":"disconnected" if seat == count - 1 else ""})
+		hud.update_standings(entrants)
+		hud.show_result(12345, 3)
+		await tree.process_frame
+		await tree.process_frame
+		var board := hud._final_board
+		var font_size := board._result_font_size(board._result_row_height())
+		if board.rows.size() != count or font_size > last_font_size or (count == 7 and font_size < 20):
+			errors.append("result type did not fit %d entrants (%d px)" % [count, font_size])
+		if count <= 10 and hud._final_scroll.get_v_scroll_bar().visible:
+			errors.append("standard landscape result scrolls unnecessarily at %d entrants" % count)
+		if count == 20:
+			hud._final_scroll.scroll_vertical = 10000
+			if hud._final_scroll.scroll_vertical == 0 or font_size < 16:
+				errors.append("long results should scroll all seats at a legible font size")
+		last_font_size = font_size
 	for placement in [1, 2, 3, 4, 7, 10]:
 		hud.show_play()
 		var finishers: Array[Dictionary] = [

@@ -896,8 +896,11 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 		_copy_space = Vector2(card_size.x - 2.0 * pad - 6, card_size.y - 2.0 * pad - art_height - gap)
 	else:
 		card_size.x = minf(size_limit.x, maxf(615.0, minf(area.x * 0.82, area.y * 1.76)))
-		card_size.y = minf(size_limit.y, clampf(area.y * (0.63 if _results else 0.58), 241.0, 352.0))
-		var art_width := card_size.x * (0.36 if _results else 0.39)
+		if _results:
+			card_size.y = minf(size_limit.y, clampf(area.y * 0.74, 262.0, 416.0))
+		else:
+			card_size.y = minf(size_limit.y, clampf(area.y * 0.58, 241.0, 352.0))
+		var art_width := card_size.x * (0.45 if _results else 0.39)
 		var art_x := card_size.x - pad - art_width if _results else pad
 		var copy_x := pad if _results else pad + art_width + gap
 		_place(_art, art_x, pad, art_width, card_size.y - 2.0 * pad)
@@ -1006,8 +1009,22 @@ func _fit_copy() -> void:
 		var height := clampf(required, _preferred_card_height, _available_card_height)
 		_menu.size.y = height
 		_menu.position.y = roundf((_safe.size.y - height) * 0.5)
-		_art.size.y = height - 2.0 * _side_padding
-		_copy.size.y = _art.size.y
+		var body_height := height - 2.0 * _side_padding
+		_copy.size.y = body_height
+		_art.size.y = minf(body_height, _final_board.preferred_result_height()) if _results else body_height
+		_art.position.y = (height - _art.size.y) * 0.5
+	elif _results:
+		# A wrapped winner, wallet message or long action can add rows after layout.
+		var pad := _copy.position.y
+		var gap := 12.0
+		var copy_min := _copy.get_combined_minimum_size().y
+		var height := minf(_available_card_height, maxf(_preferred_card_height, 2 * pad + copy_min + gap + 112))
+		_menu.size.y = height
+		_menu.position.y = roundf((_safe.size.y - height) * 0.5)
+		var room := height - 2 * pad - gap
+		_art.size.y = minf(_final_board.preferred_result_height(), minf(height * 0.48, maxf(1, room - copy_min)))
+		_art.position.y = height - pad - _art.size.y
+		_copy.size.y = room - _art.size.y
 
 func _layout_play(area: Vector2) -> void:
 	var edge := clampf(minf(area.x, area.y) * 0.025, 8.0, 16.0)

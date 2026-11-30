@@ -8,7 +8,12 @@ const GOLD := Color("#9a501d")
 const SEAT_MEDALS := [Color("#ffd173"), Color("#cee0de"), Color("#edb791")]
 const STATE_TEXT := {"withdrawn": "中退", "disconnected": "掉线", "eliminated": "淘汰"}
 const SWAP_SECONDS := 0.20
-const RESULT_ROW_HEIGHT := 25.0
+const RESULT_HEADER := 54.0
+const RESULT_BOTTOM := 9.0
+const MIN_RESULT_ROW := 29.0
+const MAX_RESULT_ROW := 76.0
+const DEEP_TEAL := Color("#204e50")
+const FOIL := Color("#ffe1a0")
 
 var rows: Array[Dictionary] = []
 var final_board := false
@@ -30,6 +35,10 @@ var _elapsed := SWAP_SECONDS
 var _name_lines := {}
 var _name_styles := {}
 var _fanfare_left := 0.0
+var _header_plate: StyleBoxFlat
+var _own_strip: StyleBoxFlat
+var _winner_strip: StyleBoxFlat
+var _even_strip: StyleBoxFlat
 
 func celebrate() -> void:
 	_fanfare_left = 1.45
@@ -40,6 +49,11 @@ func configure(is_final: bool, regular_font: Font, bold_font: Font) -> void:
 	final_board = is_final
 	regular = regular_font
 	bold = bold_font
+	if is_final:
+		_header_plate = _plate(DEEP_TEAL, Color("#b68b4c"), 11)
+		_own_strip = _plate(Color("#d2ede9"), Color("#75b6ac"), 8)
+		_winner_strip = _plate(Color("#ffedc1"), Color("#e6c480"), 8)
+		_even_strip = _plate(Color("#f4eddb"), Color.TRANSPARENT, 8)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(false)
 	visibility_changed.connect(_finish_hidden_motion)
@@ -57,7 +71,7 @@ func set_standings(ordered: Array[Dictionary]) -> void:
 		_start_reorder(seats)
 	rows = visible_rows
 	if final_board:
-		custom_minimum_size.y = 36 + RESULT_ROW_HEIGHT * rows.size()
+		custom_minimum_size.y = RESULT_HEADER + RESULT_BOTTOM + MIN_RESULT_ROW * rows.size()
 	# Snapshots also carry survival time and combo history. Neither changes these rows.
 	if values != _displayed_values:
 		_displayed_values = values
@@ -65,6 +79,24 @@ func set_standings(ordered: Array[Dictionary]) -> void:
 
 func _points(row: Dictionary) -> int:
 	return int(row.get("rank_lives", row.score) if final_board else row.score)
+
+func preferred_result_height() -> float:
+	return RESULT_HEADER + RESULT_BOTTOM + MAX_RESULT_ROW * maxi(rows.size(), 1)
+
+func _result_row_height() -> float:
+	return clampf((size.y - RESULT_HEADER - RESULT_BOTTOM) / maxi(rows.size(), 1), MIN_RESULT_ROW, MAX_RESULT_ROW)
+
+func _result_font_size(row_height: float) -> int:
+	return roundi(clampf(minf(row_height * 0.57, size.x * 0.086), 16, 30))
+
+func _plate(fill: Color, border: Color, rounding: int) -> StyleBoxFlat:
+	var shape := StyleBoxFlat.new()
+	shape.bg_color = fill
+	shape.set_corner_radius_all(rounding)
+	if border.a > 0:
+		shape.border_color = border
+		shape.set_border_width_all(1)
+	return shape
 
 func _start_reorder(next: PackedInt32Array) -> void:
 	var starts := {}
@@ -109,35 +141,83 @@ func _draw() -> void:
 	if not bold or size.x < 50 or size.y < 12:
 		return
 	var pad := 8.0 if size.x < 170 else 11.0
-	var top := 33.0 if final_board else 0.0
+	var top := RESULT_HEADER if final_board else 0.0
 	var compact := size.x < 165
 	if final_board:
 		_draw_heading(pad, top)
-	var row_h := RESULT_ROW_HEIGHT if final_board else minf(23.0, (size.y - top - 3.0) / maxi(1, rows.size()))
+	var row_h := _result_row_height() if final_board else minf(23.0, (size.y - 3.0) / maxi(1, rows.size()))
 	if row_h <= 0:
 		return
 	for i in rows.size():
 		var row := rows[i]
 		var y := top + row_h * _lane(int(row.seat), i)
 		var is_moving := _starts.has(row.seat) and not is_equal_approx(float(_starts[row.seat]), float(i))
-		_draw_entry(row, Rect2(pad, y, size.x - pad * 2, row_h), compact, is_moving)
+		var rect := Rect2(pad, y, size.x - pad * 2, row_h)
+		if final_board:
+			_draw_result_entry(row, rect, i)
+		else:
+			_draw_entry(row, rect, compact, is_moving)
 
 func _draw_heading(pad: float, top: float) -> void:
-	var middle := top * 0.53
-	var crest := Vector2(pad, middle)
-	draw_rect(Rect2(crest.x, crest.y - 1, 3, 6), GOLD)
-	draw_rect(Rect2(crest.x + 4, crest.y - 6, 3, 11), GOLD)
-	draw_rect(Rect2(crest.x + 8, crest.y - 3, 3, 8), GOLD)
-	var label_x := pad + 17.0
-	_draw_text(bold, "最终排名", Rect2(label_x, 0, size.x - label_x - pad, top), 15, INK)
-	_draw_text(regular, "生命" if unit == "命" else "得分", Rect2(pad, 0, size.x - pad * 2, top), 11, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
-	if unit == "命":
-		var heart := Vector2(size.x - pad - regular.get_string_size("生命", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x - 8, middle)
-		var coral := Color("#b9585e")
-		draw_circle(heart + Vector2(-2, -1.5), 2.6, coral, true, -1, true)
-		draw_circle(heart + Vector2(2, -1.5), 2.6, coral, true, -1, true)
-		draw_colored_polygon(PackedVector2Array([heart + Vector2(-4.5, -1), heart + Vector2(4.5, -1), heart + Vector2(0, 4.2)]), coral)
-	draw_line(Vector2(pad, top-2), Vector2(size.x - pad, top-2), Color("#d5b587"), 1)
+	var plate := Rect2(5, 5, size.x - 10, top - 10)
+	draw_style_box(_header_plate, plate)
+	var middle := plate.get_center().y
+	var crest := Vector2(pad + 16, middle)
+	# A gold cup, with two handles and a flared foot, stays sharp at every DPI.
+	for side: float in [-1.0, 1.0]:
+		draw_arc(crest + Vector2(side * 7.0, -3.0), 4.5, 0, TAU, 16, FOIL, 2.0, true)
+	draw_colored_polygon(PackedVector2Array([crest + Vector2(-8,-8), crest + Vector2(8,-8),
+		crest + Vector2(6,1), crest + Vector2(2,5), crest + Vector2(-2,5), crest + Vector2(-6,1)]), FOIL)
+	draw_line(crest + Vector2(0,4), crest + Vector2(0,10), FOIL, 2.4, true)
+	draw_line(crest + Vector2(-6,10), crest + Vector2(6,10), FOIL, 3, true)
+	var title_size := clampi(roundi(size.x * 0.071), 18, 26)
+	var unit_size := 15 if size.x > 270 else 13
+	var title_x := crest.x + 19
+	var unit_box := Rect2(plate.end.x - 2 * unit_size - 20, middle - 13, 2 * unit_size + 12, 26)
+	_draw_text(bold, "最终排名", Rect2(title_x, plate.position.y, unit_box.position.x - title_x, plate.size.y),
+		title_size, Color("#fff7dd"))
+	_capsule(unit_box, Color("#366765"))
+	_draw_text(bold, "生命" if unit == "命" else "得分", unit_box, unit_size, FOIL, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _draw_result_entry(row: Dictionary, rect: Rect2, index: int) -> void:
+	var rank := int(row.rank)
+	var seat := int(row.seat)
+	var mine := seat == my_seat
+	var strip := Rect2(rect.position + Vector2(-3, 1), rect.size + Vector2(6, -2))
+	if mine:
+		draw_style_box(_own_strip, strip)
+	elif rank == 1:
+		draw_style_box(_winner_strip, strip)
+	elif index % 2 == 1:
+		draw_style_box(_even_strip, strip)
+	var center := rect.get_center()
+	var font_size := _result_font_size(rect.size.y)
+	var radius := clampf(rect.size.y * 0.32, 9, 19)
+	var medal := Vector2(rect.position.x + radius + 4, center.y)
+	_draw_finish_seal(rank, medal, radius)
+	_draw_text(bold, str(rank), Rect2(medal.x - radius, rect.position.y, 2 * radius, rect.size.y),
+		roundi(radius * (1.27 if rank < 10 else 1.02)), INK, HORIZONTAL_ALIGNMENT_CENTER)
+	var dot := Vector2(medal.x + radius + 10, center.y)
+	draw_circle(dot, 3.5, row.get("color", Ball.seat_color(seat)), true, -1, true)
+	var points := str(_points(row))
+	var score_size := font_size + 2
+	var score_width := ceilf(bold.get_string_size(points, HORIZONTAL_ALIGNMENT_LEFT, -1, score_size).x)
+	var right := rect.end.x - 4
+	_draw_text(bold, points, Rect2(right - score_width, rect.position.y, score_width, rect.size.y),
+		score_size, DEEP_TEAL if mine else (GOLD if rank == 1 else INK), HORIZONTAL_ALIGNMENT_RIGHT)
+	right -= score_width + 8
+	var status: String = STATE_TEXT.get(row.get("status", ""), "")
+	if not status.is_empty():
+		var tag_size := clampi(roundi(font_size * 0.67), 11, 16)
+		var tag_width := ceilf(regular.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size).x) + 10
+		var tag_box := Rect2(right - tag_width, center.y - (tag_size + 6) * 0.5, tag_width, tag_size + 6)
+		_capsule(tag_box, Color("#e9d9c8"))
+		_draw_text(regular, status, tag_box, tag_size, Color("#734d45"), HORIZONTAL_ALIGNMENT_CENTER)
+		right = tag_box.position.x - 5
+	var name_x := dot.x + 8
+	if right > name_x:
+		_draw_name(seat, str(row.name), Vector2(name_x, center.y), floori(right - name_x),
+			font_size, DEEP_TEAL if mine else INK)
 
 func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -> void:
 	var seat := int(row.seat)
@@ -151,13 +231,9 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 		# A solid moving strip keeps names legible as two rows cross.
 		var strip_color := Color("#cbe7e5") if mine else Color("#fff1d2")
 		_capsule(Rect2(rect.position.x - 3, rect.position.y + 1, rect.size.x + 6, rect.size.y - 2), strip_color)
-	elif final_board:
-		draw_line(Vector2(rect.position.x + 22, rect.end.y), Vector2(rect.end.x, rect.end.y), Color("#d6c39d6b"), 1)
 	var radius := minf(8.4, rect.size.y * 0.36)
 	var medal := Vector2(rect.position.x + radius, center.y)
-	if final_board:
-		_draw_finish_seal(rank, medal, radius)
-	elif rank >= 1 and rank <= SEAT_MEDALS.size():
+	if rank >= 1 and rank <= SEAT_MEDALS.size():
 		draw_circle(medal, radius, SEAT_MEDALS[rank - 1], true, -1, true)
 	_draw_text(bold, str(rank), Rect2(medal.x - radius, rect.position.y, 2 * radius, rect.size.y),
 			11 if rank < 10 else 10, INK if rank <= 3 else MUTED, HORIZONTAL_ALIGNMENT_CENTER)
@@ -184,13 +260,19 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 
 func _draw_finish_seal(rank: int, at: Vector2, radius: float) -> void:
 	if rank < 1 or rank > 3:
-		draw_circle(at, radius - 1, Color("#dae9df"), true, -1, true)
+		draw_circle(at, radius - 1, Color("#dce5db"), true, -1, true)
 		return
 	var color: Color = SEAT_MEDALS[rank - 1]
 	var phase := clampf((1.45 - _fanfare_left) / 1.45, 0.0, 1.0)
 	var rim := [Color("#b7781f"), Color("#6287a0"), Color("#a35b44")][rank - 1] as Color
-	draw_circle(at, radius + 0.6, rim, true, -1, true)
-	draw_circle(at, radius - 0.6, color, true, -1, true)
+	for side: float in [-1.0, 1.0]:
+		var knot := at + Vector2(side * radius * 0.37, radius * 0.52)
+		draw_colored_polygon(PackedVector2Array([knot + Vector2(-side * radius * 0.24, 0),
+			knot + Vector2(side * radius * 0.24, 0), knot + Vector2(side * radius * 0.35, radius * 0.73),
+			knot + Vector2(-side * radius * 0.09, radius * 0.51)]), rim)
+	draw_circle(at, radius + 0.8, rim, true, -1, true)
+	draw_circle(at, radius - 0.8, color, true, -1, true)
+	draw_arc(at, radius - 2.3, -2.8, -0.35, 18, Color("#fff4d5"), 1.3, true)
 	match rank:
 		1:
 			for i in 8:
