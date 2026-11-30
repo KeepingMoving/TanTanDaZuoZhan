@@ -272,6 +272,7 @@ func _build_card() -> void:
 	_art.add_child(_stage)
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_postcard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_postcard.best_badge.configure(_bold)
 	_art.add_child(_postcard)
 	_signature = _label(_art, "", 15, Color("#153e49"), true)
 	_signature.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

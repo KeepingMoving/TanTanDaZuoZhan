@@ -88,6 +88,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			if absf(plate.get_center().x - figure.get_center().x) > 2 or headroom < 0 or headroom > plate.size.y:
 				errors.append("record must sit directly above %s at %s: plate=%s figure=%s" % [skin, shape, plate, figure])
 		hud.set_outfit("chubby", "basic")
+		_check_personal_best(hud, shape, errors)
 		var badge := hud._postcard.best_badge.get_global_rect()
 		var name_plate := hud._tag.get_global_rect()
 		var portrait_button := hud._postcard.avatar_button
@@ -298,6 +299,43 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	viewport.queue_free()
 	await tree.create_timer(0.25).timeout
 	return errors
+
+
+static func _check_personal_best(hud: HUD, shape: Vector2i, errors: PackedStringArray) -> void:
+	var badge := hud._postcard.best_badge
+	var art: Texture2D = badge.PLATE
+	if art == null or badge.texture != art or art.get_width() == 0 or art.get_height() == 0:
+		errors.append("missing illustrated record plaque at %s" % shape)
+		return
+	var bounds := badge.get_global_rect()
+	var slot := Rect2(badge.SCORE_WINDOW.position * badge.size, badge.SCORE_WINDOW.size * badge.size)
+	if not slot.has_area() or not Rect2(Vector2.ZERO, badge.size).encloses(slot):
+		errors.append("score window is outside the plaque artwork at %s" % shape)
+		return
+	var number: Label = badge._number
+	var ordinary_size := 0
+	for value: int in [0, 4221, 1234567, 9223372036854775807, 4221]:
+		hud.set_personal_best(value)
+		if badge.accessibility_name != "历史最高得分 %d" % value or number.text != str(value) or not number.is_visible_in_tree():
+			errors.append("record plaque did not display the full score %d at %s" % [value, shape])
+		if badge.get_global_rect() != bounds:
+			errors.append("score changed the plaque's position at %s" % shape)
+		var font := number.get_theme_font("font")
+		var font_size := number.get_theme_font_size("font_size")
+		var text_width := font.get_string_size(number.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var center := number.get_rect().get_center()
+		if number.horizontal_alignment != HORIZONTAL_ALIGNMENT_CENTER or absf(center.x - slot.get_center().x) > 1.0:
+			errors.append("score %d is not centered in its painted window at %s" % [value, shape])
+		# Label line boxes include leading. The visible score needs a full em within the painted slot.
+		var text_room := Rect2(center - Vector2(text_width, font_size) * 0.5, Vector2(text_width, font_size))
+		if not slot.grow(1).encloses(text_room) or text_width > number.size.x + 1.0:
+			errors.append("score %d extends outside the painted window at %s: text=%s slot=%s" % [value, shape, text_room, slot])
+		if value <= 1234567 and font_size < slot.size.y * 0.35:
+			errors.append("ordinary score %d is too small for its window at %s" % [value, shape])
+		if value == 4221:
+			if ordinary_size > 0 and ordinary_size != font_size:
+				errors.append("ordinary score did not recover its size after a long record at %s" % shape)
+			ordinary_size = font_size
 
 
 static func _click_control(control: Control) -> void:

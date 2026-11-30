@@ -50,8 +50,8 @@ func _layout_art() -> void:
 	var feet := Vector2(center_x, size.y - plinth.y * 0.76 - size.y * 0.05)
 	var figure := _fitted(portrait, Vector2(size.x * 0.67, size.y * 0.80))
 	if home:
-		var badge_w := minf(size.x * 0.78, clampf(size.y * 0.68, 105.0, 222.0))
-		best_badge.size = Vector2(badge_w, badge_w * best_badge.PLATE.get_height() / best_badge.PLATE.get_width())
+		var badge_w := minf(size.x * 0.84, clampf(size.y * 0.73, 124.0, 228.0))
+		best_badge.size = best_badge.PLATE.get_size() * (badge_w / best_badge.PLATE.get_width())
 		var gap := clampf(size.y * 0.032, 5.0, 12.0)
 		var stage_h := maxf(1.0, size.y - best_badge.size.y - gap - 2.0)
 		plinth = _fitted(PODIUM, Vector2(size.x * 0.83, stage_h * 0.30))

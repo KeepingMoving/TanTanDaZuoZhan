@@ -1,37 +1,46 @@
-extends Control
-## The painted title is static. The number comes from the player's score record.
+extends TextureRect
+## The ribbon and spring drum are painted together. The blue inset holds the saved score.
 const PLATE := preload("res://ui/sky/personal_best_plate.webp")
-const NUMBER_COLOR := Color("#ffdc79")
-const NUMBER_START := 0.665
-const NUMBER_END := 0.943
+const SCORE_WINDOW := Rect2(0.285, 0.507, 0.57, 0.37)
 
-var _score_text := "0"
+var _number := Label.new()
+
+func configure(number_font: Font) -> void:
+	_number.add_theme_font_override("font", number_font)
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture = PLATE
+	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	set_personal_best(int(_score_text))
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_number.clip_text = true
+	_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_number.add_theme_color_override("font_color", Color("#fff1be"))
+	_number.add_theme_color_override("font_shadow_color", Color("#01354c"))
+	_number.add_theme_constant_override("shadow_offset_x", 0)
+	_number.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(_number)
+	resized.connect(_layout)
+	set_personal_best(int(_number.text))
 
 func set_personal_best(value: int) -> void:
-	_score_text = str(maxi(0, value))
-	accessibility_name = "历史最高得分 " + _score_text
-	queue_redraw()
+	_number.text = str(maxi(0, value))
+	accessibility_name = "历史最高得分 " + _number.text
+	_layout()
 
-func _draw() -> void:
-	if size.x < 1.0 or size.y < 1.0:
+func _layout() -> void:
+	if not _number.is_inside_tree() or size.x <= 0 or size.y <= 0:
 		return
-	var dimensions := PLATE.get_size()
-	var scale_factor := minf(size.x / dimensions.x, size.y / dimensions.y)
-	var plate := Rect2(Vector2.ZERO, dimensions * scale_factor)
-	plate.position = (size - plate.size) * 0.5
-	draw_texture_rect(PLATE, plate, false)
-
-	var font := get_theme_font("bold_font", "RichTextLabel")
-	var width := plate.size.x * (NUMBER_END - NUMBER_START)
-	var font_size := maxi(1, roundi(plate.size.y * 0.50))
-	var measured := font.get_string_size(_score_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	if measured > width:
-		font_size = maxi(1, floori(font_size * width / measured))
-	var baseline := plate.get_center().y + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
-	var origin := Vector2(plate.position.x + plate.size.x * NUMBER_START, baseline)
-	draw_string(font, origin, _score_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, NUMBER_COLOR)
+	var source := PLATE.get_size()
+	var art := source * minf(size.x / source.x, size.y / source.y)
+	var slot := Rect2((size - art) * 0.5 + SCORE_WINDOW.position * art, SCORE_WINDOW.size * art)
+	var font := _number.get_theme_font("font")
+	var font_size := maxi(1, roundi(slot.size.y))
+	var width := font.get_string_size(_number.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var fit := minf(slot.size.x / maxf(width, 1), slot.size.y / font.get_height(font_size))
+	_number.add_theme_font_size_override("font_size", maxi(1, floori(font_size * minf(1.0, fit))))
+	_number.size = slot.size
+	_number.position = slot.get_center() - _number.size * 0.5
