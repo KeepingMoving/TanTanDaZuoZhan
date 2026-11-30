@@ -107,6 +107,8 @@ func _open_network(for_shop := false, quick := false) -> void:
 	if wire == null:
 		wire = NetWire.new()
 		wire.name = "DrumNet"
+		# At shutdown this root-level sibling can leave the tree before the game.
+		wire.tree_exiting.connect(wire.close_connection)
 		get_tree().root.add_child(wire)
 		lobby = NetLobby.new()
 		add_child(lobby)
@@ -254,7 +256,6 @@ func _return_to_menu() -> void:
 func _exit_tree() -> void:
 	_clear_practice()
 	if is_instance_valid(wire):
-		wire.close_connection()
 		wire.queue_free()
 
 func _clear_practice() -> void:
