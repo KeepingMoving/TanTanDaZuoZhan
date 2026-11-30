@@ -19,7 +19,9 @@ WEB_FILES = {
 
 def add_file(archive, source, name, mode):
     entry = tarfile.TarInfo(name)
-    entry.size = source.stat().st_size
+    stat = source.stat()
+    entry.size = stat.st_size
+    entry.mtime = int(stat.st_mtime)
     entry.mode = mode
     with source.open("rb") as stream:
         archive.addfile(entry, stream)
