@@ -47,7 +47,6 @@ var _advanced: VBoxContainer
 var _advanced_button: Button
 var _browse_button: Button
 var _retry_templates: Button
-var _missing_templates := PackedStringArray()
 var _color_mode := OptionButton.new()
 var _inspect: VBoxContainer
 var _tabs: Array[Button] = []
@@ -220,7 +219,6 @@ func _build_inspector() -> void:
 	_gallery.hide()
 	_inspect.add_child(_gallery)
 	_gallery.chosen.connect(_pick_template)
-	_bind_template_retry()
 	var style_bar := _row(_inspect)
 	_label(style_bar, "形状")
 	_shape.name = "Glyph"
@@ -425,7 +423,7 @@ func restore_controls(fallback: Recipe) -> bool:
 		else:
 			var source := live if live else fallback
 			_open(_manage, source.trigger if source else Recipe.Trigger.BURST, _current_id, source)
-	elif not _missing_templates.is_empty():
+	elif _retry_templates.visible:
 		_load_templates(_source, draft)
 	return has_live_draft()
 
@@ -455,6 +453,7 @@ func _append_shop_templates(trigger: int) -> void:
 			_template_names.append(item.label)
 
 func _load_templates(source: Recipe, pending: Recipe = null) -> void:
+	_bind_template_retry()
 	_gallery.clear_entries()
 	_templates.clear()
 	_template_names.clear()
@@ -462,8 +461,9 @@ func _load_templates(source: Recipe, pending: Recipe = null) -> void:
 	_append_shop_templates(source.trigger)
 	if source.trigger == Recipe.Trigger.BURST:
 		_append_original(preload("res://vfx/presets/finale.tres"))
-	_missing_templates.clear()
-	for sample in Library.templates(source.trigger, _missing_templates):
+	# An editor may reload this script while the panel is open. Each scan owns its result.
+	var missing_templates := PackedStringArray()
+	for sample in Library.templates(source.trigger, missing_templates):
 		_append_original(sample)
 	var index := _templates.find(source)
 	if index < 0:
@@ -475,10 +475,10 @@ func _load_templates(source: Recipe, pending: Recipe = null) -> void:
 	for entry in _template_names:
 		_selector.add_item(entry)
 	_browse_button.text = "浏览 %d 款" % _templates.size()
-	_retry_templates.visible = not _missing_templates.is_empty()
+	_retry_templates.visible = not missing_templates.is_empty()
 	if _retry_templates.visible:
-		_retry_templates.text = "%d 款模板未载入 · 重新载入" % _missing_templates.size()
-		_retry_templates.tooltip_text = "\n".join(_missing_templates)
+		_retry_templates.text = "%d 款模板未载入 · 重新载入" % missing_templates.size()
+		_retry_templates.tooltip_text = "\n".join(missing_templates)
 	_selector.select(index)
 	_replace_draft(source, pending, false)
 
