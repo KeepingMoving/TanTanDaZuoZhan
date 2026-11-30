@@ -1,6 +1,7 @@
 extends SceneTree
 ## Run headless, or pass -- --capture-dir=... to save actual rendered game windows.
 const Wardrobe := preload("res://ui/wardrobe.gd")
+const RHYTHM_IMPACT := "fx_9920eb4d88666e3ab285"
 var page := Wardrobe.new()
 var actions: Array[Dictionary] = []
 var errors := PackedStringArray()
@@ -62,6 +63,21 @@ func _run() -> void:
 	await _tap("Trial")
 	_check(actions.back() == {"verb": "try", "payload": {"skin": "bean_bun", "trail": "stars", "impact": "tap"}}, "off-grid trial includes default contact effect")
 	await _tap("Slot_impact")
+	var shelf := page._scroll.get_global_rect()
+	var swipe_start := shelf.position + shelf.size * Vector2(0.16, 0.72)
+	for gesture in 2:
+		await _swipe_grid(swipe_start, Vector2.UP * shelf.size.y * 0.62)
+	var rhythm_card := page._tiles.get(RHYTHM_IMPACT) as Button
+	_check(rhythm_card != null and shelf.has_point(rhythm_card.get_global_rect().get_center())
+			and rhythm_card.accessibility_name == "节奏律动，100 币", "swiping the shelf should reveal the rhythm impact at 100 coins")
+	await _tap("Item_" + RHYTHM_IMPACT)
+	_check(page._stage_name.text == "节奏律动" and page._pose == "bounce" and page._stage.ball.impact_id == RHYTHM_IMPACT,
+			"selecting the rhythm impact should open its bounce preview")
+	if not captures.is_empty() and DisplayServer.get_name() != "headless":
+		page._stage.motion("bounce")
+		for i in 41:
+			page._stage._sample_motion()
+		await _capture("rhythm_impact_100")
 	await _tap("Item_prism")
 	_check(page._pose == "bounce" and page._stage.ball.impact_id == "prism", "selected contact effect previews its actual bounce")
 	await _tap("Trial")

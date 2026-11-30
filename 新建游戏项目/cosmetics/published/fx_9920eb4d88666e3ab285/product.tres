@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" uid="uid://ldfoj14isss6" path="res://cosmetics/catalog_item.gd" id="1_mfpxj"]
+[ext_resource type="Resource" path="res://cosmetics/published/fx_9920eb4d88666e3ab285/recipe.tres" id="2_wugb4"]
+
+[resource]
+script = ExtResource("1_mfpxj")
+id = "fx_9920eb4d88666e3ab285"
+slot = "impact"
+label = "节奏律动"
+price = 100
+preview_color = Color(1, 0.69803923, 0.8117647, 1)
+vfx = ExtResource("2_wugb4")
