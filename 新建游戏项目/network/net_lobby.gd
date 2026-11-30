@@ -149,7 +149,7 @@ func _on_action(verb: String) -> void:
 				_request("room_join", {"code": code})
 		"ready":
 			for member: Dictionary in _room.get("members", []):
-				if member.seat == _room.self:
+				if member.seat == _room.self and member.seat != _room.host:
 					_request("room_ready", {"ready": not member.ready, "version": _room.version})
 					break
 		"start":
@@ -437,9 +437,13 @@ func _on_event(verb: String, info: Dictionary) -> void:
 			_room = info
 			_match = {}
 			_show_page("room")
-			if _after_room_ready:
-				_after_room_ready = false
-				_request("room_ready", {"ready": true, "version": _room.version})
+			var replay_guest: bool = _after_room_ready and _room.self != _room.host
+			_after_room_ready = false
+			for member: Dictionary in _room.members:
+				# Older authorities still need an explicit ready request from a host.
+				if member.seat == _room.self and not member.ready and (member.seat == _room.host or replay_guest):
+					_request("room_ready", {"ready": true, "version": _room.version})
+					break
 		"match":
 			_quick_route = info.get("quick", _quick_route)
 			_recover_until = 0

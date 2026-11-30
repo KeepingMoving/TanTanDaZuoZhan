@@ -57,17 +57,19 @@ func _notification(what: int) -> void:
 class SeatCard extends Control:
 	const Catalog := preload("res://cosmetics/catalog.tres")
 	const Pavilion := preload("res://network/art/seat_pavilion.webp")
-	const INK := Color("#f2f7f3")
-	const GOLD := Color("#ffdaa0")
-	const MINT := Color("#9af1de")
-	const SILVER := Color("#b2cad4")
-	const FADED := Color("#849fa9")
-	const CORAL := Color("#ffc6ac")
+	const SkyPost := preload("res://network/art/friend_seat.webp")
+	const INK := Color("#193f49")
+	const GOLD := Color("#ffdfa1")
+	const MINT := Color("#0e6a54")
+	const SILVER := Color("#516872")
+	const SEAT_INK := Color("#365e62")
+	const CORAL := Color("#944e39")
 	var player_name := Label.new()
 	var status := Label.new()
 	var host_badge := Label.new()
 	var self_badge := Label.new()
 	var frame := StyleBoxFlat.new()
+	var nameplate := StyleBoxFlat.new()
 	var portrait: Texture2D
 	var occupied := false
 	var online := true
@@ -80,10 +82,15 @@ class SeatCard extends Control:
 		frame.set_corner_radius_all(10)
 		frame.set_border_width_all(1)
 		frame.corner_detail = 6
+		nameplate.bg_color = Color("#fff4dd")
+		nameplate.border_color = Color("#d3aa68")
+		nameplate.border_width_top = 2
+		nameplate.corner_radius_bottom_left = 6
+		nameplate.corner_radius_bottom_right = 6
 		_label(player_name, "PlayerName", 16, INK)
 		_label(status, "Status", 13, SILVER)
 		_label(host_badge, "Host", 11, GOLD)
-		_label(self_badge, "Self", 11, MINT)
+		_label(self_badge, "Self", 11, Color("#c1f6e7"))
 		host_badge.text = "房主"
 		self_badge.text = "我"
 		for badge in [host_badge, self_badge]:
@@ -114,14 +121,16 @@ class SeatCard extends Control:
 		player_name.visible = occupied
 		player_name.text = str(player.get("name", "弹友"))
 		status.text = ("已准备" if prepared else "待准备") if online else "掉线"
+		if occupied and host and online:
+			status.text = "已就位"
 		tint = (MINT if prepared else SILVER) if online else CORAL
 		if occupied:
 			tooltip_text = " · ".join(PackedStringArray([player_name.text, status.text]))
 		else:
-			frame.bg_color = Color("#0f2e3caf")
-			frame.border_color = Color("#446574a3")
+			frame.bg_color = Color("#f5f8eb")
+			frame.border_color = Color("#aed1c4")
 			status.text = "空席"
-			tint = FADED
+			tint = SEAT_INK
 			tooltip_text = ""
 		status.add_theme_color_override("font_color", tint)
 		_arrange()
@@ -132,10 +141,9 @@ class SeatCard extends Control:
 			_arrange()
 
 	func _arrange() -> void:
-		var middle := size.y * 0.5
 		player_name.position = Vector2(5, roundf(size.y * 0.58))
 		player_name.size = Vector2(maxf(0.0, size.x - 10), 24)
-		status.position = Vector2(2, roundf(size.y * 0.78) if occupied else middle + 5)
+		status.position = Vector2(2, roundf(size.y * 0.78) if occupied else size.y - 27)
 		status.size = Vector2(maxf(0.0, size.x - 4), 20)
 		host_badge.position = Vector2(6, 5)
 		host_badge.size = Vector2(29, 16)
@@ -146,13 +154,15 @@ class SeatCard extends Control:
 		var center := Vector2(size.x * 0.5, size.y * 0.5 - 11.0)
 		if not occupied:
 			draw_style_box(frame, Rect2(Vector2.ZERO, size))
-			draw_circle(center, 12, Color("#4b6b79"), false, 1, true)
-			draw_line(center - Vector2(5, 0), center + Vector2(5, 0), FADED, 1.3, true)
-			draw_line(center - Vector2(0, 5), center + Vector2(0, 5), FADED, 1.3, true)
+			var vignette := Rect2(Vector2(5, 5), Vector2(size.x - 10, size.y - 36))
+			draw_texture_rect(SkyPost, vignette, false, Color(1, 1, 1, 0.66))
+			draw_line(Vector2(10, size.y - 30), Vector2(size.x - 10, size.y - 30), Color("#c0d9c9"), 1)
 			return
 		# The portrait stands on the painted dais; the lower nameplate stays clear.
 		var finish := Color.WHITE if prepared else Color("#c7d3d3") if online else Color("#88959b")
 		draw_texture_rect(Pavilion, Rect2(Vector2.ZERO, size), false, finish)
+		var inset_y := floorf(size.y * 0.575)
+		draw_style_box(nameplate, Rect2(4, inset_y, size.x - 8, size.y - inset_y - 4))
 		var radius := minf(size.x * 0.225, size.y * 0.245)
 		center.y = size.y * 0.315
 		if portrait:

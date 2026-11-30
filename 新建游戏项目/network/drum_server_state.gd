@@ -30,6 +30,9 @@ class Room:
 	var version := 1
 	var roster_version := 1
 
+	func ready_to_start(member: Player) -> bool:
+		return member.peer != 0 and (member == host or member.ready)
+
 	func roster_changed() -> void:
 		version += 1
 		roster_version = version

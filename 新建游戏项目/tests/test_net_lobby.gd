@@ -125,16 +125,22 @@ func _run() -> void:
 	var aliases := ["弹弹云", "冠军选手", "大杯奶茶", "今晚要和朋友一起弹", "小恐龙", "海盐芝士", "弯弯月", "好天气", "薄荷糖", "月亮船"]
 	var skins := ["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi"]
 	for i in aliases.size():
-		var member := {"seat":i,"name":aliases[i],"ready":i == 1,"connected":i != 2}
+		var member := {"seat":i,"name":aliases[i],"ready":i in [0, 1],"connected":i != 2}
 		if i < skins.size():
 			member.skin = skins[i]
 		room.members.append(member)
 	wire.event_received.emit("session", {"token":"example"})
 	var pair := room.duplicate(true)
 	pair.members.resize(2)
+	pair.members[1].ready = false
+	var old_host := pair.duplicate(true)
+	old_host.members[0].ready = false
+	wire.event_received.emit("room", old_host)
+	_check(last_verb() == "room_ready" and wire.requests.back().payload.ready, "host automatically readies on older servers")
 	wire.event_received.emit("room", pair)
 	_check((lobby._panel.find_child("start", true, false) as Button).disabled, "a waiting player keeps the two-member room from starting")
-	pair.members[0].ready = true
+	_check(lobby._panel.find_child("ready", true, false) == null, "host has only the start action")
+	pair.members[1].ready = true
 	wire.event_received.emit("room", pair)
 	_check(not (lobby._panel.find_child("start", true, false) as Button).disabled, "host can start when both members are ready")
 	pair.members.resize(1)
@@ -177,20 +183,39 @@ func _run() -> void:
 	_check(hud.start_button.text == "快速匹配" and seen.back() == "quick", "main action starts quick matching")
 	hud._change.pressed.emit()
 	_check(hud._change.text == "好友同玩" and seen.back() == "online", "friends entry is separate from quick matching")
-	for size_to_test: Vector2i in [Vector2i(1152,648),Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(640,360),Vector2i(960,432),Vector2i(480,720)]:
+	for size_to_test: Vector2i in [Vector2i(1152,648),Vector2i(1152,1152),Vector2i(720,450),Vector2i(540,306),Vector2i(640,360),Vector2i(960,432),Vector2i(480,720),Vector2i(390,844)]:
 		viewport.set("size", size_to_test)
 		await process_frame
 		await process_frame
 		await process_frame
+		var scroll := lobby._panel._scroll
+		scroll.scroll_vertical = 0
+		await process_frame
 		var frame := viewport.get_visible_rect().grow(1)
+		var pixel_scale := size_to_test.x / viewport.get_visible_rect().size.x
 		_check(frame.encloses(lobby._panel._card.get_global_rect()), "lobby panel bounds at %s" % size_to_test)
 		var logo := lobby._panel._logo
 		_check(logo.visible and logo.size.is_equal_approx(Vector2(316, 112)), "double-size lobby logo at %s" % size_to_test)
 		_check(frame.encloses(logo.get_global_rect()) and not logo.get_global_rect().intersects(lobby._panel._card.get_global_rect()),
 				"lobby logo stays clear of room controls at %s" % size_to_test)
-		for key: String in ["ready", "start", "copy", "leave"]:
+		for key: String in ["start", "copy", "leave"]:
 			var action_button := lobby._panel.find_child(key, true, false) as Button
 			_check(frame.encloses(action_button.get_global_rect()), "room action clipped: %s at %s" % [key, size_to_test])
+			_check(action_button.get_global_rect().size.y * pixel_scale >= 40.0, "room touch height: %s at %s" % [key, size_to_test])
+		var start := lobby._panel.find_child("start", true, false) as Button
+		var start_rect := start.get_global_rect()
+		_check(start_rect.position.y >= scroll.get_global_rect().end.y, "room actions stay below the scrolling seats at %s" % size_to_test)
+		var bar := scroll.get_v_scroll_bar()
+		if size_to_test in [Vector2i(540,306), Vector2i(640,360)]:
+			_check(bar.max_value > bar.page, "compact room scrolls at %s" % size_to_test)
+		scroll.scroll_vertical = ceili(bar.max_value)
+		await process_frame
+		var seat_rect: Rect2 = legacy.get_global_rect()
+		var visible_seat := scroll.get_global_rect().intersection(seat_rect)
+		_check(visible_seat.size.y >= minf(seat_rect.size.y, scroll.size.y * scroll.get_global_transform().get_scale().y) - 2.0,
+				"last seat scrolls into view at %s" % size_to_test)
+		_check(start.get_global_rect().is_equal_approx(start_rect), "scrolling keeps the start button fixed at %s" % size_to_test)
+		scroll.scroll_vertical = 0
 		_check(hud.modal_card.get_global_rect().encloses(hud.start_button.get_global_rect()) and hud.modal_card.get_global_rect().encloses(hud._change.get_global_rect()), "main menu bounds at %s" % size_to_test)
 		hud.hide()
 		await _capture("lobby_room_%dx%d" % [size_to_test.x, size_to_test.y])
@@ -235,8 +260,11 @@ func _run() -> void:
 	hud.show_paused()
 	_check(hud._description.text.contains("仍在继续") and hud._change.text == "离开比赛", "online menu keeps clock live")
 	hud.queue_free()
+	var guest := room.duplicate(true)
+	guest.self = 2
+	wire.event_received.emit("room", guest)
 	_button("ready")
-	_check(last_verb() == "room_ready" and wire.requests.back().payload.ready, "ready request")
+	_check(last_verb() == "room_ready" and wire.requests.back().payload.ready, "guest can ready")
 	for member: Dictionary in room.members:
 		member.ready = true
 	wire.event_received.emit("room", room)
@@ -255,7 +283,7 @@ func _run() -> void:
 	lobby.replay_from_match()
 	_check(last_verb() == "room_return", "replay returns to friend room")
 	wire.event_received.emit("room", room)
-	_check(last_verb() == "room_ready", "replay sets ready")
+	_check(last_verb() == "room_return" and lobby._panel.find_child("ready", true, false) == null, "replaying host returns directly to start controls")
 	wire.event_received.emit("room", room)
 	_button("leave")
 	_check(last_verb() == "leave", "leave friend room")

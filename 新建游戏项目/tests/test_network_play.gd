@@ -64,7 +64,7 @@ func _exercise() -> void:
 	if mode == "paint" and not await _press(Modes.title(mode)):
 		return
 	await _capture("online_lobby")
-	if not await _press("创建房间") or not await _until(func(): return _button("准备") != null, "created room panel"):
+	if not await _press("创建房间") or not await _until(func(): return _button("开始对局", true) != null, "created room with host start control"):
 		return
 	var code: String = game.lobby._room.code
 	var peers: Array[Client] = []
@@ -89,7 +89,7 @@ func _exercise() -> void:
 	var first_id := await _play_one(peers[0], 0, false)
 	if first_id == "":
 		return
-	if not await _press("再来一局") or not await _until(func(): return _button("取消准备") != null, "replay returned host to room, ready"):
+	if not await _press("再来一局") or not await _until(func(): return _button("开始对局", true) != null, "replay returned host directly to room start"):
 		return
 	for peer in peers:
 		peer.request("room_return")
@@ -114,10 +114,13 @@ func _exercise() -> void:
 
 func _ready_group(peers: Array[Client]) -> bool:
 	for peer in peers:
-		peer.request("room_ready", {"ready": true})
-	if not await _until(func(): return _ready_count(game.lobby._room) == 3, "three remote ready updates reached the visible room"):
-		return false
-	if not await _press("准备"):
+		var room := peer.latest("room")
+		if room.self != room.host:
+			peer.request("room_ready", {"ready": true})
+	if game.lobby._room.self != game.lobby._room.host:
+		if not await _press("准备"):
+			return false
+	elif not _check(_button("准备") == null and _button("取消准备") == null, "host never needs to ready"):
 		return false
 	var accepted := await _until(func(): return _all_ready(peers[0], 4) and _ready_count(game.lobby._room) == 4,
 			"all four readiness flags visible on both clients")
@@ -201,9 +204,9 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	return id
 
 
-func _button(label: String) -> Button:
+func _button(label: String, include_disabled := false) -> Button:
 	for button: Button in game.find_children("*", "Button", true, false):
-		if button.text == label and button.is_visible_in_tree() and not button.disabled:
+		if button.text == label and button.is_visible_in_tree() and (include_disabled or not button.disabled):
 			return button
 	return null
 

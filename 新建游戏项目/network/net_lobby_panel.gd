@@ -6,23 +6,23 @@ const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const RoomRoster := preload("res://network/room_roster.gd")
 const Flight := preload("res://network/net_lobby_flight.gd")
 const RoomClipboard := preload("res://network/net_lobby_clipboard.gd")
+const LoungeAction := preload("res://network/lounge_action_button.gd")
 const GameLogo := preload("res://ui/sky/game_title.png")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const Arena := preload("res://network/art/cloud_arena.webp")
 const Club := preload("res://network/art/cloud_club.webp")
-const BrassAction := preload("res://network/art/brass_action.webp")
+const Invitation := preload("res://network/art/friend_invitation.webp")
+const Crest := preload("res://network/art/friend_crest.webp")
 const Covers := {
 	"drum": preload("res://ui/sky/modes/drum.webp"),
 	"paint": preload("res://ui/sky/modes/paint.webp"),
 	"escape": preload("res://ui/sky/modes/escape.webp"),
 }
-const IVORY := Color("#fcf5df")
-const GOLD := Color("#f5cf88")
-const MINT := Color("#8eedcf")
-const MUTED := Color("#a0c0c7")
-const PANEL := Color("#102938ef")
-const TEAL := Color("#224b58")
-const EDGE := Color("#50717a")
+const INK := Color("#163f47")
+const GOLD := Color("#83480f")
+const JADE := Color("#096562")
+const MUTED := Color("#45636a")
+const EDGE := Color("#a1c7bd")
 const LOGO_SIZE := Vector2(316, 112)
 const LOGO_INSET := Vector2(24, 15)
 
@@ -71,14 +71,11 @@ func _ready() -> void:
 	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_logo)
 	add_child(_card)
-	var bezel := _box(PANEL, Color("#b29d72cb"), 18, 1)
-	bezel.shadow_color = Color("#020d2590")
-	bezel.shadow_size = 15
-	bezel.shadow_offset = Vector2(0, 7)
-	for side in [SIDE_LEFT, SIDE_RIGHT]:
-		bezel.set_content_margin(side, 20)
-	for side in [SIDE_TOP, SIDE_BOTTOM]:
-		bezel.set_content_margin(side, 15)
+	var bezel := StyleBoxTexture.new()
+	bezel.texture = Invitation
+	for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
+		bezel.set_texture_margin(side, 34)
+		bezel.set_content_margin(side, 25 if side in [SIDE_LEFT, SIDE_RIGHT] else 18)
 	_card.add_theme_stylebox_override("panel", bezel)
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 9)
@@ -118,8 +115,8 @@ func present(page: String, data: Dictionary) -> void:
 	if flying:
 		_flight = Flight.new()
 		add_child(_flight)
-		_flight.style_cancel(_heavy_font, _box(Color("#142d3be8"), Color("#e4c58d"), 22, 1),
-				_box(Color("#31565af5"), IVORY, 22, 1), _box(Color.TRANSPARENT, IVORY, 22, 2))
+		_flight.style_cancel(_heavy_font, _box(Color("#175d68ed"), Color("#ffe3a3"), 22, 1),
+				_box(Color("#20717a"), Color.WHITE, 22, 1), _box(Color.TRANSPARENT, Color.WHITE, 22, 2))
 		_flight.cancelled.connect(func() -> void: action.emit(_flight.cancel_action()))
 		_update_flight_cancel(data)
 		_layout()
@@ -166,7 +163,7 @@ func _show_home(mode: String, data: Dictionary) -> void:
 	_heading(head, "好友同玩")
 	var status: String = data.get("connection_status", "")
 	if not status.is_empty():
-		_label(head, status, 16, MINT)
+		_label(head, status, 16, JADE)
 	elif data.get("balance", -1) >= 0:
 		var shop := _button(head, "商店与衣柜", "wardrobe", "quiet")
 		shop.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -175,7 +172,7 @@ func _show_home(mode: String, data: Dictionary) -> void:
 			shop.icon = item.portrait
 			shop.add_theme_constant_override("icon_max_width", 24)
 		update_balance(data.balance)
-	_section("选择玩法", Modes.title(mode))
+	_section("选择玩法", "")
 	_modes(mode, true)
 	_section("好友房间", "%d–%d 人" % [Hosting.room_min, Hosting.room_max])
 	var join_row := _strip(_body)
@@ -214,14 +211,20 @@ func _show_room(mode: String, room: Dictionary) -> void:
 	_body.add_child(top)
 	_heading(top, "好友房")
 	var ticket := _strip(top)
-	_label(ticket, "房间码", 15, MUTED)
-	var code := _label(ticket, str(room.code), 31, GOLD, true)
+	var ticket_face := PanelContainer.new()
+	ticket_face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ticket_face.add_theme_stylebox_override("panel", _box(Color("#fff5d9"), Color("#d7b774"), 9, 1))
+	ticket.add_child(ticket_face)
+	var number_row := _strip(ticket_face)
+	_label(number_row, "房间码", 15, MUTED)
+	var code := _label(number_row, str(room.code), 30, GOLD, true)
 	code.name = "RoomCodeDisplay"
 	var numbering := FontVariation.new()
 	numbering.base_font = _heavy_font
 	numbering.spacing_glyph = 2
 	code.add_theme_font_override("font", numbering)
-	var copy := _button(ticket, "复制房间码", "copy", "quiet")
+	var copy := _button(ticket, "复制", "copy", "quiet")
+	copy.accessibility_name = "复制房间码"
 	copy.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var members: Array = room.members
 	if room.host == room.self:
@@ -229,26 +232,38 @@ func _show_room(mode: String, room: Dictionary) -> void:
 	else:
 		_section(Modes.title(mode), "")
 	var ready_count := 0
+	var ready_guests := 0
 	var own_ready := false
 	for member: Dictionary in members:
 		if member.ready and member.get("connected", true):
 			ready_count += 1
+			if member.seat != room.host:
+				ready_guests += 1
 		if member.seat == room.self:
 			own_ready = member.ready
-	_section("参赛席位  %d / %d" % [members.size(), room.max], "%d 人已准备" % ready_count)
+	_section("参赛席位  %d / %d" % [members.size(), room.max],
+			"好友准备  %d / %d" % [ready_guests, members.size() - 1] if members.size() > 1 else "")
 	var roster := RoomRoster.new()
 	_body.add_child(roster)
 	roster.set_room(room, _body_font, _heavy_font)
 	var toolbar := _strip(_footer)
 	var leave := _button(toolbar, "离开房间", "leave", "quiet")
 	leave.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_button(toolbar, "取消准备" if own_ready else "准备", "ready", "neutral" if own_ready else "jade")
 	if room.host == room.self:
 		var start := _button(toolbar, "开始对局", "start", "gold")
 		start.disabled = members.size() < room.min or ready_count != members.size()
-	var rule := "至少 %d 人，全员准备后由房主开赛" % room.min
-	if ready_count == members.size() and members.size() >= room.min:
-		rule = "全员准备就绪，可以开赛" if room.host == room.self else "全员准备就绪，等待房主开赛"
+	else:
+		_button(toolbar, "取消准备" if own_ready else "准备", "ready", "neutral" if own_ready else "jade")
+	var rule := "点「准备」后，由房主开赛"
+	if members.size() < room.min:
+		rule = "把房间码发给好友，再来 %d 人就能开赛" % (room.min - members.size())
+	elif ready_count == members.size():
+		rule = "好友已就绪，可以开赛" if room.host == room.self else "已准备，等待房主开赛"
+	elif room.host == room.self:
+		var waiting := members.size() - 1 - ready_guests
+		rule = "等待 %d 位好友准备" % waiting if waiting > 0 else "正在同步房间"
+	elif own_ready:
+		rule = "已准备，等待其他好友"
 	_label(_footer, rule, 14, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _show_connection(page: String, data: Dictionary) -> void:
@@ -278,16 +293,16 @@ func _modes(selected: String, illustrated: bool) -> void:
 		button.disabled = id == selected
 		button.accessibility_name = button.text
 		button.clip_text = true
-		button.add_theme_stylebox_override("disabled", _box(TEAL, GOLD, 7, 2))
+		button.add_theme_stylebox_override("disabled", _box(Color("#146368"), Color("#e8b253"), 12, 3))
 		if not illustrated:
-			button.add_theme_color_override("font_disabled_color", GOLD)
+			button.add_theme_color_override("font_disabled_color", Color("#fff3cf"))
 			continue
 		button.custom_minimum_size.y = 115
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color","font_disabled_color"]:
 			button.add_theme_color_override(key, Color.TRANSPARENT)
 		var clip := Panel.new()
 		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		clip.add_theme_stylebox_override("panel", _box(Color.WHITE, Color.TRANSPARENT, 5, 0))
+		clip.add_theme_stylebox_override("panel", _box(Color.WHITE, Color.TRANSPARENT, 9, 0))
 		clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 		button.add_child(clip)
 		clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -303,13 +318,13 @@ func _modes(selected: String, illustrated: bool) -> void:
 		portrait.region = Rect2(0, 36 if id == "paint" else 0, 640, 310)
 		portrait.filter_clip = true
 		cover.texture = portrait
-		cover.modulate = Color.WHITE if id == selected else Color("#c8d2da")
+		cover.modulate = Color.WHITE if id == selected else Color("#eef3f0")
 		cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip.add_child(cover)
 		cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cover.offset_bottom = -26
 		var ink := ColorRect.new()
-		ink.color = Color("#153240")
+		ink.color = {"drum":Color("#f9d99f"), "paint":Color("#e1d7f2"), "escape":Color("#bee9d8")}[id]
 		ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip.add_child(ink)
 		ink.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -320,17 +335,31 @@ func _modes(selected: String, illustrated: bool) -> void:
 		mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		mark.offset_top = 2
 		mark.offset_bottom = -2
+		if id == selected:
+			var checked := _label(clip, "✓", 17, INK, true)
+			checked.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			checked.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			checked.offset_left = -29
+			checked.offset_right = -5
+			checked.offset_top = 4
+			checked.offset_bottom = 28
+			checked.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			checked.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			var seal := _box(Color("#fff3bb"), Color("#c28b3e"), 12, 1)
+			for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+				seal.set_content_margin(side, 0)
+			checked.add_theme_stylebox_override("normal", seal)
 
 func _section(title: String, value: String) -> void:
 	var row := _strip(_body)
-	_label(row, title, 20, IVORY, true)
+	_label(row, title, 20, INK, true)
 	_line(row)
 	if not value.is_empty():
-		_label(row, value, 15, MINT)
+		_label(row, value, 15, JADE, true)
 
 func _line(parent: Control) -> void:
 	var line := ColorRect.new()
-	line.color = Color("#6089938a")
+	line.color = Color("#a6bbaaa3")
 	line.custom_minimum_size.y = 1
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -340,8 +369,14 @@ func _line(parent: Control) -> void:
 func _heading(parent: Control, title: String) -> void:
 	var title_row := _strip(parent)
 	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.add_child(LobbyMedal.new())
-	_label(title_row, title, 35, IVORY, true)
+	var badge := TextureRect.new()
+	badge.texture = Crest
+	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	badge.custom_minimum_size = Vector2(54, 53)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_child(badge)
+	_label(title_row, title, 34, INK, true)
 
 func _strip(parent: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -368,11 +403,13 @@ func _edit(parent: Control, node_name: String, placeholder: String, value: Strin
 	field.custom_minimum_size = Vector2(100, 46)
 	field.add_theme_font_override("font", _heavy_font)
 	field.add_theme_font_size_override("font_size", 18)
-	field.add_theme_color_override("font_color", IVORY)
+	field.add_theme_color_override("font_color", INK)
 	field.add_theme_color_override("font_placeholder_color", MUTED)
-	field.add_theme_color_override("caret_color", MINT)
-	field.add_theme_stylebox_override("normal", _box(Color("#0a202d"), EDGE, 7, 1))
-	field.add_theme_stylebox_override("focus", _box(Color("#102d3b"), MINT, 7, 2))
+	field.add_theme_color_override("caret_color", JADE)
+	field.add_theme_color_override("selection_color", Color("#a6ddcd"))
+	field.add_theme_color_override("font_selected_color", INK)
+	field.add_theme_stylebox_override("normal", _box(Color("#fffef2"), EDGE, 12, 2))
+	field.add_theme_stylebox_override("focus", _box(Color("#ffffff"), JADE, 12, 2))
 	if node_name == "RoomCode":
 		field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 		field.accessibility_name = "六位房间码"
@@ -404,59 +441,52 @@ static func _digits(value: String) -> String:
 	return result
 
 func _button(parent: Control, title: String, verb: String, kind: String) -> Button:
-	var button := Button.new()
+	var button := LoungeAction.new()
 	button.name = verb
 	button.text = title
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 43
+	button.custom_minimum_size.y = 48
 	button.add_theme_font_override("font", _heavy_font if kind != "quiet" else _body_font)
 	button.add_theme_font_size_override("font_size", 16 if kind == "quiet" else 18)
-	var fill := Color("#234351")
+	var fill := Color("#d4ebe5")
 	var edge := EDGE
-	var ink := IVORY
+	var ink := INK
 	match kind:
 		"gold":
-			fill = Color("#efc982")
-			edge = Color("#ffe8ac")
-			ink = Color("#322b23")
+			fill = Color("#ffd370")
+			edge = Color("#bc873d")
+			ink = Color("#59340f")
 		"jade":
-			fill = Color("#3b877d")
-			edge = Color("#8bd8ba")
-			ink = Color("#092f32")
+			fill = Color("#176b70")
+			edge = Color("#0d5356")
+			ink = Color("#fff9db")
 		"quiet":
-			fill = Color("#15313b70")
-			edge = Color("#52717b77")
-			ink = MUTED
-			button.custom_minimum_size.y = 34
+			fill = Color("#fffaf0e8")
+			edge = Color("#b7cbbd")
+			ink = Color("#326164")
+			button.custom_minimum_size.y = 44
 	for key in ["font_color", "font_focus_color", "font_hover_color", "font_hover_pressed_color", "font_pressed_color"]:
 		button.add_theme_color_override(key, ink)
-	button.add_theme_color_override("font_disabled_color", Color("#8aa2a8"))
-	if kind in ["gold", "jade"]:
-		var tint := Color.WHITE if kind == "gold" else Color("#8cf4ff")
-		button.add_theme_stylebox_override("normal", _brass(tint))
-		button.add_theme_stylebox_override("hover", _brass(tint * Color(1.06, 1.06, 1.06)))
-		button.add_theme_stylebox_override("pressed", _brass(tint.darkened(0.16)))
-	else:
-		button.add_theme_stylebox_override("normal", _box(fill, edge, 7, 1))
-		button.add_theme_stylebox_override("hover", _box(fill.lightened(0.13), IVORY, 7, 1))
-		button.add_theme_stylebox_override("pressed", _box(fill.darkened(0.13), edge, 7, 1))
-	button.add_theme_stylebox_override("disabled", _box(Color("#293e48"), Color("#526874"), 7, 1))
-	button.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, IVORY, 7, 2))
+	button.add_theme_color_override("font_disabled_color", Color("#586d68"))
+	var depth := 2 if kind == "quiet" else 4
+	button.add_theme_stylebox_override("normal", _keycap(fill, edge, depth))
+	button.add_theme_stylebox_override("hover", _keycap(fill.lightened(0.07), edge.darkened(0.12), depth))
+	button.add_theme_stylebox_override("pressed", _keycap(fill.darkened(0.07), edge, 1))
+	button.add_theme_stylebox_override("disabled", _keycap(Color("#e1e5d8"), Color("#b6c2b3"), 2))
+	var focus := _box(Color.TRANSPARENT, Color("#b0691b"), 14, 2)
+	focus.set_expand_margin_all(2)
+	button.add_theme_stylebox_override("focus", focus)
 	button.pressed.connect(func(): action.emit(verb))
 	parent.add_child(button)
 	return button
 
-static func _brass(tint: Color) -> StyleBoxTexture:
-	var box := StyleBoxTexture.new()
-	box.texture = BrassAction
-	box.modulate_color = tint
-	for side in [SIDE_LEFT, SIDE_RIGHT]:
-		box.set_texture_margin(side, 25)
-		box.set_content_margin(side, 17)
-	for side in [SIDE_TOP, SIDE_BOTTOM]:
-		box.set_texture_margin(side, 8)
-		box.set_content_margin(side, 4)
+static func _keycap(fill: Color, edge: Color, depth: int) -> StyleBoxFlat:
+	var box := _box(fill, edge, 13, 1)
+	box.border_width_bottom = depth
+	box.shadow_color = Color("#32626819")
+	box.shadow_size = 2
+	box.shadow_offset = Vector2(0, 1)
 	return box
 
 static func _box(fill: Color, edge: Color, radius: int, thickness: int) -> StyleBoxFlat:
@@ -491,50 +521,48 @@ func _layout() -> void:
 	var wide := bounds.size.x >= bounds.size.y * 1.25
 	var factor := minf(bounds.size.x / 1080, bounds.size.y / 600) if wide else minf(bounds.size.x / 455, bounds.size.y / 605)
 	factor = clampf(factor, 0.28, 1.65 if wide else 3.0)
+	var pixels := Vector2(get_window().size) if get_viewport() is Window else get_viewport_rect().size
+	var display_width := pixels.x
+	if OS.has_feature("web") and get_viewport() is Window:
+		var canvas = JavaScriptBridge.get_interface("document").getElementById("canvas")
+		if canvas != null and canvas.clientWidth > 0:
+			display_width = float(canvas.clientWidth)
+	# Canvas stretch and high-DPI backing pixels can hide how small a button is on screen.
+	var display_scale := display_width / size.x
+	var touch_scale := minf(1.0 / display_scale, minf(bounds.size.x / 318.0, bounds.size.y / 215.0))
+	factor = maxf(factor, touch_scale)
 	if _flight:
 		_flight.place_cancel(bounds, factor)
 		return
 	var safe_size := bounds.size / factor
-	var space := safe_size - Vector2(36, 36)
-	var width := minf(space.x, 625)
+	var compact := safe_size.x < 780.0
+	var margin := 10.0 if compact else 18.0
+	var right_margin := margin if compact else 22.0
+	var available_width := safe_size.x - margin - right_margin
+	var width := minf(available_width, 625.0)
 	if wide:
-		width = minf(space.x * (0.67 if _last_page == "room" else 0.55), 745 if _last_page == "room" else 600)
-	var logo_space := safe_size.x - LOGO_INSET.x * 2
+		if compact:
+			width = minf(available_width, maxf(355.0, available_width * 0.79))
+		else:
+			width = minf(available_width * (0.67 if _last_page == "room" else 0.55), 745.0 if _last_page == "room" else 600.0)
+	var logo_inset := Vector2(margin, margin) if compact else LOGO_INSET
+	var logo_space := minf(safe_size.x - logo_inset.x * 2.0, safe_size.y * 0.38) if compact else LOGO_SIZE.x
 	if wide:
-		logo_space = safe_size.x - 22 - width - LOGO_INSET.x - 12
-	_logo.scale = Vector2.ONE * factor
-	_logo.size = LOGO_SIZE * clampf(logo_space / LOGO_SIZE.x, 0.0, 1.0)
-	_logo.position = bounds.position + LOGO_INSET * factor
-	var card_top := 18.0 if wide else LOGO_INSET.y + _logo.size.y + 12.0
+		logo_space = safe_size.x - right_margin - width - logo_inset.x - margin
+	var logo_fit := clampf(logo_space / LOGO_SIZE.x, 0.0, 1.0)
+	_logo.size = LOGO_SIZE
+	_logo.scale = Vector2.ONE * factor * logo_fit
+	_logo.position = bounds.position + logo_inset * factor
+	var card_top := margin if wide else logo_inset.y + LOGO_SIZE.y * logo_fit + margin
 	_card.scale = Vector2.ONE * factor
 	var footer_height := _footer.get_combined_minimum_size().y + 9.0 if _footer.visible else 0.0
-	var height := minf(safe_size.y - card_top - 18.0, _body.get_combined_minimum_size().y + footer_height + 32.0)
+	var padding := _card.get_theme_stylebox("panel").get_minimum_size().y
+	var height := minf(safe_size.y - card_top - margin, _body.get_combined_minimum_size().y + footer_height + padding)
 	_card.size = Vector2(width, height)
-	var right := bounds.end.x - 22 * factor
+	var right := bounds.end.x - right_margin * factor
 	_card.position.x = roundf(right - _card.size.x * factor) if wide else roundf(bounds.get_center().x - _card.size.x * factor / 2.0)
 	_card.position.y = roundf(maxf(bounds.position.y + card_top * factor, bounds.get_center().y - _card.size.y * factor / 2.0))
-	var pixels := Vector2(get_window().size)
 	var density := clampf(ceilf(factor * pixels.x / size.x), 1.0, 4.0)
 	if not is_equal_approx(_face.oversampling, density):
 		_face.oversampling = density
 		_bold.oversampling = density
-
-
-class LobbyMedal extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(35, 35)
-		size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var brass := Color("#ecc58a")
-		draw_circle(c, 15.5, Color("#314d56"), true, -1, true)
-		draw_arc(c, 15.5, -PI * 0.45, PI * 1.22, 48, brass, 1.5, true)
-		draw_arc(c, 15.5, PI * 1.32, PI * 1.48, 10, Color("#a8e5cc"), 2, true)
-		var star := PackedVector2Array()
-		for i in 8:
-			var radius := (11.0 if i % 4 == 0 else 8.0) if i % 2 == 0 else 3.0
-			star.append(c + Vector2.UP.rotated(i * PI / 4.0) * radius)
-		draw_colored_polygon(star, brass)
-		draw_circle(c, 2.1, Color("#fff2c7"), true, -1, true)

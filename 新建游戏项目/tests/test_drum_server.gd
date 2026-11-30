@@ -297,6 +297,9 @@ static func _check_rooms(lobby: Lobby) -> void:
 	var wire := lobby.wire
 	lobby.request(2, "room_create")
 	var code: String = wire.last(2, "room").code
+	lobby.check(wire.last(2, "room").members[0].ready, "建房后房主应直接就绪")
+	lobby.request(2, "room_ready", {"ready": false})
+	lobby.check(wire.last(2, "room").members[0].ready, "旧版取消准备请求不能让房主失去就绪状态")
 	lobby.request(3, "room_join", {"code": "no-room"})
 	lobby.check(wire.last(3, "error").code == "unknown_room", "没有拒绝无效房间码")
 	for peer in range(3, 12):
@@ -324,7 +327,6 @@ static func _check_rooms(lobby: Lobby) -> void:
 	lobby.check(wire.last(4, "room").host == wire.last(4, "room").self, "房主断线超时后管理权未转移")
 	for peer in range(5, 12):
 		lobby.request(peer, "leave")
-	lobby.request(4, "room_ready", {"ready": true})
 	lobby.request(4, "room_start")
 	lobby.check(wire.last(4, "error").code == "not_enough", "单人就绪后仍应等待第二位玩家")
 	lobby.request(5, "room_join", {"code": code})
@@ -344,7 +346,7 @@ static func _check_rooms(lobby: Lobby) -> void:
 	lobby.tick(240)
 	lobby.check(wire.last(4, "result").id == first.id and wire.last(20, "result").id == other.id, "并发房间的结算发生串场")
 	lobby.request(4, "room_return")
-	lobby.check(not wire.last(4, "room").members[0].ready, "返回房间后沿用了上局准备")
+	lobby.check(wire.last(4, "room").members[0].ready and not wire.last(4, "room").members[1].ready, "回房后仅房主就绪")
 	for peer in range(4, 6):
 		lobby.request(peer, "room_ready", {"ready": true})
 	lobby.request(4, "room_start")

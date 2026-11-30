@@ -201,10 +201,7 @@ func _one_match(number: int, final_match: bool) -> bool:
 			return false
 		for peer in roster:
 			peer.request("room_ready", {"ready":true})
-		if not await _until(func(): return _ready_count(game.lobby._room) == 3, "guests ready"):
-			return false
-		game.lobby._on_action("ready")
-		if not await _until(func(): return _ready_count(game.lobby._room) == 4, "host ready"):
+		if not await _until(func(): return _ready_count(game.lobby._room) == 4, "host can start after its guests ready"):
 			return false
 		game.lobby._on_action("start")
 	if not await _until(func(): return game.screen == Game.Screen.NET_MATCH and roster[0].latest("match").get("id","") == game.remote_play.match_id, "new match shown on both clients"):

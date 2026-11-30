@@ -283,8 +283,7 @@ func _rooms(clients: Array[Client]) -> bool:
 	if not _check(initial.get("min") == 2 and initial.get("max") == 10, "room capacity configuration"):
 		return false
 	var host := clients[0]
-	founder.request("room_ready", {"ready":true})
-	if not await _until(func(): return _all_ready(founder, 1), "solo host is ready"):
+	if not _check(_all_ready(founder, 1), "solo host is automatically ready after returning to the room"):
 		return false
 	var prior_errors := founder.amount("error")
 	founder.request("room_start")
@@ -305,6 +304,8 @@ func _rooms(clients: Array[Client]) -> bool:
 	if not await _until(func(): return _member_count(host) == 2 and host.latest("room").host == host.latest("room").self,
 			"room host transferred to earliest guest"):
 		return false
+	if not _check(host.latest("room").members[0].ready, "unprepared guest becomes ready on promotion"):
+		return false
 	var roster: Array[Client] = [host, clients[1]]
 	var first_room_id := await _play_room(roster, host, code)
 	if first_room_id == "":
@@ -316,7 +317,7 @@ func _rooms(clients: Array[Client]) -> bool:
 	if not await _until(func(): return host.amount("room") > host_updates, "returning from results to the original room"):
 		return false
 	for row: Dictionary in host.latest("room").members:
-		if not _check(not row.ready, "ready state cleared for rematch"):
+		if not _check(row.ready == (row.seat == host.latest("room").host), "only host is ready after rematch"):
 			return false
 	var extras: Array[Client] = [clients[2], clients[3], clients[4], clients[5], founder, clients[7], clients[8], clients[9]]
 	for member in extras:
@@ -334,13 +335,14 @@ func _rooms(clients: Array[Client]) -> bool:
 		return false
 	if not _check(outsider.frames.is_empty() and outsider.amount("result") == 0, "idle peer received no room data"):
 		return false
-	print("PASS rooms: two-player start with both ready, host migration, rematch with ten, capacity and session isolation")
+	print("PASS rooms: guest readies and host starts, host migration, rematch with ten, capacity and session isolation")
 	return true
 
 
 func _play_room(roster: Array[Client], host: Client, code: String) -> String:
 	for member in roster:
-		member.request("room_ready", {"ready": true})
+		if member != host:
+			member.request("room_ready", {"ready": true})
 	if not await _until(func(): return _all_ready(host, roster.size()), "all room members ready"):
 		return ""
 	var previous := str(host.latest("match").get("id", ""))

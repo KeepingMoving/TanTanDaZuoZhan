@@ -340,7 +340,7 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 			_send_room(room, member)
 			return
 		member.result = {}
-		if member.ready == data.ready:
+		if member == room.host or member.ready == data.ready:
 			_send_room(room, member)
 			return
 		member.ready = data.ready
@@ -354,8 +354,8 @@ func _room_action(peer: int, member: State.Player, verb: String, data: Dictionar
 			_error(peer, "not_enough", "至少 %d 人才能开局。" % _room_min)
 			return
 		for other in room.members:
-			if not other.ready or other.peer == 0:
-				_error(peer, "not_ready", "请等待所有成员在线并准备。")
+			if not room.ready_to_start(other):
+				_error(peer, "not_ready", "请等待其他玩家全部上线并准备。")
 				return
 		_start(room.members, room.code, room.mode)
 
@@ -365,7 +365,7 @@ func _room_rows(room: State.Room) -> Array:
 	for member in room.members:
 		var equipped := _economy.appearance(member.account)
 		rows.append({"seat": member.lobby_seat, "name": member.nickname, "skin": equipped.skin,
-				"ready": member.ready, "connected": member.peer != 0})
+				"ready": room.ready_to_start(member), "connected": member.peer != 0})
 	return rows
 
 

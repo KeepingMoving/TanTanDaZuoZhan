@@ -123,7 +123,7 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	if not await _until(func(): return friends.all(func(c: Client): return c.latest("room").get("mode") == room_mode and c.latest("room").version > previous_version), "mode choice broadcast to room"):
 		return false
 	for member: Dictionary in host.latest("room").members:
-		if not _check(not member.ready, "changing mode cleared every ready flag"):
+		if not _check(member.ready == (member.seat == host.latest("room").host), "mode change clears only guest readiness"):
 			return false
 	var scout := clients[10]
 	scout.request("queue_join", {"mode": room_mode})
