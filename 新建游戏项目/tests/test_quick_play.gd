@@ -22,10 +22,18 @@ func _exercise() -> void:
 			return
 		previous_track = game.music.track_index
 		var names_by_seat := {}
+		var bot_names := PackedStringArray()
+		var bot_lengths := {}
 		for row: Dictionary in game.hud._standings:
 			names_by_seat[row.seat] = row.name
-			if snapshot.bot_seats.has(row.seat) and not _check(row.name in Game.Names.BOT_NAMES and game.court._balls[row.seat].view.display_name == row.name, "opponent uses the same plain nickname on court and in live standings"):
-				return
+			if snapshot.bot_seats.has(row.seat):
+				bot_names.append(row.name)
+				bot_lengths[String(row.name).length()] = true
+				if not _check(row.name in Game.Names.BOT_NAMES and game.court._balls[row.seat].view.display_name == row.name, "opponent uses the same plain nickname on court and in live standings"):
+					return
+		if not _check(bot_lengths.has_all([2, 3, 4, 5]), "quick match mixes all four opponent nickname lengths"):
+			return
+		print("Quick opponents (", mode, "): ", ", ".join(bot_names))
 		if not _check(names_by_seat.size() == snapshot.seats.size() and game.hud._live_board.rows.all(func(row: Dictionary) -> bool: return names_by_seat.get(row.seat) == row.name), "visible live leaderboard uses the competitors' nicknames"):
 			return
 		previous_id = game.remote_play.match_id
