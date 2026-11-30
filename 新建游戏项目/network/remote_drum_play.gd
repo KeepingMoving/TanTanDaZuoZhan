@@ -45,13 +45,14 @@ func begin(info: Dictionary) -> void:
 	_local_wait = 0.0
 	latest = {}
 	_from.clear()
-	court.reset_court(0, int(info.count) - 1)
+	var layout_index := int(info.get("snapshot", {}).get("layout_index", 0))
+	court.reset_court(0, int(info.count) - 1, layout_index)
 	court.set_viewer(seat)
 	world.attach(court, mode)
 	court.present_drops([])
 	hud.set_online_seat(seat)
 	hud.set_playing_mode(mode)
-	hud.show_play()
+	hud.show_play(court.layout_index)
 	hud.update_standings([])
 	hud.show_countdown(3)
 	if info.has("snapshot"):

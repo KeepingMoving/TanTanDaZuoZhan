@@ -12,6 +12,7 @@ signal transient_drum_hit(seat: int, point: Vector2)
 signal impact_resolved(seat: int, point: Vector2, normal: Vector2)
 
 const Surface := preload("res://arena/court_surface.gd")
+const Layout := preload("res://arena/arena_layout.gd")
 const Drum := preload("res://arena/drum_token.gd")
 const Ball := preload("res://ball/court_ball_state.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
@@ -27,7 +28,11 @@ const MIN_IMPACT_SPEED := 65.0
 const OPENING_OFFSETS := [Vector2(-320, -190), Vector2(320, 190), Vector2(0, -145),
 		Vector2(-320, 190), Vector2(320, -190), Vector2(0, 145)]
 
-var court_size := Vector2(1480, 840)
+var layout_index := 0
+var court_size := Layout.ORIGINAL_SIZE
+var geometry := Layout.new(0, court_size)
+var outline: PackedVector2Array:
+	get: return geometry.points
 var render_vfx := true
 var _impact_wait := PackedFloat32Array()
 const FIXED_DRUMS := [
@@ -83,7 +88,12 @@ func configure(tuning: Tuning) -> void:
 	reset_court()
 
 
-func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
+func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int = 0) -> void:
+	layout_index = selected_layout if selected_layout >= 0 and selected_layout < Layout.COUNT else 0
+	court_size = Layout.size_for(layout_index)
+	geometry = Layout.new(layout_index, court_size)
+	_surface.size = court_size
+	_surface.layout_index = layout_index
 	set_appearance_mode("drum")
 	_active_balls.clear()
 	_shared_spawns = false
@@ -92,7 +102,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0) -> void:
 	_zone_radius = -1.0
 	_single_use = false
 	drum_radius = _config.drum_radius
-	_replace_drums(PackedVector2Array(FIXED_DRUMS))
+	_replace_drums(PackedVector2Array(FIXED_DRUMS) if layout_index == 0 else geometry.fixed_drums(layout_index))
 	var count := maxi(1, 1 + bot_count)
 	_impact_wait.resize(count)
 	_impact_wait.fill(0.0)
@@ -126,8 +136,18 @@ func _spawn_for(seat: int) -> Vector2:
 	var center := court_size * 0.5
 	if seat == 0:
 		return center
-	if seat <= OPENING_OFFSETS.size():
+	if layout_index == 0 and seat <= OPENING_OFFSETS.size():
 		return center + Vector2(OPENING_OFFSETS[seat - 1])
+	if layout_index != 0:
+		# Alternate sides and fan around two concentric rings. Test the largest
+		# opening drum size so countdown spawns are also valid in short ice rounds.
+		var angle := (seat - 1) * 2.399963
+		for distance: float in [0.27, 0.20, 0.34]:
+			for attempt in 16:
+				var direction := Vector2.from_angle(angle + TAU * attempt / 16.0)
+				var point := center + direction * court_size.x * distance
+				if _fits(point, _config.ball_radius, drum_radius * _config.drum_ice_scale) and _clear_of_balls(point, _config.ball_radius + 12.0, null, 0.0):
+					return point
 	# Keep the opening drum lane clear when a practice preset adds more seats.
 	for row in range(1, 8):
 		for column in range(1, 14):
@@ -231,7 +251,7 @@ func find_respawn(seat: int, center: Vector2, radius: float) -> Vector2:
 	for ball in _active_balls:
 		if ball.seat != seat and not ball.exited:
 			others.append(Vector3(ball.center.x, ball.center.y, ball.radius + own_radius))
-	return RespawnSpace.choose(court_size, own_radius, center, radius, obstacles, others, seat, seat_count())
+	return RespawnSpace.choose(court_size, own_radius, center, radius, obstacles, others, seat, seat_count(), geometry)
 
 func respawn_seat(seat: int, point: Vector2, protection_seconds: float) -> void:
 	var ball := _balls[seat]
@@ -291,8 +311,11 @@ func start_transient_drums(seed_value: int) -> void:
 	_drum_clock = 0.0
 	_drum_rng.seed = seed_value
 	distribute_online_pickups(seed_value)
+	var anchors := geometry.fixed_drums(layout_index)
+	var offset := posmod(seed_value, anchors.size()) if not anchors.is_empty() else 0
 	for i in mini(_config.initial_transient_drums, _config.transient_drum_capacity):
-		_spawn_drum()
+		var anchor := Vector2.INF if anchors.is_empty() else anchors[(offset + i) % anchors.size()]
+		_spawn_drum(anchor)
 
 func present_transient_drums(positions: PackedVector2Array) -> void:
 	if not _single_use or drum_positions != positions:
@@ -334,7 +357,7 @@ func _pickup_fallback_area() -> Rect2:
 	var span := Vector2.ONE * (_zone_radius - Pickups.RADIUS)
 	return Rect2(_zone_center - span, span * 2.0).intersection(Rect2(Vector2.ZERO, court_size))
 
-func _spawn_drum() -> void:
+func _spawn_drum(anchor: Vector2 = Vector2.INF) -> void:
 	if drum_positions.size() >= _config.transient_drum_capacity:
 		return
 	var padding := drum_radius + 8.0
@@ -347,7 +370,8 @@ func _spawn_drum() -> void:
 		lo = lo.max(_zone_center - span)
 		hi = hi.min(_zone_center + span)
 	for attempt in 36:
-		var point := Vector2(_drum_rng.randf_range(lo.x, hi.x), _drum_rng.randf_range(lo.y, hi.y))
+		var point := anchor if attempt == 0 and anchor.is_finite() else Vector2(
+				_drum_rng.randf_range(lo.x, hi.x), _drum_rng.randf_range(lo.y, hi.y))
 		if not _in_zone(point, padding) or not _fits(point, padding, drum_radius):
 			continue
 		if not _clear_of_balls(point, padding + 5.0, null, 0.0):
@@ -502,7 +526,10 @@ func _sweep(duration: float) -> void:
 			_:
 				if _contact.kind == Contact.Kind.WALL or actor.touching[_contact.target] == 0:
 					_contact_effect(actor, _contact.normal, -actor.velocity.dot(_contact.normal))
-				actor.center += _contact.normal * SEPARATION
+				# At an acute tip an inward nudge from one rail can cross the other.
+				# The reflected velocity already releases a swept wall contact.
+				if _contact.kind != Contact.Kind.WALL or geometry.rectangular:
+					actor.center += _contact.normal * SEPARATION
 				actor.velocity = actor.velocity.bounce(_contact.normal) * _config.bounce_retention
 				actor.view.kick(_contact.normal)
 				if _contact.kind == Contact.Kind.DRUM and actor.touching[_contact.target] == 0:
@@ -527,15 +554,18 @@ func _exit_ball(ball: Ball) -> void:
 func _find_contacts(ball: Ball) -> void:
 	if _zone_radius >= 0.0:
 		_contact.exit_circle(ball.center - _zone_center, ball.velocity, _zone_radius, ball.seat)
-	for axis in 2:
-		var component := ball.velocity[axis]
-		if is_zero_approx(component):
-			continue
-		var limit := court_size[axis] - ball.radius if component > 0.0 else ball.radius
-		var at := maxf((limit - ball.center[axis]) / component, 0.0)
-		var normal := Vector2.ZERO
-		normal[axis] = -signf(component)
-		_contact.consider(at, Contact.Kind.WALL, ball.seat, -1, normal)
+	if geometry.rectangular:
+		for axis in 2:
+			var component := ball.velocity[axis]
+			if is_zero_approx(component):
+				continue
+			var limit := court_size[axis] - ball.radius if component > 0.0 else ball.radius
+			var at := maxf((limit - ball.center[axis]) / component, 0.0)
+			var normal := Vector2.ZERO
+			normal[axis] = -signf(component)
+			_contact.consider(at, Contact.Kind.WALL, ball.seat, -1, normal)
+	else:
+		geometry.sweep(_contact, ball.center, ball.velocity, ball.radius, ball.seat)
 	var clearance := ball.radius + drum_radius
 	for index in drum_positions.size():
 		var offset := ball.center - drum_positions[index]
@@ -635,7 +665,7 @@ func _clear_of_balls(point: Vector2, radius: float, own: Ball, at: float) -> boo
 
 
 func _fits(point: Vector2, radius: float, obstacle_radius: float) -> bool:
-	if point.x < radius or point.y < radius or point.x > court_size.x - radius or point.y > court_size.y - radius:
+	if not geometry.contains_disk(point, radius):
 		return false
 	for center in drum_positions:
 		if point.distance_squared_to(center) < (radius + obstacle_radius) ** 2:

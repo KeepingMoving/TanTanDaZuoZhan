@@ -269,9 +269,11 @@ func _on_timeout() -> void:
 func _request(verb: String, data: Dictionary = {}) -> void:
 	if not _connected or not _pending.is_empty():
 		return
-	if _account and verb in ["queue_join", "room_create", "room_join"]:
+	if verb in ["queue_join", "room_create", "room_join"]:
 		data = data.duplicate()
-		data["nickname"] = _account.nickname
+		data["map_pool"] = true
+		if _account:
+			data["nickname"] = _account.nickname
 	_pending = verb
 	_message = "正在等待服务器确认…"
 	_render()

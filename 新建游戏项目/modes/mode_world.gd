@@ -9,6 +9,8 @@ func attach(court: Court, mode: String) -> void:
 	court.set_appearance_mode(mode)
 	layer = Modes.make_view(mode)
 	if layer != null:
+		if court.outline.size() > 4:
+			layer.set_outline(court.outline)
 		court.add_child(layer)
 		court.move_child(layer, 1)
 

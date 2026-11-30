@@ -21,7 +21,7 @@ var _impact_serial := 0
 var _roster := PackedStringArray()
 
 func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
-		mode_id: String = "drum", existing_court: Court = null) -> void:
+		mode_id: String = "drum", existing_court: Court = null, layout_index := 0) -> void:
 	tuning = config
 	mode = mode_id
 	_owns_court = existing_court == null
@@ -30,7 +30,7 @@ func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 		court.render_vfx = false
 		court.configure(config)
 		court.impact_resolved.connect(_on_impact)
-	court.reset_court(seed_value, seats - 1)
+	court.reset_court(seed_value, seats - 1, layout_index)
 	if _owns_court:
 		court.distribute_online_pickups(seed_value)
 	rules = Rules.new(config, tick_rate, seats)
@@ -153,6 +153,8 @@ func snapshot(full: bool = true) -> Dictionary:
 	var frame := {"mode": mode, "tick": rules.tick, "ready": ceili(float(ready_ticks) / rules.ticks_per_second),
 			"left": rules.seconds_left(), "ice": court.ice, "finished": finished(), "seats": seats,
 			"standings": table, "drops": drops, "hits": _recent_hits.duplicate()}
+	if full:
+		frame["layout_index"] = court.layout_index
 	while not _recent_impacts.is_empty() and rules.tick - int(_recent_impacts[0][1]) > rules.ticks_per_second * 0.25:
 		_recent_impacts.pop_front()
 	if not _recent_impacts.is_empty():

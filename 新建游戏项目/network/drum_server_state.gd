@@ -3,6 +3,7 @@ extends RefCounted
 
 class Player:
 	var nickname := ""
+	var supports_maps := false
 	var mode := "drum"
 	var account := ""
 	var peer := 0

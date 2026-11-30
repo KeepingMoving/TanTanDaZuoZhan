@@ -54,7 +54,7 @@ func _nearby_ground(scene: Observation) -> Vector2:
 	for i in 7:
 		var dir := Vector2.from_angle(initial + TAU * i / 7.0)
 		var point := scene.origin + dir * _random.randf_range(125.0, 230.0)
-		if not scene.bounds.has_point(point) or not scene.view.has_point(point):
+		if not scene.view.has_point(point) or not scene.can_travel(scene.origin, point):
 			continue
 		var value := _ground_value(point) + 0.5 * _ground_value(scene.origin.lerp(point, 0.5))
 		if value > best:
@@ -74,7 +74,9 @@ func _choose_loop(scene: Observation) -> void:
 		if not scene.bounds.has_point(vertex) or not scene.view.has_point(vertex):
 			continue
 		var next := PackedVector2Array([scene.origin + a, vertex, scene.origin + b, scene.origin])
-		if not scene.bounds.has_point(next[0]) or not scene.bounds.has_point(next[2]):
+		if not scene.can_travel(scene.origin, next[0]) or not scene.can_travel(next[0], vertex):
+			continue
+		if not scene.can_travel(vertex, next[2]) or not scene.can_travel(next[2], scene.origin):
 			continue
 		if not scene.view.has_point(next[0]) or not scene.view.has_point(next[2]):
 			continue

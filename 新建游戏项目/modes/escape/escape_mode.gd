@@ -31,7 +31,9 @@ func _init(config: Resource, seat_count: int) -> void:
 func start(court: Node2D, seed_value: int) -> void:
 	size = court.court_size
 	center = size * 0.5
-	initial_radius = size.length() * 0.5
+	initial_radius = 0.0
+	for vertex: Vector2 in court.outline:
+		initial_radius = maxf(initial_radius, center.distance_to(vertex))
 	_targets = PackedVector2Array([Vector2(0, initial_radius)])
 	for point in settings.intermediate_targets:
 		var target := Vector2(point.x, point.y * initial_radius)

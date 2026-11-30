@@ -104,7 +104,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 			if not Modes.valid(data.get("mode", "drum")):
 				_error(peer, "unknown_mode", "请选择有效的游戏模式。")
 			else:
-				_queue_join(peer, member, data.get("mode", "drum"), data.get("nickname"))
+				_queue_join(peer, member, data.get("mode", "drum"), data)
 		"queue_cancel":
 			if member == null or _queue.has(member):
 				if member != null:
@@ -128,7 +128,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 				room.mode = data.get("mode", "drum")
 				room.code = _new_code()
 				_rooms[room.code] = room
-				_join_room(peer, room, data.get("nickname"))
+				_join_room(peer, room, data)
 		"room_join":
 			var code: Variant = data.get("code", "")
 			if typeof(code) != TYPE_STRING or not _rooms.has(code):
@@ -139,7 +139,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 				else:
 					_send_room(_rooms[code], member)
 			elif _can_enter(peer, member):
-				_join_room(peer, _rooms[code], data.get("nickname"))
+				_join_room(peer, _rooms[code], data)
 		"room_ready", "room_start", "room_return", "room_mode":
 			_room_action(peer, member, verb, data)
 		"board_sync":
@@ -174,9 +174,10 @@ func _can_enter(peer: int, member: State.Player) -> bool:
 	return false
 
 
-func _new_player(peer: int, nickname: Variant) -> State.Player:
+func _new_player(peer: int, data: Dictionary) -> State.Player:
 	var member := State.Player.new()
-	member.nickname = Names.clean(nickname)
+	member.nickname = Names.clean(data.get("nickname"))
+	member.supports_maps = is_same(data.get("map_pool"), true)
 	if member.nickname.is_empty():
 		member.nickname = Names.guest(peer)
 	member.peer = peer
@@ -192,13 +193,13 @@ func _issue_token(member: State.Player) -> void:
 	_event(member.peer, "session", {"token": member.token})
 
 
-func _queue_join(peer: int, member: State.Player, mode: String, nickname: Variant) -> void:
+func _queue_join(peer: int, member: State.Player, mode: String, data: Dictionary) -> void:
 	if member != null and _queue.has(member):
 		_service_queue(member.mode)
 		return
 	if not _can_enter(peer, member):
 		return
-	var joining := _new_player(peer, nickname)
+	var joining := _new_player(peer, data)
 	joining.mode = mode
 	_queue.append(joining)
 	_service_queue(mode)
@@ -226,14 +227,14 @@ func _new_code() -> String:
 	return code
 
 
-func _join_room(peer: int, room: State.Room, nickname: Variant) -> void:
+func _join_room(peer: int, room: State.Room, data: Dictionary) -> void:
 	if room.match_id != "":
 		_error(peer, "room_started", "房间已经开赛。")
 		return
 	if room.members.size() >= _room_max:
 		_error(peer, "room_full", "房间已满。")
 		return
-	var member := _new_player(peer, nickname)
+	var member := _new_player(peer, data)
 	member.code = room.code
 	member.mode = room.mode
 	member.lobby_seat = room.free_seat()
@@ -325,7 +326,10 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	_next_id += 1
 	game.code = code
 	game.seats.assign(members)
-	game.sim = Hosted.new(_tuning, members.size(), randi(), _ticks_per_second, mode)
+	var match_seed := randi()
+	var all_support_maps := members.all(func(member: State.Player) -> bool: return member.supports_maps)
+	var layout_index := Modes.choose_map(mode, match_seed) if all_support_maps else 0
+	game.sim = Hosted.new(_tuning, members.size(), match_seed, _ticks_per_second, mode, null, layout_index)
 	_games[game.id] = game
 	if not code.is_empty():
 		_rooms[code].match_id = game.id

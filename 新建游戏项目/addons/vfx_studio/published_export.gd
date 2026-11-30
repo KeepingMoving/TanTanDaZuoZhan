@@ -5,6 +5,8 @@ const CATALOG_PATH := "res://cosmetics/catalog.tres"
 const WORKSHOP_SCENE := "res://vfx/effect_workshop.tscn"
 const Library := preload("res://vfx/effect_library.gd")
 const Recipe := preload("res://vfx/effect_recipe.gd")
+const VARIANT_FLOORS_PATH := "res://arena/floors/variant_floors.gd"
+const VariantFloors := preload(VARIANT_FLOORS_PATH)
 var _packed_templates: Dictionary[String, bool] = {}
 
 func _get_name() -> String:
@@ -18,10 +20,16 @@ func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String,
 			add_file(path, FileAccess.get_file_as_bytes(path), false)
 
 func _export_file(path: String, _type: String, _features: PackedStringArray) -> void:
-	if path != CATALOG_PATH and path != WORKSHOP_SCENE:
+	if path != CATALOG_PATH and path != WORKSHOP_SCENE and path != VARIANT_FLOORS_PATH:
 		return
 	var filter := get_export_preset().get_export_filter()
 	if filter not in [EditorExportPreset.EXPORT_SELECTED_RESOURCES, EditorExportPreset.EXPORT_SELECTED_SCENES]:
+		return
+	if path == VARIANT_FLOORS_PATH:
+		# Matches load one floor at a time. Include the imported textures in scene-only packs.
+		for paths: Array in VariantFloors.TEXTURES.values():
+			for texture_path: String in paths:
+				_add_imported_floor(texture_path)
 		return
 	if path == WORKSHOP_SCENE:
 		# The studio loads each template independently so one failed import cannot disable the others.
@@ -50,3 +58,13 @@ func _add_template(path: String) -> void:
 	if not _packed_templates.has(path) and FileAccess.file_exists(path):
 		add_file(path, FileAccess.get_file_as_bytes(path), false)
 		_packed_templates[path] = true
+
+func _add_imported_floor(path: String) -> void:
+	var remap := ConfigFile.new()
+	var import_path := path + ".import"
+	if remap.load(import_path) != OK:
+		push_error("地图地面尚未导入：" + path)
+		return
+	for imported_path: String in remap.get_value("deps", "dest_files"):
+		add_file(imported_path, FileAccess.get_file_as_bytes(imported_path), false)
+	add_file(import_path, FileAccess.get_file_as_bytes(import_path), false)

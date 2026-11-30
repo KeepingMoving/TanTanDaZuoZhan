@@ -266,7 +266,8 @@ func start_round() -> void:
 	sling.cancel()
 	var match_seed := tuning.practice_seed if tuning.practice_seed >= 0 else randi()
 	_clear_practice()
-	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court)
+	var layout_index := Match.Modes.choose_map(hud.selected_mode, match_seed, hud.selected_map)
+	simulation = Match.new(tuning, tuning.practice_bot_count + 1, match_seed, Engine.physics_ticks_per_second, hud.selected_mode, court, layout_index)
 	simulation.set_roster(Names.practice_roster(account.nickname, court.seat_count() - 1, _bot_name_rng))
 	var outfit := _practice_outfit()
 	court.set_seat_outfit(0, outfit.skin, outfit.trail, outfit.impact)
@@ -298,7 +299,7 @@ func start_round() -> void:
 	screen = Screen.COUNTDOWN if countdown_ticks > 0 else Screen.PLAY
 	standings_dirty = false
 	hud.hide_paused()
-	hud.show_play()
+	hud.show_play(layout_index)
 	hud.show_countdown(tuning.ready_seconds)
 	hud.update_standings(simulation.standings())
 	_update_status()

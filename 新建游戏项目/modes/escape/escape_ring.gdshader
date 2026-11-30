@@ -6,6 +6,7 @@ uniform vec2 court_size = vec2(1480.0, 840.0);
 uniform float ring_radius = 400.0;
 uniform float preview_radius = 400.0;
 uniform bool show_preview = false;
+uniform bool rectangular = true;
 uniform sampler2D cloud_bank : source_color, repeat_enable, filter_linear_mipmap;
 varying vec2 world_point;
 
@@ -32,7 +33,11 @@ void fragment() {
 	// The full rectangular court is safe at first. Draw its rim until the circle
 	// moves inside each wall, then draw the arc that really governs life loss.
 	vec2 wall_dist = abs(world_point - 0.5 * court_size) - 0.5 * court_size;
-	float rim_dist = abs(max(dist - ring_radius, max(wall_dist.x, wall_dist.y) + 2.5 * px)) / px;
+	float rim = dist - ring_radius;
+	if (rectangular) {
+		rim = max(rim, max(wall_dist.x, wall_dist.y) + 2.5 * px);
+	}
+	float rim_dist = abs(rim) / px;
 	float edge = 1.0 - smoothstep(2.4, 3.4, rim_dist);
 	float light = 1.0 - smoothstep(1.1, 1.9, rim_dist);
 	zone = mix(zone, vec4(0.10, 0.35, 0.41, 1.0), edge);

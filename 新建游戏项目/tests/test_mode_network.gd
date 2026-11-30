@@ -1,6 +1,7 @@
 extends "res://tests/test_network_integration.gd"
 ## Real ENet endpoints. Pass -- --full-length for a production-clock paint and escape match.
 const Board := preload("res://modes/paint/paint_board.gd")
+const Layout := preload("res://arena/arena_layout.gd")
 var full_length := false
 var clients: Array[Client] = []
 var public_team: Array[Client] = []
@@ -96,12 +97,12 @@ func _record_paint(verb: String, data: Dictionary, client: Client) -> void:
 
 func _create_friends_room() -> bool:
 	var host := friends[0]
-	host.request("room_create", {"mode": "paint"})
+	host.request("room_create", {"mode": "paint", "map_pool": true})
 	if not await _until(func(): return host.latest("room").get("mode") == "paint", "create a paint room"):
 		return false
 	code = host.latest("room").code
 	for member in friends.slice(1):
-		member.request("room_join", {"code": code})
+		member.request("room_join", {"code": code, "map_pool": true})
 	return await _until(func(): return _member_count(host) == 4, "four in the original room")
 
 func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
@@ -126,7 +127,7 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	var scout := clients[10]
 	scout.request("queue_join", {"mode": room_mode})
 	for member in public_team.slice(0, 5):
-		member.request("queue_join", {"mode": pub_mode})
+		member.request("queue_join", {"mode": pub_mode, "map_pool": true})
 	if not await _until(func(): return public_team[0].latest("queued").get("count") == 5 and scout.latest("queued").get("count") == 1, "separate 5 and 1 mode queues"):
 		return false
 	if not _check(scout.amount("match") == 0, "outsider never assigned to another mode"):
@@ -137,7 +138,7 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	if not await _until(func(): return _all_ready(host, 4), "ready after mode change"):
 		return false
 	host.request("room_start")
-	public_team[5].request("queue_join", {"mode": pub_mode})
+	public_team[5].request("queue_join", {"mode": pub_mode, "map_pool": true})
 	if not await _until(func(): return _team_started(public_team, pub_mode) and _team_started(friends, room_mode),
 			"public and private enter distinct modes"):
 		return false
@@ -151,7 +152,11 @@ func _play_modes(pub_mode: String, room_mode: String, first: bool) -> bool:
 	var escape_id: String = runners[0].latest("match").id
 	var escape_snapshot: Dictionary = runners[0].latest("match").snapshot
 	var opening: Dictionary = escape_snapshot.mode_state
-	if not _check(is_equal_approx(opening.radius, Vector2(opening["size"]).length() * 0.5)
+	var initial_radius := 0.0
+	for point in Layout.outline(escape_snapshot.layout_index, opening["size"]):
+		initial_radius = maxf(initial_radius, point.distance_to(opening.center))
+	print("Assigned maps paint=", painters[0].latest("match").snapshot.layout_index, " escape=", escape_snapshot.layout_index)
+	if not _check(is_equal_approx(opening.radius, initial_radius)
 			and escape_snapshot.left == (90 if full_length else 7) and opening.phase == "shrinking"
 			and opening.stage == 1 and opening.next_radius < opening.radius, "authoritative escape clock and first shrinking destination"):
 		return false
@@ -268,6 +273,8 @@ func _resume(id: String, team: Array[Client], index: int) -> Client:
 	if not await _until(func(): return restored.latest("match").get("id") == id, "restore continuing match " + id):
 		return null
 	if not _check(restored.latest("match").seat == info.seat, "return to same reserved seat"):
+		return null
+	if not _check(restored.latest("match").snapshot.layout_index == info.snapshot.layout_index, "reconnect keeps map"):
 		return null
 	team[index] = restored
 	return restored

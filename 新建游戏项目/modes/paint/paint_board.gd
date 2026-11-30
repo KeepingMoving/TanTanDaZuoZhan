@@ -7,6 +7,7 @@ const DOUBLE := 32
 const TRAIL := 64
 const OBSTACLE := 128
 const CHUNK := 8
+const Layout := preload("res://arena/arena_layout.gd")
 
 var size: Vector2i
 var extent: Vector2
@@ -30,7 +31,7 @@ var _chunks_wide: int
 var _last_patch: Dictionary = {}
 
 
-func _init(court_size: Vector2, width: int, seats: int) -> void:
+func _init(court_size: Vector2, width: int, seats: int, outline: PackedVector2Array = PackedVector2Array()) -> void:
 	cell_size = width
 	extent = court_size
 	size = Vector2i((extent / float(width)).ceil())
@@ -48,6 +49,16 @@ func _init(court_size: Vector2, width: int, seats: int) -> void:
 	for y in size.y + 2:
 		_rim[y * stride] = 1
 		_rim[y * stride + stride - 1] = 1
+	if not outline.is_empty():
+		for y in size.y:
+			for x in size.x:
+				var tile := Vector2i(x, y)
+				var corner := Vector2(tile) * width
+				var middle := (corner + (corner + Vector2.ONE * width).min(extent)) * 0.5
+				if not Layout.contains_point(middle, outline):
+					var index := tile_index(tile)
+					cells[index] = OBSTACLE
+					_rim[index] = 1
 	scores.resize(seats)
 	held.resize(seats)
 	loops.resize(seats)

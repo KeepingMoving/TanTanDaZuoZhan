@@ -5,6 +5,8 @@ signal aim_changed(direction: Vector2, power: float, charge: float)
 signal released(direction: Vector2, power: float, charge: float)
 
 const Profile := preload("res://bots/drum_bot_profile.gd")
+const Layout := preload("res://arena/arena_layout.gd")
+const Contact := preload("res://arena/sweep_contact.gd")
 const PRESETS := [preload("res://bots/easy.tres"), preload("res://bots/normal.tres"), preload("res://bots/hard.tres")]
 
 class Observation:
@@ -18,6 +20,17 @@ class Observation:
 	var drums := PackedVector2Array()
 	var rivals: Array[Vector3] = []  # Center x/y and combined contact radius.
 	var drops := PackedVector2Array()
+	var geometry: Layout
+	var rail_hit := Contact.new()
+
+	func can_travel(start: Vector2, end: Vector2) -> bool:
+		if not bounds.has_point(end):
+			return false
+		if geometry == null or geometry.rectangular:
+			return true
+		rail_hit.reset(1.0)
+		geometry.sweep(rail_hit, start, end - start, own_radius, 0)
+		return rail_hit.kind == Contact.Kind.NONE
 
 var profile: Profile
 var _seat: int
@@ -79,6 +92,7 @@ func _observe(court: Object, visible_size: Vector2) -> Observation:
 	scene.launch_scale = court.launch_multiplier_of(_seat)
 	scene.bounds = Rect2(Vector2.ONE * scene.own_radius,
 			Vector2(court.court_size) - Vector2.ONE * 2.0 * scene.own_radius)
+	scene.geometry = court.get("geometry")
 	scene.view = Rect2(scene.origin - visible_size * 0.5, visible_size)
 	scene.drum_reach = scene.own_radius + float(court.drum_radius)
 	scene.drag = float(_config.ice_drag) if court.ice else float(_config.floor_drag)
@@ -145,6 +159,22 @@ func _choose_shot(scene: Observation) -> void:
 
 
 func _append_wall_aims(candidates: PackedVector2Array, target: Vector2, scene: Observation) -> void:
+	if scene.geometry != null and not scene.geometry.rectangular:
+		var rails := scene.geometry
+		for i in rails.points.size():
+			var normal := rails.inward[i]
+			var start := rails.points[i] + normal * scene.own_radius
+			var depth := (target - start).dot(normal)
+			var mirror := target - normal * 2.0 * depth
+			var denominator := (scene.origin - mirror).dot(normal)
+			if depth <= 0.0 or denominator <= 0.0:
+				continue
+			var fraction := (scene.origin - start).dot(normal) / denominator
+			var bank := scene.origin.lerp(mirror, fraction)
+			var along := (bank - start).dot(normal.orthogonal())
+			if fraction > 0.0 and fraction < 1.0 and along >= 0.0 and along <= rails.lengths[i] and scene.view.has_point(bank):
+				candidates.append(mirror)
+		return
 	for axis in 2:
 		for wall: float in [scene.bounds.position[axis], scene.bounds.end[axis]]:
 			var mirror := target
@@ -169,15 +199,22 @@ func _route_value(scene: Observation, direction: Vector2, remaining: float) -> f
 		var distance := remaining
 		var normal := Vector2.ZERO
 		var drum := false
-		for axis in 2:
-			if absf(direction[axis]) < 0.0001:
-				continue
-			var wall := scene.bounds.end[axis] if direction[axis] > 0.0 else scene.bounds.position[axis]
-			var travel := (wall - pos[axis]) / direction[axis]
-			if travel >= 0.0 and travel < distance and scene.view.has_point(pos + direction * travel):
-				distance = travel
-				normal = Vector2.ZERO
-				normal[axis] = -signf(direction[axis])
+		if scene.geometry != null and not scene.geometry.rectangular:
+			scene.rail_hit.reset(distance)
+			scene.geometry.sweep(scene.rail_hit, pos, direction, scene.own_radius, 0)
+			if scene.rail_hit.kind == Contact.Kind.WALL and scene.view.has_point(pos + direction * scene.rail_hit.time):
+				distance = scene.rail_hit.time
+				normal = scene.rail_hit.normal
+		else:
+			for axis in 2:
+				if absf(direction[axis]) < 0.0001:
+					continue
+				var wall := scene.bounds.end[axis] if direction[axis] > 0.0 else scene.bounds.position[axis]
+				var travel := (wall - pos[axis]) / direction[axis]
+				if travel >= 0.0 and travel < distance and scene.view.has_point(pos + direction * travel):
+					distance = travel
+					normal = Vector2.ZERO
+					normal[axis] = -signf(direction[axis])
 		for center in scene.drums:
 			var travel := _circle_distance(pos, direction, center, scene.drum_reach)
 			if travel < distance:

@@ -53,6 +53,9 @@ var selected_mode := "drum"
 var _playing_mode := "drum"
 var _mode_buttons := HBoxContainer.new()
 var _levels := HBoxContainer.new()
+var _map_picker := OptionButton.new()
+var selected_map: int:
+	get: return _map_picker.selected - 1
 var _level_group := ButtonGroup.new()
 var _actions := BoxContainer.new()
 var _practice_art := LobbyButtonArt.new()
@@ -62,6 +65,7 @@ var _boutique := preload("res://ui/sky/boutique_badge.gd").new()
 var _pause := Button.new()
 var _count_box: Instrument
 var _count: Label
+var _map_name: Label
 var _paused := false
 var _postcard := Postcard.new()
 var _live_board := Standings.new()
@@ -212,6 +216,10 @@ func _build_play_hud() -> void:
 	_count_box = _instrument(_play, "count", 48)
 	_count = _pill_label(_count_box, "", Instrument.INK, true)
 	_count.add_theme_font_size_override("font_size", 42)
+	_map_name = _label(_count_box, "", 22, PAPER, true)
+	_map_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_map_name.add_theme_constant_override("outline_size", 5)
+	_map_name.add_theme_color_override("font_outline_color", INK)
 	_count_box.hide()
 	_combo_box = _instrument(_play, "combo", 15)
 	_combo = _chip_label(_combo_box)
@@ -340,6 +348,15 @@ func _build_card() -> void:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.pressed.connect(_select_difficulty.bind(i))
 		_levels.add_child(option)
+	_map_picker.name = "PracticeMap"
+	_map_picker.fit_to_longest_item = false
+	_map_picker.clip_text = true
+	_map_picker.accessibility_name = "练习地图"
+	_map_picker.tooltip_text = "选择本次练习的地图"
+	_style_button(_map_picker, false)
+	_map_picker.get_popup().add_theme_font_override("font", _font)
+	_levels.add_child(_map_picker)
+	_fill_map_picker()
 	_copy.add_child(_actions)
 	_actions.add_theme_constant_override("separation", 8)
 	_style_button(_button, true)
@@ -420,8 +437,18 @@ func set_outfit(skin: String, trail: String, trying := false, impact: String = C
 				contact.label if contact else Catalog.item(Catalog.DEFAULT_IMPACT).label]
 
 func _select_mode(id: String) -> void:
+	var changed := selected_mode != id
 	selected_mode = id
+	if changed:
+		_fill_map_picker()
 	mode_selected.emit()
+
+func _fill_map_picker() -> void:
+	_map_picker.clear()
+	_map_picker.add_item("随机地图")
+	for map_name: String in Modes.MAPS[selected_mode]:
+		_map_picker.add_item(map_name)
+	_map_picker.select(0)
 
 func set_playing_mode(id: String) -> void:
 	_playing_mode = id
@@ -458,7 +485,9 @@ func show_intro(round_seconds: int = 180, _ice_seconds: int = 30, multiplier: in
 	_standings.clear()
 	_live_board.set_standings(_standings)
 	_update_own_rank()
-	_levels.visible = bot_count > 0
+	_levels.show()
+	for option: Button in _level_group.get_buttons():
+		option.visible = bot_count > 0
 	_change.text = "在线对战"
 	_change.show()
 	_postcard.show()
@@ -649,7 +678,7 @@ func _animate_card() -> void:
 	_entry_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_entry_tween.tween_property(_menu, "modulate:a", 1.0, 0.16)
 
-func show_play() -> void:
+func show_play(layout_index := 0) -> void:
 	_set_home(false)
 	_boutique.hide()
 	_mode_buttons.hide()
@@ -659,6 +688,7 @@ func show_play() -> void:
 	_layout_timer()
 	_seconds_left = -1
 	_count.text = ""
+	_map_name.text = Modes.MAPS[_playing_mode][layout_index]
 	_points_label.text = "0"
 	_results = false
 	_paused = false
@@ -964,8 +994,9 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.38, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
 	_levels.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	for option: Button in _levels.get_children():
-		option.custom_minimum_size = Vector2(clampf(image_w * 0.83, 58, 140), level_height)
+		option.custom_minimum_size = Vector2(clampf(image_w * 0.60, 48, 119), level_height)
 		option.add_theme_font_size_override("font_size", 13 if small else 15)
+	_map_picker.custom_minimum_size.x = clampf(_home_box.size.x * 0.31, 99, 161)
 	for action: Button in [_button, _change]:
 		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		action.custom_minimum_size = Vector2(79, action_height)
@@ -1062,6 +1093,7 @@ func _layout_play(area: Vector2) -> void:
 	_place(_pause_glyph, 6, 0, 21, 44)
 	var count_w := 68 if compact else 84
 	_place(_count_box, (area.x - count_w) * 0.5, area.y * 0.43 - count_w * 0.5, count_w, count_w)
+	_place(_map_name, (count_w - 184.0) * 0.5, count_w + 1, 184.0, 32.0)
 
 func _layout_timer() -> void:
 	if not _clock or _clock.size.x <= 0:

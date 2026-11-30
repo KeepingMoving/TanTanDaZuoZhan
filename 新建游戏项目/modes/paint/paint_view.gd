@@ -20,6 +20,16 @@ var _cell_size := 0
 var _chunks_wide := 0
 var _chunks: Dictionary[int, Patch] = {}
 var _ink := ShaderMaterial.new()
+var _outline := PackedVector2Array()
+
+func set_outline(points: PackedVector2Array) -> void:
+	_outline = points
+	clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	queue_redraw()
+
+func _draw() -> void:
+	if not _outline.is_empty():
+		draw_colored_polygon(_outline, Color.WHITE)
 
 func _init() -> void:
 	z_index = -3
@@ -49,7 +59,7 @@ func apply_state(data: Dictionary) -> bool:
 				for y in mini(Board.CHUNK, _size.y - origin.y):
 					var start := (origin.y + y + 1) * stride + origin.x + 1
 					block.append_array(raw.slice(start, start + mini(Board.CHUNK, _size.x - origin.x)))
-				if block.count(0) < block.size():
+				if block.count(0) + block.count(Board.OBSTACLE) < block.size():
 					_update_patch(cy * _chunks_wide + cx, block)
 	elif version < int(data.base):
 		return false

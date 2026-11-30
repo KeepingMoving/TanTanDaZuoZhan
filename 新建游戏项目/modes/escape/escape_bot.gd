@@ -1,4 +1,5 @@
 extends RefCounted
+const RailContact := preload("res://arena/sweep_contact.gd")
 ## A public ring forecast and objects inside this seat's own view are its only observations.
 signal aim_changed(direction: Vector2, power: float, charge: float)
 signal released(direction: Vector2, power: float, charge: float)
@@ -154,6 +155,13 @@ func _plan(court: Node2D, pos: Vector2, view: Rect2) -> void:
 
 func _take(court: Node2D, pos: Vector2, point: Vector2, travel: float) -> void:
 	_target = point
+	if not court.geometry.rectangular:
+		var contact := RailContact.new()
+		contact.reset(1.0)
+		court.geometry.sweep(contact, pos, point - pos, court.radius_of(_seat), _seat)
+		if contact.kind == RailContact.Kind.WALL:
+			_target = pos.lerp(point, contact.time * 0.90)
+			travel = minf(travel, pos.distance_to(_target))
 	if pos.distance_squared_to(point) < 0.01:
 		_target += Vector2.from_angle(_rng.randf_range(-PI, PI)) * 2.0
 	var required := sqrt(2.0 * float(_tuning.floor_drag) * maxf(1.0, travel))

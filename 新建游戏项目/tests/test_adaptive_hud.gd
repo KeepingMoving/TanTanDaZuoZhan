@@ -259,8 +259,9 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	hud.show_intro(180, 30, 2, 0)
 	if hud._sheet._particles.particle_count() > 0 or hud._medal.is_processing():
 		errors.append("result effects leaked back into the lobby")
-	if hud._levels.is_visible_in_tree() or hud._eyebrow.is_visible_in_tree():
-		errors.append("zero-bot practice should hide bot difficulty and roster")
+	var has_difficulty := hud._level_group.get_buttons().any(func(b: BaseButton) -> bool: return b.is_visible_in_tree())
+	if has_difficulty or hud._eyebrow.is_visible_in_tree() or not hud._map_picker.is_visible_in_tree():
+		errors.append("solo practice keeps map selection and hides bot difficulty and roster")
 	viewport.queue_free()
 	await tree.create_timer(0.25).timeout
 	return errors

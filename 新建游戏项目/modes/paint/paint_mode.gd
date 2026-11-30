@@ -30,7 +30,8 @@ func start(court: Object, seed_value: int) -> void:
 		var stored := colors[id]
 		colors[id] = colors[other]
 		colors[other] = stored
-	board = Board.new(court.court_size, Settings.cell_size, _seats)
+	var outline: PackedVector2Array = PackedVector2Array() if court.geometry.rectangular else court.outline
+	board = Board.new(court.court_size, Settings.cell_size, _seats, outline)
 	_closed = false
 	award = 1
 	_withdrawn.fill(0)

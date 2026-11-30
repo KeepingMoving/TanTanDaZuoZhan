@@ -72,7 +72,7 @@ func _exercise() -> void:
 	var friend_names := ["大杯奶茶", "星光选手", "月亮曲奇"]
 	for index in peers.size():
 		var peer := peers[index]
-		peer.request("room_join", {"code": code, "nickname": friend_names[index]})
+		peer.request("room_join", {"code": code, "nickname": friend_names[index], "map_pool": mode != "drum"})
 		if not await _until(func(): return peer.latest("room").get("code") == code, "room join by code"):
 			return
 	if not _check(_has_name(peers[2].latest("room").members, 0, "四海汽水"), "friend sees named host in the waiting room"):
@@ -132,6 +132,10 @@ func _play_one(witness: Client, seat: int, capture: bool, leaver: Client = null)
 	if not _check(game.remote_play.seat == seat and game.hud._live_board.my_seat == seat, "viewer and scoreboard use assigned seat"):
 		return ""
 	var id: String = game.remote_play.match_id
+	var layout_index: int = witness.latest("match").snapshot.layout_index
+	if not _check(game.court.layout_index == layout_index and (mode != "drum" or layout_index == 0),
+			"same arena for remote observer, playing client and mixed-version room"):
+		return ""
 	if not _check(game.remote_play.mode == mode and game.hud._playing_mode == mode, "selected mode on HUD and authority"):
 		return ""
 	for row: Dictionary in witness.latest("match").snapshot.standings:

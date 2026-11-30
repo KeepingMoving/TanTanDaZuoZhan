@@ -1,6 +1,8 @@
 extends Node2D
-## Each painting is registered to the physical inside face of the four rails.
-## The painted surround extends beyond the court for a camera following an edge.
+## The edge facing the ball is the same outline used for swept wall contacts.
+const Layout := preload("res://arena/arena_layout.gd")
+const Gallery := preload("res://arena/floors/variant_floors.gd")
+const CloudBank := preload("res://modes/escape/cloud_bank.webp")
 const SURROUND := Vector2(80, 112)
 const FLOORS := {
 	"drum": preload("res://arena/floors/drum.webp"),
@@ -8,13 +10,29 @@ const FLOORS := {
 	"escape": preload("res://arena/floors/escape.webp"),
 }
 const FROST := preload("res://arena/floors/drum_ice.webp")
-var size := Vector2(1480, 840)
+# Rail enamel and distant sky echo each floor's material.
+const PALETTES := {
+	"drum": [Color("#ad503b"), Color("#38766c"), Color("#424e83"), Color("#b35f79"), Color("#9f7030")],
+	"paint": [Color("#568472"), Color("#39808a"), Color("#7a679b"), Color("#b76f76"), Color("#368780")],
+	"escape": [Color("#678c9a"), Color("#518b92"), Color("#525d8b"), Color("#ad7f98"), Color("#568c8b")],
+}
+var size := Layout.ORIGINAL_SIZE:
+	set(value):
+		if size != value:
+			size = value
+			queue_redraw()
+var layout_index := 0:
+	set(value):
+		if layout_index != value:
+			layout_index = value
+			queue_redraw()
 var mode := "drum":
 	set(value):
 		if mode != value:
 			mode = value
 			queue_redraw()
 var ice := false
+var _variant: Texture2D
 
 
 func _ready() -> void:
@@ -28,5 +46,37 @@ func set_ice(enabled: bool) -> void:
 
 
 func _draw() -> void:
-	var floor_art: Texture2D = FROST if mode == "drum" and ice else FLOORS[mode]
-	draw_texture_rect(floor_art, Rect2(-SURROUND, size + SURROUND * 2.0), false)
+	if layout_index <= 0 or layout_index >= Layout.COUNT:
+		_variant = null
+		var original: Texture2D = FROST if mode == "drum" and ice else FLOORS[mode]
+		draw_texture_rect(original, Rect2(-SURROUND, size + SURROUND * 2.0), false)
+		return
+	var path: String = Gallery.TEXTURES[mode][layout_index - 1]
+	if _variant == null or _variant.resource_path != path:
+		_variant = load(path) as Texture2D
+	var enamel: Color = PALETTES[mode][layout_index - 1]
+	var points := Layout.outline(layout_index, size)
+	var uv := PackedVector2Array()
+	for point in points:
+		uv.append(point / size)
+
+	# The camera can see through the star's notches and below the heart's point.
+	var sky := Rect2(Vector2.ZERO, size).grow(maxf(size.x, size.y))
+	draw_texture_rect(CloudBank, sky, true, enamel.lerp(Color.WHITE, 0.27))
+	var edge := points.duplicate()
+	edge.append(points[0])
+	# The floor covers the inner half of each rail. Its inner lip ends on the wall.
+	draw_set_transform(Vector2(0, 9))
+	draw_polyline(edge, Color(0.08, 0.11, 0.18, 0.34), 41.0, true)
+	draw_set_transform(Vector2.ZERO)
+	draw_polyline(edge, enamel.darkened(0.48), 36.0, true)
+	draw_polyline(edge, Color("#e7bd72"), 29.0, true)
+	draw_polyline(edge, enamel, 22.0, true)
+	draw_polyline(edge, Color("#fff0cb"), 10.0, true)
+	if _variant != null:
+		draw_colored_polygon(points, Color.WHITE, uv, _variant)
+	if mode == "drum" and ice:
+		# Preserve the chosen map's inlay beneath the translucent frost.
+		draw_colored_polygon(points, Color(0.68, 0.88, 1.0, 0.53))
+		draw_colored_polygon(points, Color(0.88, 0.97, 1.0, 0.22), uv, CloudBank)
+	draw_polyline(edge, enamel.darkened(0.26), 2.4, true)

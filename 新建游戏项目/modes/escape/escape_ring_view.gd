@@ -6,6 +6,12 @@ var _surface := ShaderMaterial.new()
 var _area := Vector2.ZERO
 var _center := Vector2.ZERO
 var _hint := CenterHint.new()
+var _outline := PackedVector2Array()
+
+func set_outline(points: PackedVector2Array) -> void:
+	_outline = points
+	_surface.set_shader_parameter("rectangular", false)
+	queue_redraw()
 
 class CenterHint extends Node2D:
 	var center := Vector2.ZERO
@@ -61,5 +67,7 @@ func apply_state(data: Dictionary) -> void:
 	_surface.set_shader_parameter("show_preview", data.phase != "open" and data.radius > 0.0)
 
 func _draw() -> void:
-	if _area.x > 0.0:
+	if not _outline.is_empty():
+		draw_colored_polygon(_outline, Color.WHITE)
+	elif _area.x > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, _area), Color.WHITE)
