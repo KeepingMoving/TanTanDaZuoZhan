@@ -10,6 +10,8 @@ signal connection_lost
 
 const DEFAULT_PORT := 24680
 const CHANNELS := 3
+## The original map pool used a boolean. Revision 2 includes the enlarged outlines.
+const MAP_POOL_REVISION := 2
 const MAX_FRAME_BYTES := 64 * 1024
 var _cached_frame: Dictionary = {}
 var _compressed := PackedByteArray()

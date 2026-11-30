@@ -3,7 +3,9 @@ extends RefCounted
 const Contact := preload("res://arena/sweep_contact.gd")
 const COUNT := 6
 const ORIGINAL_SIZE := Vector2(1480, 840)
-const NEW_SIZE := Vector2(1200, 1200)
+# Side lengths in world pixels, aligned to paint cells. The concave arenas need
+# larger bounds so even a grown ball has as much floor to play on as on a square.
+const SIDE_LENGTHS := [0, 1200, 1200, 1792, 1600, 1408]
 const EPS := 0.0004
 
 var points: PackedVector2Array
@@ -14,7 +16,9 @@ var bounds: Rect2
 var rectangular: bool
 
 static func size_for(index: int) -> Vector2:
-	return NEW_SIZE if index > 0 and index < COUNT else ORIGINAL_SIZE
+	if index <= 0 or index >= COUNT:
+		return ORIGINAL_SIZE
+	return Vector2.ONE * SIDE_LENGTHS[index]
 
 static func outline(index: int, size: Vector2) -> PackedVector2Array:
 	var vertices := PackedVector2Array()

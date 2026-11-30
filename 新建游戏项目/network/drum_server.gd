@@ -4,6 +4,7 @@ const Names := preload("res://profile/player_names.gd")
 ## Authority for practice-independent matchmaking, friend rooms and reconnectable seats.
 
 const State := preload("res://network/drum_server_state.gd")
+const Wire := preload("res://network/drum_wire.gd")
 const Hosted := preload("res://network/hosted_drum_match.gd")
 const Modes := preload("res://modes/match_modes.gd")
 const Economy := preload("res://profile/economy_host.gd")
@@ -147,7 +148,7 @@ func _request(peer: int, verb: String, data: Dictionary) -> void:
 				var game := _games[member.match_id]
 				_event(peer, "board", {"id": game.id, "data": game.sim.variant_rules.snapshot(true)})
 		"reconnect":
-			_reconnect(peer, member, data.get("token", ""))
+			_reconnect(peer, member, data)
 		"leave":
 			if member != null:
 				_remove(member)
@@ -177,7 +178,7 @@ func _can_enter(peer: int, member: State.Player) -> bool:
 func _new_player(peer: int, data: Dictionary) -> State.Player:
 	var member := State.Player.new()
 	member.nickname = Names.clean(data.get("nickname"))
-	member.supports_maps = is_same(data.get("map_pool"), true)
+	member.map_revision = _map_revision(data.get("map_pool"))
 	if member.nickname.is_empty():
 		member.nickname = Names.guest(peer)
 	member.peer = peer
@@ -191,6 +192,19 @@ func _issue_token(member: State.Player) -> void:
 		_away.erase(member.token)
 	member.token = _crypto.generate_random_bytes(24).hex_encode()
 	_event(member.peer, "session", {"token": member.token})
+
+
+static func _map_revision(value: Variant) -> int:
+	if is_same(value, Wire.MAP_POOL_REVISION):
+		return Wire.MAP_POOL_REVISION
+	return 1 if is_same(value, true) else 0
+
+
+static func _map_count(mode: String, revision: int) -> int:
+	if revision == Wire.MAP_POOL_REVISION:
+		return Modes.MAPS[mode].size()
+	# The original court and the two squares have identical geometry in revision 1.
+	return 3 if revision == 1 else 1
 
 
 func _queue_join(peer: int, member: State.Player, mode: String, data: Dictionary) -> void:
@@ -327,8 +341,10 @@ func _start(members: Array[State.Player], code: String, mode: String) -> void:
 	game.code = code
 	game.seats.assign(members)
 	var match_seed := randi()
-	var all_support_maps := members.all(func(member: State.Player) -> bool: return member.supports_maps)
-	var layout_index := Modes.choose_map(mode, match_seed) if all_support_maps else 0
+	var revision := Wire.MAP_POOL_REVISION
+	for member in members:
+		revision = mini(revision, member.map_revision)
+	var layout_index := posmod(match_seed, _map_count(mode, revision))
 	game.sim = Hosted.new(_tuning, members.size(), match_seed, _ticks_per_second, mode, null, layout_index)
 	_games[game.id] = game
 	if not code.is_empty():
@@ -412,7 +428,8 @@ func peer_lost(peer: int) -> void:
 		_broadcast_room(room)
 
 
-func _reconnect(peer: int, current: State.Player, token: Variant) -> void:
+func _reconnect(peer: int, current: State.Player, data: Dictionary) -> void:
+	var token: Variant = data.get("token")
 	if typeof(token) != TYPE_STRING or token.length() != 48:
 		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
 		return
@@ -420,6 +437,13 @@ func _reconnect(peer: int, current: State.Player, token: Variant) -> void:
 	if current != null or member == null or _clock >= member.expires or (not member.account.is_empty() and member.account != _economy.account_for(peer)):
 		_error(peer, "reconnect_failed", "重连凭据无效或席位已释放。")
 		return
+	var revision := _map_revision(data.get("map_pool"))
+	if not data.has("map_pool") and member.map_revision == 1:
+		revision = 1 # The boolean-capability client only advertised it when joining.
+	if _games.has(member.match_id) and _games[member.match_id].sim.court.layout_index >= _map_count(member.mode, revision):
+		_error(peer, "reconnect_failed", "当前版本的场地与本局不一致，请使用开局时的版本重连。")
+		return
+	member.map_revision = revision
 	member.peer = peer
 	_peers[peer] = member
 	_issue_token(member)

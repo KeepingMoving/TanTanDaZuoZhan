@@ -4,6 +4,7 @@ extends "res://tests/test_network_integration.gd"
 
 const Game := preload("res://app/drum_game.gd")
 const Modes := preload("res://modes/match_modes.gd")
+const MapWire := preload("res://network/drum_wire.gd")
 var game: Game
 var capture_dir := ""
 var mode := "drum"
@@ -72,7 +73,10 @@ func _exercise() -> void:
 	var friend_names := ["大杯奶茶", "星光选手", "月亮曲奇"]
 	for index in peers.size():
 		var peer := peers[index]
-		peer.request("room_join", {"code": code, "nickname": friend_names[index], "map_pool": mode != "drum"})
+		var data := {"code": code, "nickname": friend_names[index]}
+		if mode != "drum":
+			data["map_pool"] = MapWire.MAP_POOL_REVISION
+		peer.request("room_join", data)
 		if not await _until(func(): return peer.latest("room").get("code") == code, "room join by code"):
 			return
 	if not _check(_has_name(peers[2].latest("room").members, 0, "四海汽水"), "friend sees named host in the waiting room"):

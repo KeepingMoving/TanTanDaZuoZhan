@@ -14,11 +14,16 @@ func _initialize() -> void:
 	var court := Court.new()
 	court.render_vfx = false
 	court.configure(Tuning)
+	var square_capacity := Vector3i.ZERO
 	for index in range(1, Layout.COUNT):
 		_test_spawns(court, index)
 		_test_rails(court, index)
 		_test_growth_at_rail(court, index)
-		_test_paint(court, index)
+		var capacity := _test_paint(court, index)
+		if index == 1:
+			square_capacity = capacity
+		_check(capacity.x >= square_capacity.x and capacity.y >= square_capacity.y and capacity.z >= square_capacity.z,
+				"场地%d可涂格、普通球及变大球可行走范围应不低于方图" % index)
 		_test_escape(court, index)
 	court.free()
 	for message in errors:
@@ -33,8 +38,9 @@ func _check(ok: bool, message: String) -> void:
 func _test_spawns(court: Court, index: int) -> void:
 	court.reset_court(73, 9, index)
 	if index == 4:
-		# From a ten-seat match: this grown ball is 182.8 px from the nearest rail.
-		_check(court.geometry.contains_disk(Vector2(287.169006, 533.560669), 66.0), "心形左半场应能容纳变大球")
+		# Original heart coordinates from a ten-seat match, at the height of the cusp.
+		var point := Vector2(287.169006, 533.560669) * court.court_size / 1200.0
+		_check(court.geometry.contains_disk(point, 66.0), "心形左半场应能容纳变大球")
 	_check(court.seat_count() == 10 and court.court_size.x == court.court_size.y, "场地%d十人开局尺寸" % index)
 	for i in court.drum_positions.size():
 		var drum := court.drum_positions[i]
@@ -82,26 +88,40 @@ func _test_rails(court: Court, index: int) -> void:
 	if index == 3 or index == 4:
 		_check(checked_corners > 0, "异形场地%d缺少凹口测试" % index)
 
-func _test_paint(court: Court, index: int) -> void:
+func _test_paint(court: Court, index: int) -> Vector3i:
 	court.reset_court(70, 9, index)
 	var mode := Paint.new(Tuning, 10)
 	mode.start(court, 70)
 	var corner := Vector2(4, 4)
 	var board := mode.board
+	var area := 0.0
+	for i in court.outline.size():
+		area += court.outline[i - 1].cross(court.outline[i]) * 0.5
+	_check(absf(area) >= 1200.0 * 1200.0, "场地%d界内面积应至少为1200方图" % index)
+	var capacity := Vector3i(board.size.x * board.size.y - board.cells.count(Board.OBSTACLE), 0, 0)
+	for y in board.size.y:
+		for x in board.size.x:
+			var cell_center := (Vector2(x, y) + Vector2.ONE * 0.5) * board.cell_size
+			if court.geometry.contains_disk(cell_center, Tuning.ball_radius):
+				capacity.y += 1
+			if court.geometry.contains_disk(cell_center, Tuning.ball_radius * Tuning.grow_size_scale):
+				capacity.z += 1
+	print("map=%d area=%d paintable=%d normal_ball=%d grown_ball=%d" % [index, roundi(absf(area)), capacity.x, capacity.y, capacity.z])
 	board.stroke(0, corner, corner + Vector2(50, 28), 50, 1)
 	if index >= 3:
 		_check(board.value_at(corner) == Board.OBSTACLE and board.scores[0] == 0, "场地%d外部不得着色计分" % index)
 	else:
 		_check(board.scores[0] > 0, "方形场地可在角落着色")
 	var center := court.court_size * 0.5
-	var size_px := float(board.cell_size) * 7.0
-	var corners := PackedVector2Array([center, center + Vector2.RIGHT * size_px,
-			center + Vector2.ONE * size_px, center + Vector2.DOWN * size_px])
+	var half_side := 16.0 * board.cell_size
+	var corners := PackedVector2Array([center + Vector2(-1, -1) * half_side, center + Vector2(1, -1) * half_side,
+			center + Vector2(1, 1) * half_side, center + Vector2(-1, 1) * half_side])
 	for i in 4:
 		board.stroke(1, corners[i - 1], corners[i], board.cell_size * 0.8, 1)
-	_check(board.loops[1] > 0 and board.value_at(center + Vector2.ONE * size_px * 0.5) & Board.OWNER == 2,
-			"场地%d内部闭环计分" % index)
+	_check(board.loops[1] > 0 and board.value_at(center) & Board.OWNER == 2 and board.held[1] >= 32 * 32,
+			"场地%d内部应能闭环围住至少1024格" % index)
 	court.motion_segment.disconnect(mode._on_segment)
+	return capacity
 
 func _test_growth_at_rail(court: Court, index: int) -> void:
 	court.reset_court(19, 0, index)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Run via godot --headless --script res://tests/test_drum_server.gd.
 
 const Server := preload("res://network/drum_server.gd")
+const Wire := preload("res://network/drum_wire.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
 const Pickups := preload("res://items/pickup_field.gd")
 const STEP := 1.0 / 60.0
@@ -77,7 +78,34 @@ static func run() -> PackedStringArray:
 	_check_withdrawal(departure)
 	errors.append_array(departure.failures)
 	departure.close()
+	for shared: Array in [[Wire.MAP_POOL_REVISION, 5], [true, 2], [null, 0]]:
+		var mixed := Lobby.new()
+		_check_shared_maps(mixed, shared[0], shared[1])
+		errors.append_array(mixed.failures)
+		mixed.close()
 	return errors
+
+
+static func _check_shared_maps(lobby: Lobby, capability: Variant, expected: int) -> void:
+	for peer in range(10, 15):
+		lobby.request(peer, "queue_join", {"map_pool": Wire.MAP_POOL_REVISION})
+	# Pick a seed which draws the hexagon from six maps, or the second square from three.
+	var sample := 0
+	seed(sample)
+	while randi() % 6 != 5:
+		sample += 1
+		seed(sample)
+	seed(sample)
+	lobby.request(15, "queue_join", {} if capability == null else {"map_pool": capability})
+	var info := lobby.wire.last(15, "match")
+	lobby.check(info.snapshot.layout_index == expected, "混合版本未抽取共同支持的地图")
+	if expected == 5:
+		lobby.tick(1)
+		lobby.server.peer_lost(15)
+		lobby.request(20, "reconnect", {"token": info.token, "map_pool": true})
+		lobby.check(lobby.wire.last(20, "error").get("code") == "reconnect_failed", "缩小版轮廓的客户端进入了放大的场地")
+		lobby.request(20, "reconnect", {"token": info.token, "map_pool": Wire.MAP_POOL_REVISION})
+		lobby.check(lobby.wire.last(20, "match").get("id") == info.id, "原版本未能在本局继续比赛")
 
 
 static func _check_withdrawal(lobby: Lobby) -> void:
