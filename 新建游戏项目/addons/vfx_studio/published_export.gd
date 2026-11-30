@@ -1,6 +1,6 @@
 @tool
 extends EditorExportPlugin
-## Workshop offers are discovered at runtime. Include them even in a scene-only export.
+## Include dynamically loaded workshop offers and arena floors in selective exports.
 const CATALOG_PATH := "res://cosmetics/catalog.tres"
 const WORKSHOP_SCENE := "res://vfx/effect_workshop.tscn"
 const Library := preload("res://vfx/effect_library.gd")
@@ -8,28 +8,33 @@ const Recipe := preload("res://vfx/effect_recipe.gd")
 const VARIANT_FLOORS_PATH := "res://arena/floors/variant_floors.gd"
 const VariantFloors := preload(VARIANT_FLOORS_PATH)
 var _packed_templates: Dictionary[String, bool] = {}
+var _packed_floors := false
 
 func _get_name() -> String:
 	return "WorkshopOffers"
 
 func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
 	_packed_templates.clear()
+	_packed_floors = false
 	for library: String in ["godot_vfx", "vfx_2d_free"]:
 		for notice: String in ["LICENSE.txt", "SOURCE.md"]:
 			var path := "res://vfx/library/%s/%s" % [library, notice]
 			add_file(path, FileAccess.get_file_as_bytes(path), false)
 
 func _export_file(path: String, _type: String, _features: PackedStringArray) -> void:
-	if path != CATALOG_PATH and path != WORKSHOP_SCENE and path != VARIANT_FLOORS_PATH:
+	var uses_floors := path in ["res://app/drum_game.tscn", "res://arena/court_surface.gd", VARIANT_FLOORS_PATH]
+	if path != CATALOG_PATH and path != WORKSHOP_SCENE and not uses_floors:
 		return
 	var filter := get_export_preset().get_export_filter()
 	if filter not in [EditorExportPreset.EXPORT_SELECTED_RESOURCES, EditorExportPreset.EXPORT_SELECTED_SCENES]:
 		return
-	if path == VARIANT_FLOORS_PATH:
+	if uses_floors:
 		# Matches load one floor at a time. Include the imported textures in scene-only packs.
-		for paths: Array in VariantFloors.TEXTURES.values():
-			for texture_path: String in paths:
-				_add_imported_floor(texture_path)
+		if not _packed_floors:
+			_packed_floors = true
+			for paths: Array in VariantFloors.TEXTURES.values():
+				for texture_path: String in paths:
+					_add_imported_floor(texture_path)
 		return
 	if path == WORKSHOP_SCENE:
 		# The studio loads each template independently so one failed import cannot disable the others.
