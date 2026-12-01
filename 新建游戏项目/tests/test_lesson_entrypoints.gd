@@ -35,8 +35,8 @@ func _exercise_routes() -> void:
 		return
 	var seat := game.remote_play.seat
 	var direction := game.court.position_of(seat).direction_to(game.court.drum_positions[0])
-	_touch_at(anchor, true)
-	_touch_at(anchor - direction * minf(size.x, size.y) * 0.20, false)
+	if not _check_first_render(anchor, direction, "home quick match"):
+		return
 	if not await _until(func(): return not game.account.needs_basic_lesson() and game.coach.phase == Coach.Phase.RULE, "authority confirms touch shot and reveals drum scoring"):
 		return
 	if not _check(game.remote_play.match_id == id and game.remote_play.latest.seats[seat].launches > 0, "same match and seat across tutorial transition"):
@@ -67,7 +67,23 @@ func _exercise_routes() -> void:
 	if not await _until(func(): return _playing("escape") and game.coach.visible, "room code guest sees escape rules"):
 		return
 	_check(game.coach.phase == Coach.Phase.RULE and game.remote_play.seat != 0 and game.court.seat_count() == 2, "friend room uses the guest's real seat and keeps its two players")
+	if not _check_first_render(anchor, Vector2.RIGHT, "room code guest"):
+		return
+	if not await _until(func(): return game.remote_play.latest.seats[game.remote_play.seat].launches == 1, "room authority accepted the guest's real shot"):
+		return
 	print("PASS live coaching: six-seat home queue, same-match touch shot and score rules, friend queue and two-player room.")
+
+func _check_first_render(anchor: Vector2, direction: Vector2, route: String) -> bool:
+	var seat := game.remote_play.seat
+	var start := game.court.position_of(seat)
+	var size := root.get_visible_rect().size
+	_touch_at(anchor, true)
+	_touch_at(anchor - direction * minf(size.x, size.y) * 0.20, false)
+	# Render once before the next network poll. Both routes must move this seat
+	# even though the server has not reported the new launch yet.
+	game.remote_play.advance(1.0 / 60.0)
+	var distance := (game.court.position_of(seat) - start).dot(direction)
+	return _check(distance > 1.0 and game.remote_play.latest.seats[seat].launches == 0, route + " reacts to touch on the first frame")
 
 func _playing(wanted: String) -> bool:
 	return game.screen == Game.Screen.NET_MATCH and game.remote_play.mode == wanted and game.remote_play.can_aim()

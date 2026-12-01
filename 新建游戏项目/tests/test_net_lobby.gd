@@ -363,6 +363,18 @@ func _run() -> void:
 	_button("connect")
 	wire.connected.emit()
 	_check(lobby._page == "home" and lobby._panel.find_child("create", true, false) != null, "browser reaches the same friend room controls")
+	if viewport is SubViewport:
+		lobby._panel.present("home", {"mode":"escape", "balance":123456, "browser":true, "message":"", "pending":false})
+		for shape: Vector2i in [Vector2i(320, 640), Vector2i(360, 670), Vector2i(1152, 648)]:
+			viewport.size = shape
+			await process_frame
+			await process_frame
+			await process_frame
+			var frame := viewport.get_visible_rect().grow(1)
+			_check(frame.encloses(lobby._panel._card.get_global_rect()), "friends heading and wallet fit at %s" % shape)
+			for key: String in ["wardrobe", "mode_escape", "create", "open_join"]:
+				var control := lobby._panel.find_child(key, true, false) as Button
+				_check(frame.encloses(control.get_global_rect()), "friends button %s fits at %s" % [key, shape])
 	if viewport != root:
 		viewport.queue_free()
 	else:

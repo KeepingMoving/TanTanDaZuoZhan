@@ -5,6 +5,9 @@ const Catalog := preload("res://cosmetics/catalog.tres")
 const Hud := preload("res://ui/drum_hud.gd")
 const Wire := preload("res://network/drum_wire.gd")
 const ModeWorld := preload("res://modes/mode_world.gd")
+const LocalShotMotion := preload("res://network/local_shot_motion.gd")
+const Tuning := preload("res://modes/drum/drum_tuning.gd")
+const DefaultTuning := preload("res://modes/drum/drum_tuning.tres")
 signal seat_reset
 
 # The authority normally sends a sample every three ticks. A short playout
@@ -23,20 +26,25 @@ var _awaiting_board := false
 var latest: Dictionary = {}
 var _motion_frames: Array[Dictionary] = []
 var _motion_tick := 0.0
+var _motion_delay := MOTION_BUFFER_SECONDS
 var _respawn_ticks := PackedInt64Array()
 var _elapsed := 0.0
 var _next_seq := 1
 var _full_pull := false
 var _local_wait := 0.0
 var _cooldown := 0.8
+var _launches_at_release := -1
 var _seen_hit := 0
 var _seen_impact := 0
 var _seen_cue := 0
+var _tuning: Tuning
+var _local_motion := LocalShotMotion.new()
 
-func _init(endpoint: Wire, field: Court, overlay: Hud) -> void:
+func _init(endpoint: Wire, field: Court, overlay: Hud, config: Tuning = DefaultTuning) -> void:
 	wire = endpoint
 	court = field
 	hud = overlay
+	_tuning = config
 
 func begin(info: Dictionary) -> void:
 	match_id = info.id
@@ -50,8 +58,11 @@ func begin(info: Dictionary) -> void:
 	_seen_cue = 0
 	_full_pull = false
 	_local_wait = 0.0
+	_launches_at_release = -1
+	_local_motion.clear()
 	latest = {}
 	_motion_frames.clear()
+	_motion_delay = MOTION_BUFFER_SECONDS
 	_respawn_ticks.resize(int(info.count))
 	_respawn_ticks.fill(-1)
 	var layout_index := int(info.get("snapshot", {}).get("layout_index", 0))
@@ -112,10 +123,18 @@ func accept(frame: Dictionary) -> bool:
 				if alive:
 					court.respawn_seat(index, players[index].pos, state.protected_left[index])
 				if index == seat:
+					_local_motion.clear()
+					_launches_at_release = -1
+					_local_wait = 0.0
 					seat_reset.emit()
 					if alive:
 						hud.show_respawn()
 	var mine: Dictionary = players[seat]
+	if _launches_at_release == mine.launches and frame.has("last_seq") and frame.last_seq[seat] >= _next_seq - 1:
+		# The server consumed this input but rejected it (for example on respawn).
+		# Show the host's remaining cooldown instead of a full, speculative one.
+		_launches_at_release = -1
+		_local_wait = 0.0
 	if not first and not frame.has("cues"):
 		# Older hosts only expose the remaining effect durations.
 		var previous: Dictionary = latest.seats[seat]
@@ -176,6 +195,7 @@ func accept(frame: Dictionary) -> bool:
 	if mode == "drum" and not first and not latest.ice and frame.ice and not frame.get("finished", false):
 		hud.show_drum_finale()
 	_record_motion(frame)
+	_local_motion.observe(court, seat, frame, _tuning)
 	latest = frame
 	_elapsed = 0.0
 	return true
@@ -185,12 +205,19 @@ func _record_motion(frame: Dictionary) -> void:
 	var hz := Engine.physics_ticks_per_second
 	if _motion_frames.is_empty() or tick - _motion_tick > hz * MOTION_RESET_SECONDS:
 		_motion_frames.clear()
+		_local_motion.clear()
+		_motion_delay = MOTION_BUFFER_SECONDS
 		_motion_tick = tick - hz * MOTION_BUFFER_SECONDS
 		for index in frame.seats.size():
 			var player: Dictionary = frame.seats[index]
 			court.present_ball(index, player.pos, player.vel, player.radius, 0.0)
 	elif tick == int(_motion_frames.back().tick):
 		_motion_frames.pop_back()
+	elif _elapsed > 0.0:
+		# Follow actual arrival gaps: one sample plus a small render margin on a
+		# steady link, two samples for a player receiving 100 ms WebSocket bursts.
+		var gap := clampf(_elapsed + 0.5 / hz, 0.05, 0.15)
+		_motion_delay = maxf(gap, _motion_delay - _elapsed * 0.06)
 	_motion_frames.append(frame)
 
 func accept_board(data: Dictionary) -> void:
@@ -207,14 +234,12 @@ func advance(delta: float) -> void:
 	_local_wait = maxf(0.0, _local_wait - delta)
 	if latest.is_empty():
 		return
-	var server_wait := maxf(0.0, (int(latest.seats[seat].next) - int(latest.tick)) / float(Engine.physics_ticks_per_second) - _elapsed)
-	court.show_cooldown(clampf(maxf(server_wait, _local_wait) / maxf(_cooldown, 0.001), 0.0, 1.0), seat)
+	court.show_cooldown(clampf(_cooldown_left() / maxf(_cooldown, 0.001), 0.0, 1.0), seat)
 	_elapsed += delta
 	if _motion_frames.size() > 1:
 		var hz := Engine.physics_ticks_per_second
-		var lead := float(latest.tick) - _motion_tick
-		# Catch up gently after a short stall. Never predict beyond a wall or a drum.
-		var rate := 1.10 if lead > hz * (MOTION_BUFFER_SECONDS + 0.05) else 1.0
+		var lead := (float(latest.tick) - _motion_tick) / hz + _elapsed
+		var rate := clampf(1.0 + (lead - _motion_delay) * 2.0, 0.90, 1.10)
 		_motion_tick = minf(latest.tick, _motion_tick + delta * hz * rate)
 		while _motion_frames.size() > 2 and _motion_frames[1].tick <= _motion_tick:
 			_motion_frames.pop_front()
@@ -222,6 +247,9 @@ func advance(delta: float) -> void:
 	var right := _motion_frames[1] if _motion_frames.size() > 1 else left
 	var blend := clampf((_motion_tick - float(left.tick)) / maxf(1.0, right.tick - left.tick), 0, 1)
 	for index in left.seats.size():
+		if index == seat and _local_motion.active:
+			_local_motion.present(court, seat, latest, _tuning, delta)
+			continue
 		var start: Dictionary = left.seats[index]
 		if int(left.tick) < _respawn_ticks[index]:
 			# The life change has already placed this player at the new spawn.
@@ -231,7 +259,16 @@ func advance(delta: float) -> void:
 	court.animate_drums(delta)
 
 func can_aim() -> bool:
-	return not latest.is_empty() and court.is_seat_active(seat) and latest.ready == 0 and not latest.finished and _local_wait <= 0.0 and latest.tick >= latest.seats[seat].next
+	return not latest.is_empty() and court.is_seat_active(seat) and latest.ready == 0 and not latest.finished and _cooldown_left() <= 0.0
+
+func _cooldown_left() -> float:
+	var mine: Dictionary = latest.seats[seat]
+	if _launches_at_release >= 0 and mine.launches > _launches_at_release:
+		# Once our previous shot is accepted, the next input travels the same
+		# uplink. The local release clock avoids imposing a second network wait.
+		return _local_wait
+	var sampled_wait := (int(mine.next) - int(latest.tick)) / float(Engine.physics_ticks_per_second)
+	return maxf(_local_wait, sampled_wait - minf(_elapsed, MOTION_BUFFER_SECONDS))
 
 func aim(direction: Vector2, power: float, charge: float) -> void:
 	court.aim_seat(seat, direction, power, charge)
@@ -249,9 +286,13 @@ func _cancel_full(seq: int, id: String) -> void:
 		wire.send_request("pull_cancel", {"id": id, "seq": seq})
 
 func shoot(direction: Vector2, power: float, charge: float, cooldown: float) -> void:
-	if not can_aim():
+	if not can_aim() or not direction.is_finite() or direction.is_zero_approx():
+		return
+	if not is_finite(power) or power <= 0.0 or power > 1.0 or not is_finite(charge) or charge < 0.0 or charge > 1.0:
 		return
 	wire.send_request("shot", {"id": match_id, "seq": _next_seq, "direction": direction, "power": power, "charge": charge})
+	_local_motion.release(court, seat, latest, _tuning, _next_seq, direction, power, charge)
+	_launches_at_release = latest.seats[seat].launches
 	_next_seq += 1
 	_full_pull = false
 	_cooldown = cooldown

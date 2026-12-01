@@ -33,10 +33,49 @@ var mode := "drum":
 			queue_redraw()
 var ice := false
 var _variant: Texture2D
+var _sky := Node2D.new()
+var _sky_faces: Array[PackedVector2Array] = []
+var _sky_uvs: Array[PackedVector2Array] = []
+var _sky_tint := Color.WHITE
+var _sky_layout := -1
+var _sky_area := Vector2.ZERO
 
 
-func _ready() -> void:
+func _init() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_sky.show_behind_parent = true
+	_sky.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_sky.draw.connect(_draw_sky)
+	add_child(_sky)
+
+
+func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
+	_sky.show()
+	if _sky_layout != layout_index or _sky_area != size:
+		_sky_layout = layout_index
+		_sky_area = size
+		_sky_faces.clear()
+		_sky_uvs.clear()
+		var sky := Rect2(Vector2.ZERO, size).grow(maxf(size.x, size.y))
+		var half := sky.size * 0.5
+		# Each quadrant touches the floor center, so its exterior has no polygon holes.
+		for offset in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE]:
+			var quad := Rect2(sky.position + Vector2(offset) * half, half)
+			for face in Geometry2D.clip_polygons(Layout.rectangle_points(quad), points):
+				var uv := PackedVector2Array()
+				for vertex in face:
+					uv.append((vertex - sky.position) / CloudBank.get_size())
+				_sky_faces.append(face)
+				_sky_uvs.append(uv)
+		_sky.queue_redraw()
+	if _sky_tint != tint:
+		_sky_tint = tint
+		_sky.queue_redraw()
+
+
+func _draw_sky() -> void:
+	for i in _sky_faces.size():
+		_sky.draw_colored_polygon(_sky_faces[i], _sky_tint, _sky_uvs[i], CloudBank)
 
 
 func set_ice(enabled: bool) -> void:
@@ -48,6 +87,7 @@ func set_ice(enabled: bool) -> void:
 func _draw() -> void:
 	if layout_index <= 0 or layout_index >= Layout.COUNT:
 		_variant = null
+		_sky.hide()
 		var original: Texture2D = FROST if mode == "drum" and ice else FLOORS[mode]
 		draw_texture_rect(original, Rect2(-SURROUND, size + SURROUND * 2.0), false)
 		return
@@ -61,8 +101,7 @@ func _draw() -> void:
 		uv.append(point / size)
 
 	# The camera can see through the star's notches and below the heart's point.
-	var sky := Rect2(Vector2.ZERO, size).grow(maxf(size.x, size.y))
-	draw_texture_rect(CloudBank, sky, true, enamel.lerp(Color.WHITE, 0.27))
+	_fit_sky(points, enamel.lerp(Color.WHITE, 0.27))
 	var edge := points.duplicate()
 	edge.append(points[0])
 	# The floor covers the inner half of each rail. Its inner lip ends on the wall.

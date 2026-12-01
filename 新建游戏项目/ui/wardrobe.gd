@@ -3,6 +3,7 @@ extends Control
 signal action_requested(verb: String, payload: Dictionary)
 
 const Catalog := preload("res://cosmetics/catalog.tres")
+const GameType := preload("res://ui/fonts/game_type.gd")
 const Preview := preload("res://ui/wardrobe_preview.gd")
 const Tile := preload("res://ui/wardrobe_tile.gd")
 const Coin := preload("res://ui/wardrobe_coin.gd")
@@ -32,8 +33,8 @@ var _preview_outfit := DEFAULTS.duplicate()
 var _confirming := false
 var _displayed_price := 0
 var _unlock_on_connect := ""
-var _face := SystemFont.new()
-var _bold := SystemFont.new()
+var _face := GameType.face()
+var _bold := GameType.face(800)
 var _sheet := Panel.new()
 var _header := HBoxContainer.new()
 var _wallet := Button.new()
@@ -62,9 +63,6 @@ func _ready() -> void:
 	set_process(OS.has_feature("editor"))
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_face.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
-	_bold.font_names = _face.font_names
-	_bold.font_weight = 800
 	SkyStyle.backdrop(self, ATELIER)
 	add_child(_sheet)
 	_sheet.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -494,9 +492,7 @@ func _layout() -> void:
 		zoom = maxf(zoom, 0.80 * size.x / pixels.x)
 	zoom = minf(zoom, minf(bounds.size.x / 325.0, bounds.size.y / 305.0))
 	var density := clampf(ceilf(zoom * pixels.x / size.x), 1.0, 4.0)
-	if not is_equal_approx(_face.oversampling, density):
-		_face.oversampling = density
-		_bold.oversampling = density
+	GameType.fit_native(_face, _bold, density)
 	var pad := 10.0 if portrait else 14.0
 	_sheet.scale = Vector2.ONE * zoom
 	_sheet.size = (bounds.size / zoom - Vector2.ONE * 2 * pad).min(Vector2(1240, 900))

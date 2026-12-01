@@ -2,14 +2,39 @@ extends Node2D
 ## Each changed tile chunk replaces one tiny texture. Unchanged ink has no per-frame work.
 const Board := preload("res://modes/paint/paint_board.gd")
 const Ink := preload("res://modes/paint/paint_ink.gdshader")
+const Layout := preload("res://arena/arena_layout.gd")
 
 class Patch extends Node2D:
 	var texture: ImageTexture
 	var span: Vector2
 	var scale_px: float
+	var clipped := false
+	var faces: Array[PackedVector2Array] = []
+	var uvs: Array[PackedVector2Array] = []
+
+	func fit_outline(outline: PackedVector2Array) -> void:
+		faces.clear()
+		uvs.clear()
+		clipped = not outline.is_empty()
+		if not clipped:
+			return
+		var bounds := Rect2(position, span)
+		var corners := Layout.rectangle_points(bounds)
+		for face in Geometry2D.intersect_polygons(corners, outline):
+			var points := PackedVector2Array()
+			var coords := PackedVector2Array()
+			for vertex in face:
+				var local := vertex - position
+				points.append(local)
+				coords.append(local / (texture.get_size() * scale_px))
+			faces.append(points)
+			uvs.append(coords)
 
 	func _draw() -> void:
-		if texture:
+		if clipped:
+			for i in faces.size():
+				draw_colored_polygon(faces[i], Color.WHITE, uvs[i], texture)
+		elif texture:
 			draw_texture_rect_region(texture, Rect2(Vector2.ZERO, span), Rect2(Vector2.ZERO, span / scale_px))
 
 var version := -1
@@ -24,12 +49,9 @@ var _outline := PackedVector2Array()
 
 func set_outline(points: PackedVector2Array) -> void:
 	_outline = points
-	clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-	queue_redraw()
-
-func _draw() -> void:
-	if not _outline.is_empty():
-		draw_colored_polygon(_outline, Color.WHITE)
+	for patch in _chunks.values():
+		patch.fit_outline(_outline)
+		patch.queue_redraw()
 
 func _init() -> void:
 	z_index = -3
@@ -96,6 +118,7 @@ func _update_patch(key: int, raw: PackedByteArray) -> void:
 		add_child(patch)
 		_chunks[key] = patch
 		patch.texture = ImageTexture.create_from_image(image)
+		patch.fit_outline(_outline)
 		patch.queue_redraw()
 	else:
 		patch.texture.update(image)

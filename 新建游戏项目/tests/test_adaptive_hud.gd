@@ -236,6 +236,11 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		hud.set_playing_mode("drum")
 		hud._pause.pressed.emit()
 		hud.show_paused()
+		if shape.y > shape.x * 1.10:
+			for line: Label in [hud._eyebrow, hud._signature, hud._description, hud._detail]:
+				var size_on_screen := line.get_theme_font_size("font_size") * line.get_global_transform().get_scale().y
+				if size_on_screen < 12.0:
+					errors.append("portrait pause menu type falls below 12 pixels at %s: %s" % [shape, line.text])
 		if hud._home_title.is_visible_in_tree():
 			errors.append("lobby title remained on the pause sheet")
 		if not hud.blocks_input(Vector2.ONE) or not hud._pickup_timer.paused or hud._change.text != "返回大厅":

@@ -225,7 +225,7 @@ func _draw_entry(row: Dictionary, rect: Rect2, compact: bool, is_moving: bool) -
 	var mine := seat == my_seat
 	var center := rect.get_center()
 	var status: String = STATE_TEXT.get(row.get("status", ""), "")
-	var text_size := 12 if compact or rect.size.y < 20 else 14
+	var text_size := 14 if compact or rect.size.y < 20 else 15
 	var name_color := BLUE if mine else (MUTED if not status.is_empty() else INK)
 	if mine or is_moving:
 		# A solid moving strip keeps names legible as two rows cross.

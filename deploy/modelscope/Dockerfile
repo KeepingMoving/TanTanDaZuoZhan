@@ -1,7 +1,8 @@
 FROM nginx:stable-trixie AS unpack
 WORKDIR /opt/tantan
 COPY app.tar.gz* /tmp/tantan-bundle/
-RUN cat /tmp/tantan-bundle/app.tar.gz* | tar -xz
+RUN cat /tmp/tantan-bundle/app.tar.gz* | tar -xz \
+    && gzip -k -6 web/index.wasm web/index.js
 
 FROM nginx:stable-trixie
 WORKDIR /opt/tantan

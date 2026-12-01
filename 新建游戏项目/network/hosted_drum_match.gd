@@ -143,10 +143,7 @@ func submit_shot(seat: int, dir: Vector2, power: float, charge: float) -> bool:
 		return false
 	if power <= 0.0 or power > 1.0 or charge < 0.0 or charge > 1.0 or not rules.begin_launch(seat):
 		return false
-	var speed := tuning.max_speed * power
-	if is_equal_approx(power, 1.0):
-		speed *= 1.0 + tuning.charge_bonus * charge
-	court.launch_seat(seat, dir.normalized(), speed)
+	court.launch_seat(seat, dir.normalized(), tuning.shot_speed(power, charge))
 	return true
 
 func finished() -> bool:

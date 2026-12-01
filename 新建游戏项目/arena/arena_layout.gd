@@ -20,6 +20,10 @@ static func size_for(index: int) -> Vector2:
 		return ORIGINAL_SIZE
 	return Vector2.ONE * SIDE_LENGTHS[index]
 
+static func rectangle_points(rect: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y),
+			rect.end, Vector2(rect.position.x, rect.end.y)])
+
 static func outline(index: int, size: Vector2) -> PackedVector2Array:
 	var vertices := PackedVector2Array()
 	match index:
@@ -36,7 +40,7 @@ static func outline(index: int, size: Vector2) -> PackedVector2Array:
 			for i in 6:
 				vertices.append(Vector2.from_angle(TAU * i / 6.0))
 		_:
-			return PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+			return rectangle_points(Rect2(Vector2.ZERO, size))
 	var extent := Rect2(vertices[0], Vector2.ZERO)
 	for vertex in vertices:
 		extent = extent.expand(vertex)

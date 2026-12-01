@@ -11,6 +11,7 @@ signal mode_selected
 signal nickname_submitted(value: String)
 const Modes := preload("res://modes/match_modes.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
+const GameType := preload("res://ui/fonts/game_type.gd")
 const NicknameTag := preload("res://ui/sky/nickname_tag.gd")
 const LobbyButtonArt := preload("res://ui/sky/lobby_button_art.gd")
 const ModeCard := preload("res://ui/sky/mode_card.gd")
@@ -41,8 +42,8 @@ var _headline_row := HBoxContainer.new()
 var _medal := RankMedal.new()
 var _reveal_tween: Tween
 var _sound := Sound.new()
-var _font := SystemFont.new()
-var _bold := SystemFont.new()
+var _font := GameType.face()
+var _bold := GameType.face(700)
 var _button := Button.new()
 var start_button: Button:
 	get: return _button
@@ -133,9 +134,6 @@ var _notice_priority := false
 
 func _ready() -> void:
 	layer = 5
-	_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback", "Noto Sans"])
-	_bold.font_names = _font.font_names
-	_bold.font_weight = 700
 	add_child(_screen)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -889,9 +887,15 @@ func _layout() -> void:
 	# Font auto-oversampling accounts for the viewport, but not the enlarged
 	# safe-area Control used by narrow windows. Rasterize at the final density.
 	var font_density := clampf(ceilf(fit * window_size.x / _screen.size.x), 1.0, 4.0)
-	if not is_equal_approx(_font.oversampling, font_density):
-		_font.oversampling = font_density
-		_bold.oversampling = font_density
+	if OS.has_feature("web"):
+		# A portrait viewport can be less than a third of the design width.
+		# Apply the density to the actual CJK glyphs, including world-space names
+		# and theme fallbacks. This never increases the game's render target.
+		var glyph_density := maxf(2.0, font_density)
+		if not is_equal_approx(get_viewport().oversampling_override, glyph_density):
+			get_viewport().oversampling_override = glyph_density
+	else:
+		GameType.fit_native(_font, _bold, font_density)
 	_safe.position = bounds.position
 	_safe.scale = Vector2.ONE * fit
 	_safe.size = bounds.size / fit
@@ -939,8 +943,10 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	_sheet_title.custom_minimum_size = Vector2(92, 26) if small else Vector2(115, 33)
 	_medal.custom_minimum_size = Vector2(45, 58) if small else Vector2(68, 86)
 	_headline.add_theme_font_size_override("font_size", 32 if small else 48)
-	_description.add_theme_font_size_override("font_size", 15 if small else 18)
-	_detail.add_theme_font_size_override("font_size", 13 if small else 15)
+	_eyebrow.add_theme_font_size_override("font_size", 15 if stacked else 13)
+	_signature.add_theme_font_size_override("font_size", 17 if stacked else 15)
+	_description.add_theme_font_size_override("font_size", 19 if stacked else (15 if small else 18))
+	_detail.add_theme_font_size_override("font_size", 17 if stacked else (13 if small else 15))
 	_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button.custom_minimum_size = Vector2(92, 41 if small else 47)
 	_button.size_flags_stretch_ratio = 1.0

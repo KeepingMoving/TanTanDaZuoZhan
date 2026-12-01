@@ -7,11 +7,25 @@ uniform float ring_radius = 400.0;
 uniform float preview_radius = 400.0;
 uniform bool show_preview = false;
 uniform bool rectangular = true;
+uniform float tile_reach;
 uniform sampler2D cloud_bank : source_color, repeat_enable, filter_linear_mipmap;
 varying vec2 world_point;
 
 void vertex() {
 	world_point = VERTEX;
+	// UV is the shared center of this tile, including triangles clipped to a star or heart.
+	// Collapse tiles whose entire fragment output would be transparent before rasterization.
+	float px = max(0.5, 1.0 / max(length((CANVAS_MATRIX * MODEL_MATRIX)[0].xy), 0.001));
+	float center_dist = distance(UV, ring_center);
+	float margin = tile_reach + 4.0 * px;
+	vec2 wall = min(UV, court_size - UV);
+	bool clear_wall = !rectangular || min(wall.x, wall.y) > margin + 2.5 * px;
+	bool clear_preview = !show_preview || (preview_radius > 0.0
+		? abs(center_dist - preview_radius) > margin
+		: center_dist > tile_reach + 14.0 * px);
+	if (center_dist < ring_radius - margin && clear_wall && clear_preview) {
+		VERTEX = UV;
+	}
 }
 
 void fragment() {

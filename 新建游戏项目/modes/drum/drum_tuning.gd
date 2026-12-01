@@ -43,3 +43,9 @@ extends Resource
 @export_range(0, 24) var initial_transient_drums := 3
 @export_range(0.5, 60.0, 0.5) var transient_drum_interval := 4.0
 @export_range(0, 24) var transient_drum_capacity := 5
+
+func shot_speed(power: float, charge: float) -> float:
+	return max_speed * power * (1.0 + charge_bonus * charge if is_equal_approx(power, 1.0) else 1.0)
+
+func launch_scale(grown: bool, boosted: bool) -> float:
+	return (grow_launch_scale if grown else 1.0) * (speed_launch_scale if boosted else 1.0)

@@ -1,6 +1,7 @@
 extends Control
 ## The controller owns the session. This view renders its snapshots and emits player choices.
 const Modes := preload("res://modes/match_modes.gd")
+const GameType := preload("res://ui/fonts/game_type.gd")
 const Hosting := preload("res://network/hosting_config.tres")
 const Lettering := preload("res://ui/sky/mode_lettering.gd")
 const RoomRoster := preload("res://network/room_roster.gd")
@@ -36,10 +37,8 @@ var _logo := TextureRect.new()
 var _scroll := ScrollContainer.new()
 var _body := VBoxContainer.new()
 var _footer := VBoxContainer.new()
-var _face := SystemFont.new()
-var _bold := SystemFont.new()
-var _body_font: Font
-var _heavy_font: Font
+var _body_font := GameType.face()
+var _heavy_font := GameType.face(800)
 var _last_page := ""
 var _flight: Flight
 var clipboard := RoomClipboard.new()
@@ -48,18 +47,6 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(clipboard)
-	_face.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
-	_bold.font_names = _face.font_names
-	_bold.font_weight = 800
-	_body_font = _face
-	_heavy_font = _bold
-	if OS.has_feature("web"):
-		# The same file supplies the global web theme. Keep this panel's glyph cache independent.
-		_body_font = preload("res://ui/fonts/NotoSansSC-Regular.woff").duplicate()
-		var strong := FontVariation.new()
-		strong.base_font = _body_font
-		strong.variation_embolden = 0.55
-		_heavy_font = strong
 	_backdrop.texture = Arena
 	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -160,7 +147,7 @@ func clear_message() -> void:
 		message.hide()
 
 func _show_home(mode: String, data: Dictionary) -> void:
-	var head := _strip(_body)
+	var head := _wrapping_strip(_body)
 	_heading(head, "好友同玩")
 	var status: String = data.get("connection_status", "")
 	if not status.is_empty():
@@ -188,7 +175,7 @@ func _show_home(mode: String, data: Dictionary) -> void:
 func _show_join(data: Dictionary) -> void:
 	_heading(_body, "加入好友房")
 	_line(_body)
-	var prompt := _strip(_body)
+	var prompt := _wrapping_strip(_body)
 	_label(prompt, "输入房主分享的六位房间码", 19, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var paste := _button(prompt, "粘贴", "paste", "quiet")
 	paste.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -206,10 +193,7 @@ func _show_join(data: Dictionary) -> void:
 	_button(_body, "返回大厅", "back_home", "quiet")
 
 func _show_room(mode: String, room: Dictionary) -> void:
-	var top := HFlowContainer.new()
-	top.add_theme_constant_override("h_separation", 12)
-	top.add_theme_constant_override("v_separation", 5)
-	_body.add_child(top)
+	var top := _wrapping_strip(_body)
 	_heading(top, "好友房")
 	var ticket := _strip(top)
 	var ticket_face := PanelContainer.new()
@@ -382,6 +366,13 @@ func _heading(parent: Control, title: String) -> void:
 func _strip(parent: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	return row
+
+func _wrapping_strip(parent: Control) -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 12)
+	row.add_theme_constant_override("v_separation", 5)
 	parent.add_child(row)
 	return row
 
@@ -564,9 +555,4 @@ func _layout() -> void:
 	_card.position.x = roundf(right - _card.size.x * factor) if wide else roundf(bounds.get_center().x - _card.size.x * factor / 2.0)
 	_card.position.y = roundf(maxf(bounds.position.y + card_top * factor, bounds.get_center().y - _card.size.y * factor / 2.0))
 	var density := clampf(ceilf(factor * pixels.x / size.x), 1.0, 4.0)
-	if not is_equal_approx(_face.oversampling, density):
-		_face.oversampling = density
-		_bold.oversampling = density
-	var web_face := _body_font as FontFile
-	if web_face and not is_equal_approx(web_face.oversampling, density):
-		web_face.oversampling = density
+	GameType.fit_native(_body_font, _heavy_font, density)

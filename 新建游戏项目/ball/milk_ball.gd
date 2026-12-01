@@ -169,7 +169,7 @@ func advance(center: Vector2, _velocity: Vector2, delta: float) -> void:
 	var movement := center - position
 	if _body.rolling_tilt > 0.0:
 		_roll = fmod(_roll + (movement.x + 0.5 * movement.y) / maxf(1.0, _radius), TAU)
-	if render_vfx and delta > 0.0 and not movement.is_zero_approx():
+	if render_vfx and delta > 0.0 and not movement.is_zero_approx() and _effect_in_view(_effect.vfx, position, center):
 		vfx.travel(_effect.vfx, position, center, _tint())
 	position = center
 	vfx.position = -center
@@ -179,8 +179,22 @@ func advance(center: Vector2, _velocity: Vector2, delta: float) -> void:
 		queue_redraw()
 
 func play_impact(point: Vector2, normal: Vector2) -> void:
-	if render_vfx:
+	if render_vfx and _effect_in_view(_impact.vfx, point, point):
 		vfx.burst(_impact.vfx, point, normal, _tint())
+
+func _effect_in_view(recipe: ToyEffectRecipe, start: Vector2, end: Vector2) -> bool:
+	if not vfx.compact or not is_inside_tree() or recipe == null:
+		return true
+	# Include the path and the whole lifetime of a grain, so edge hits and
+	# trails crossing into view still emit. Existing grains finish normally.
+	var life := recipe.lifetime
+	var reach := recipe.speed * life + absf(recipe.gravity) * life * life
+	reach += maxf(recipe.scatter, recipe.emission_radius) + maxf(48.0, 2.0 * recipe.particle_size * maxf(1, recipe.end_scale))
+	var field := get_parent() as Node2D
+	if not field:
+		return true
+	var emission := Rect2(start, Vector2.ZERO).expand(end).grow(reach)
+	return (field.get_global_transform_with_canvas() * emission).intersects(get_viewport_rect())
 
 
 func _draw() -> void:

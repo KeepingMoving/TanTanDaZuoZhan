@@ -13,6 +13,8 @@ const CHANNELS := 3
 ## The original map pool used a boolean. Revision 2 includes the enlarged outlines.
 const MAP_POOL_REVISION := 2
 const MAX_FRAME_BYTES := 64 * 1024
+## When TCP is backed up, leave room for the next fresh sample and reliable events.
+const MOTION_BACKLOG_BYTES := 4 * 1024
 ## Along with regular snapshots, a socket can receive full paint boards and results.
 const SOCKET_BUFFER_BYTES := 256 * 1024
 const WEB_CONNECT_SECONDS := 20.0
@@ -153,7 +155,7 @@ func _can_send_to(peer_id: int, motion_sample: bool) -> bool:
 	if socket == null or socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return false
 	# Only superseded motion samples can be skipped on a congested live link.
-	return not motion_sample or socket.get_current_outbound_buffered_amount() <= MAX_FRAME_BYTES
+	return not motion_sample or socket.get_current_outbound_buffered_amount() <= MOTION_BACKLOG_BYTES
 
 func _online() -> bool:
 	var peer := multiplayer.multiplayer_peer

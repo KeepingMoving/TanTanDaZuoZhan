@@ -15,7 +15,10 @@ run/main_scene="res://app/drum_game.tscn"
 run/main_scene.dedicated_server="res://network/server.tscn"
 run/flush_stdout_on_print.dedicated_server=true
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.765, 0.941, 0.918, 1)
+boot_splash/image="res://ui/boot/title.png"
+boot_splash/fullsize=false
+config/icon="res://ui/boot/mascot.png"
 
 [display]
 

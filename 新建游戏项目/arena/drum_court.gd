@@ -417,8 +417,7 @@ func mass_of(seat: int) -> float:
 
 func launch_multiplier_of(seat: int) -> float:
 	var ball := _balls[seat]
-	return (_config.grow_launch_scale if ball.grow_left > 0.0 else 1.0) * (
-			_config.speed_launch_scale if ball.speed_left > 0.0 else 1.0)
+	return _config.launch_scale(ball.grow_left > 0.0, ball.speed_left > 0.0)
 
 
 func launch_seat(seat: int, direction: Vector2, speed: float) -> void:

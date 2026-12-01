@@ -2,6 +2,9 @@ extends Node2D
 
 const Ring := preload("res://modes/escape/escape_ring.gdshader")
 const CloudBank := preload("res://modes/escape/cloud_bank.webp")
+const Layout := preload("res://arena/arena_layout.gd")
+const TILE_SIDE := 160.0
+var _tiles: ArrayMesh
 var _surface := ShaderMaterial.new()
 var _area := Vector2.ZERO
 var _center := Vector2.ZERO
@@ -10,6 +13,7 @@ var _outline := PackedVector2Array()
 
 func set_outline(points: PackedVector2Array) -> void:
 	_outline = points
+	_tiles = null
 	_surface.set_shader_parameter("rectangular", false)
 	queue_redraw()
 
@@ -56,6 +60,8 @@ func apply_state(data: Dictionary) -> void:
 	if data.is_empty():
 		return
 	if _area != data["size"] or _center != data.center:
+		if _area != data["size"]:
+			_tiles = null
 		_area = data["size"]
 		_center = data.center
 		_hint.center = _center
@@ -67,7 +73,37 @@ func apply_state(data: Dictionary) -> void:
 	_surface.set_shader_parameter("show_preview", data.phase != "open" and data.radius > 0.0)
 
 func _draw() -> void:
-	if not _outline.is_empty():
-		draw_colored_polygon(_outline, Color.WHITE)
-	elif _area.x > 0.0:
-		draw_rect(Rect2(Vector2.ZERO, _area), Color.WHITE)
+	if _area.x <= 0.0 or _area.y <= 0.0:
+		return
+	if _tiles == null:
+		_tiles = _build_tiles()
+	draw_mesh(_tiles, null)
+
+func _build_tiles() -> ArrayMesh:
+	var vertices := PackedVector2Array()
+	var centers := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var cell := Vector2.ONE * TILE_SIDE
+	for y in ceili(_area.y / TILE_SIDE):
+		for x in ceili(_area.x / TILE_SIDE):
+			var tile := Rect2(Vector2(x, y) * TILE_SIDE, cell)
+			var corners := Layout.rectangle_points(tile.intersection(Rect2(Vector2.ZERO, _area)))
+			var faces: Array[PackedVector2Array] = [corners]
+			if not _outline.is_empty():
+				faces = Geometry2D.intersect_polygons(corners, _outline)
+			for face in faces:
+				var base := vertices.size()
+				for index in Geometry2D.triangulate_polygon(face):
+					indices.append(base + index)
+				for vertex in face:
+					vertices.append(vertex)
+					centers.append(tile.get_center())
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = centers
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_surface.set_shader_parameter("tile_reach", cell.length() * 0.5)
+	return mesh

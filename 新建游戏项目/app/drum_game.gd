@@ -80,6 +80,11 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_frame_court(0.0, true)
 	_show_intro()
+	if OS.has_feature("web"):
+		RenderingServer.frame_post_draw.connect(_announce_web_lobby, CONNECT_ONE_SHOT)
+
+func _announce_web_lobby() -> void:
+	JavaScriptBridge.eval("window.dispatchEvent(new Event('tantan-lobby-drawn'))")
 
 func _start_quick_match() -> void:
 	if screen == Screen.INTRO:
@@ -124,7 +129,7 @@ func _open_network(for_shop := false, quick := false) -> void:
 		add_child(lobby)
 		account.attach(wire)
 		lobby.configure(wire, account)
-		remote_play = RemotePlay.new(wire, court, hud)
+		remote_play = RemotePlay.new(wire, court, hud, tuning)
 		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
 		lobby.wardrobe_requested.connect(_open_wardrobe)

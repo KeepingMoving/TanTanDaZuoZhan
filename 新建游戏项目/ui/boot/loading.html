@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+	<meta name="theme-color" content="#c3f0ea">
+	<title>$GODOT_PROJECT_NAME</title>
+	<link rel="preload" as="image" href="$GODOT_SPLASH">
+	<style>
+		* { box-sizing: border-box; }
+		html, body, #canvas { width: 100%; height: 100%; margin: 0; border: 0; }
+		body { overflow: hidden; background: #c3f0ea; color: #174e50; font-family: system-ui, sans-serif; }
+		#canvas { display: block; outline: none; touch-action: none; }
+		#status {
+			position: fixed; inset: 0; display: grid; place-items: center; isolation: isolate; overflow: hidden;
+			padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+			background: radial-gradient(ellipse at 50% 58%, #fcfff2 0%, #e1faed 34%, transparent 63%),
+				linear-gradient(155deg, #8be1de 0%, #bcece7 42%, #ffeac6 100%);
+		}
+		#status::before, #status::after {
+			content: ''; position: absolute; z-index: -1; width: max(65vw, 440px); aspect-ratio: 1;
+			border: 1px solid #ffffffb5; border-radius: 50%;
+			box-shadow: 0 0 0 7px #fff4, 0 0 0 13px #e5a85338, 0 0 0 20px #fff5;
+		}
+		#status::before { left: -40%; top: -56%; }
+		#status::after { right: -47%; bottom: -50%; }
+		.boot-card { width: min(88vw, 490px); display: grid; justify-items: center; align-content: center; }
+		#status-splash { display: block; width: min(100%, 450px); height: auto; }
+		.stage { position: relative; width: clamp(100px, 25vmin, 166px); aspect-ratio: 1.1; margin: 12px 0 24px; }
+		.stage::before, .stage::after {
+			content: ''; position: absolute; left: 9%; bottom: 0; width: 82%; height: 19%; border-radius: 50%;
+		}
+		.stage::before { background: #09979a; box-shadow: 0 5px 0 #086b73; }
+		.stage::after { bottom: 4%; background: radial-gradient(ellipse, #ded4a0 8%, #ffedb4 48%, #fff9d9 65%, #e4ab5e 70%); }
+		#mascot { position: absolute; z-index: 1; width: 87%; height: auto; left: 6.5%; bottom: 8%; transform-origin: 50% 95%; animation: rebound 1.45s infinite; }
+		@keyframes rebound {
+			0%, 100% { transform: translateY(0) scale(1.04, .96); animation-timing-function: ease-out; }
+			43% { transform: translateY(-16%) rotate(-4deg); animation-timing-function: ease-in; }
+			82% { transform: translateY(0) scale(.99, 1.01); }
+		}
+		.readout { width: min(72%, 260px); font-size: 14px; line-height: 1.5; font-weight: 650; }
+		.labels { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+		#percent { color: #246d6c; font-variant-numeric: tabular-nums; }
+		progress { display: block; appearance: none; width: 100%; height: 9px; margin-top: 7px; border: 1px solid #6aaba2; border-radius: 12px; overflow: hidden; background: #f6fff6; color: #11a9a1; }
+		progress::-webkit-progress-bar { background: #f6fff6; border-radius: 12px; }
+		progress::-webkit-progress-value { background: linear-gradient(90deg, #14989c, #40d9b7); border-radius: 12px; }
+		progress::-moz-progress-bar { background: #11a9a1; border-radius: 12px; }
+		.failure { max-width: 100%; text-align: center; }
+		.failure p { margin: 0 0 12px; font-size: 15px; line-height: 1.5; }
+		.failure button { padding: 9px 24px; border-radius: 999px; border: 1px solid #08646b; background: #087c7d; color: white; font: inherit; font-weight: bold; cursor: pointer; }
+		[hidden] { display: none !important; }
+		@media (max-height: 430px) {
+			#status-splash { width: min(61vw, 290px); }
+			.stage { width: 84px; margin: 3px 0 10px; }
+		}
+		@media (prefers-reduced-motion: reduce) { #mascot { animation: none; } }
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas" aria-label="弹弹大作战"></canvas>
+	<main id="status">
+		<div class="boot-card">
+			<img id="status-splash" src="$GODOT_SPLASH" width="640" height="232" alt="弹弹大作战">
+			<div class="stage" aria-hidden="true"><img id="mascot" width="256" height="256" alt=""></div>
+			<div class="readout" id="readout">
+				<div class="labels"><span id="phase" role="status">正在打开游戏</span><span id="percent"></span></div>
+				<progress id="status-progress" aria-label="下载进度"></progress>
+			</div>
+			<div class="failure" id="failure" role="alert" hidden>
+				<p id="reason"></p><button id="retry" type="button">重新加载</button>
+			</div>
+			<noscript>请开启 JavaScript 后重新打开游戏。</noscript>
+		</div>
+	</main>
+	<script>
+		const icon = document.querySelector('link[rel="icon"]');
+		if (icon) document.getElementById('mascot').src = icon.href;
+		const splash = document.getElementById('status');
+		const phase = document.getElementById('phase');
+		const percent = document.getElementById('percent');
+		const progress = document.getElementById('status-progress');
+		const failure = document.getElementById('failure');
+		function reportFailure(message) {
+			document.getElementById('readout').hidden = true;
+			document.getElementById('reason').textContent = message;
+			failure.hidden = false;
+			document.getElementById('mascot').style.animation = 'none';
+		}
+		document.getElementById('retry').onclick = () => location.reload();
+		// The actual lobby signals after its first draw, including on a warm cache.
+		window.addEventListener('tantan-lobby-drawn', () => splash.remove(), {once: true});
+	</script>
+	<script src="$GODOT_URL" defer></script>
+	<script>
+		const GODOT_CONFIG = $GODOT_CONFIG;
+		const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+		function updateDownload(current, total) {
+			if (!total) {
+				progress.removeAttribute('value');
+				percent.textContent = '';
+				return;
+			}
+			const value = Math.min(100, Math.floor(100 * current / total));
+			progress.max = 100;
+			if (progress.value !== value || !progress.hasAttribute('value')) progress.value = value;
+			percent.textContent = value + '%';
+			phase.textContent = current < total ? '正在下载游戏' : '正在布置球场';
+		}
+		async function start() {
+			if (typeof Engine === 'undefined') {
+				reportFailure('游戏启动文件未能加载，请检查网络后重试。');
+				return;
+			}
+			try {
+				const missing = Engine.getMissingFeatures({threads: GODOT_THREADS_ENABLED});
+				if (missing.length) {
+					reportFailure('当前浏览器缺少 ' + missing.join('、') + '。请用支持 WebGL 2 的浏览器打开。');
+					return;
+				}
+				await new Engine(GODOT_CONFIG).startGame({onProgress: updateDownload});
+			} catch (error) {
+				console.error(error);
+				reportFailure('游戏资源未能载入，请检查网络后重试。');
+			}
+		}
+		document.addEventListener('DOMContentLoaded', start, {once: true});
+	</script>
+</body>
+</html>
