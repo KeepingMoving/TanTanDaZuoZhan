@@ -1,5 +1,5 @@
 extends RefCounted
-## Visual trajectory for the controlled seat. Match state always comes from snapshots.
+## Short, contact-limited visual motion. Game rules always use host snapshots.
 const Court := preload("res://arena/drum_court.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
@@ -46,6 +46,10 @@ func observe(court: Court, seat: int, frame: Dictionary, tuning: Tuning) -> void
 			return
 		_pending_seq = 0
 	_rebase(court, seat, frame, tuning, mine.pos, mine.vel)
+
+func follow_launch() -> void:
+	active = true
+	_pending_seq = 0
 
 func _rebase(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 		origin: Vector2, velocity: Vector2) -> void:

@@ -23,3 +23,11 @@ static func fit_native(regular: Font, bold: Font, density: float) -> void:
 	if regular is SystemFont and not is_equal_approx(regular.oversampling, density):
 		regular.oversampling = density
 		(bold as SystemFont).oversampling = density
+
+## Keep readable type and control sizes stable when WebGL lowers its render resolution.
+static func layout_pixel_width(window: Window) -> float:
+	if OS.has_feature("web"):
+		var full_width: Variant = JavaScriptBridge.get_interface("window").tantanLayoutPixelWidth
+		if (full_width is float or full_width is int) and full_width > 0:
+			return float(full_width)
+	return window.size.x

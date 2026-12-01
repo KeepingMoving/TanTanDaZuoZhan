@@ -24,6 +24,14 @@ func is_dragging() -> bool:
 	return _pointer != NO_POINTER
 
 
+func needs_hit_test(event: InputEvent) -> bool:
+	if _pointer != NO_POINTER or event.device == InputEvent.DEVICE_ID_EMULATION:
+		return false
+	return (event is InputEventScreenTouch and event.pressed and not event.canceled
+			or event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT
+			and event.pressed and not event.canceled)
+
+
 # 起手归属取决于按下时的位置；越过按钮、第二根手指或冷却变化都不转交手势。
 func handle_event(event: InputEvent, viewport_size: Vector2, can_begin: bool) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:

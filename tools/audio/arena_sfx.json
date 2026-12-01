@@ -18,15 +18,14 @@
     },
     {
       "id": "drum_hit", "category": "impact", "variants": 3,
-      "notes": "鼓槌落在皮面，木边清脆，鼓腔保留厚度；给下一记留出空拍。",
-      "vary": {"pitch_cents": 32, "gain_db": 1.7, "time_pct": 4},
+      "notes": "木槌打在绷紧的鼓皮上：原声桶鼓的槌头开声，紧跟一个低桶鼓的鼓腔和轻微的木棒触边。三个落点有轻微音高与力度差。",
+      "vary": {"pitch_cents": 42, "gain_db": 0.7, "time_pct": 3},
       "layers": [
-        {"source": {"type": "noise", "color": "white"}, "length": 0.024, "gain_db": -4, "filter": {"type": "bandpass", "cutoff": 2700, "q": 0.85}, "env": {"attack": 0.0008, "decay": 0.0232}},
-        {"source": {"type": "modal", "shape": "membrane", "modes": 8, "t_d": 18, "hardness": 0.69}, "pitch": 174.6, "length": 0.275, "gain_db": -2},
-        {"source": {"type": "osc", "wave": "sine"}, "pitch": [[0, 197], [0.019, 119], [0.15, 99]], "length": 0.21, "gain_db": -4, "env": {"attack": 0.002, "decay": 0.208}},
-        {"source": {"type": "modal", "ratios": [1, 1.84, 3.17], "t_d": 13, "hardness": 0.58}, "start": 0.002, "pitch": 870, "length": 0.07, "gain_db": -7}
+        {"source": {"type": "instrument", "drums": true, "notes": [[0, 48, 0.32, 115]]}, "length": 0.34, "env": [[0, 1], [0.075, 1], [0.21, 0.53], [0.34, 0]]},
+        {"source": {"type": "instrument", "drums": true, "notes": [[0, 43, 0.30, 104]]}, "length": 0.30, "start": 0.003, "gain_db": -7, "env": [[0, 1], [0.08, 0.98], [0.30, 0]]},
+        {"source": {"type": "instrument", "drums": true, "notes": [[0, 37, 0.07, 78]]}, "length": 0.034, "gain_db": -13, "env": [[0, 1], [0.01, 0.85], [0.034, 0]]}
       ],
-      "chain": {"eq": {"low_cut_hz": 67, "high_cut_hz": 7600}, "saturation": {"drive": 0.15, "mix": 0.2}, "fade": {"out": 0.012}}
+      "chain": {"eq": {"low_cut_hz": 75, "high_cut_hz": 7900}, "room": {"size": 0.32, "decay": 0.12, "mix": 0.045}, "fade": {"out": 0.012}}
     },
     {
       "id": "pickup_grow", "category": "magic", "variants": 1,

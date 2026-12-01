@@ -2,13 +2,16 @@ shader_type canvas_item;
 render_mode unshaded;
 
 varying vec2 court_point;
+uniform vec4 ink_colors[32];
 
 void vertex() {
 	court_point = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
 
 void fragment() {
-	vec4 ink = texture(TEXTURE, UV);
+	int cell = int(round(texture(TEXTURE, UV).r * 255.0));
+	vec4 ink = ink_colors[cell & 31];
+	ink.a *= (cell & 64) != 0 ? 218.0 / 255.0 : 174.0 / 255.0;
 	// Screen-printed diagonal, horizontal or speckled ink distinguishes adjacent colours.
 	float marker = mod(floor(ink.r * 7.0 + ink.b * 9.0), 3.0);
 	vec2 p = court_point / 18.0;

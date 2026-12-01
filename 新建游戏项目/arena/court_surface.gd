@@ -2,14 +2,13 @@ extends Node2D
 ## The edge facing the ball is the same outline used for swept wall contacts.
 const Layout := preload("res://arena/arena_layout.gd")
 const Gallery := preload("res://arena/floors/variant_floors.gd")
-const CloudBank := preload("res://modes/escape/cloud_bank.webp")
 const SURROUND := Vector2(80, 112)
 const FLOORS := {
-	"drum": preload("res://arena/floors/drum.webp"),
-	"paint": preload("res://arena/floors/paint.webp"),
-	"escape": preload("res://arena/floors/escape.webp"),
+	"drum": "res://arena/floors/drum.webp",
+	"paint": "res://arena/floors/paint.webp",
+	"escape": "res://arena/floors/escape.webp",
 }
-const FROST := preload("res://arena/floors/drum_ice.webp")
+const FROST := "res://arena/floors/drum_ice.webp"
 # Rail enamel and distant sky echo each floor's material.
 const PALETTES := {
 	"drum": [Color("#ad503b"), Color("#38766c"), Color("#424e83"), Color("#b35f79"), Color("#9f7030")],
@@ -33,6 +32,7 @@ var mode := "drum":
 			queue_redraw()
 var ice := false
 var _variant: Texture2D
+var _cloud_bank: Texture2D
 var _sky := Node2D.new()
 var _sky_faces: Array[PackedVector2Array] = []
 var _sky_uvs: Array[PackedVector2Array] = []
@@ -50,6 +50,8 @@ func _init() -> void:
 
 
 func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
+	if _cloud_bank == null:
+		_cloud_bank = load("res://modes/escape/cloud_bank.webp")
 	_sky.show()
 	if _sky_layout != layout_index or _sky_area != size:
 		_sky_layout = layout_index
@@ -64,7 +66,7 @@ func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
 			for face in Geometry2D.clip_polygons(Layout.rectangle_points(quad), points):
 				var uv := PackedVector2Array()
 				for vertex in face:
-					uv.append((vertex - sky.position) / CloudBank.get_size())
+					uv.append((vertex - sky.position) / _cloud_bank.get_size())
 				_sky_faces.append(face)
 				_sky_uvs.append(uv)
 		_sky.queue_redraw()
@@ -75,7 +77,7 @@ func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
 
 func _draw_sky() -> void:
 	for i in _sky_faces.size():
-		_sky.draw_colored_polygon(_sky_faces[i], _sky_tint, _sky_uvs[i], CloudBank)
+		_sky.draw_colored_polygon(_sky_faces[i], _sky_tint, _sky_uvs[i], _cloud_bank)
 
 
 func set_ice(enabled: bool) -> void:
@@ -86,10 +88,11 @@ func set_ice(enabled: bool) -> void:
 
 func _draw() -> void:
 	if layout_index <= 0 or layout_index >= Layout.COUNT:
-		_variant = null
 		_sky.hide()
-		var original: Texture2D = FROST if mode == "drum" and ice else FLOORS[mode]
-		draw_texture_rect(original, Rect2(-SURROUND, size + SURROUND * 2.0), false)
+		var original: String = FROST if mode == "drum" and ice else FLOORS[mode]
+		if _variant == null or _variant.resource_path != original:
+			_variant = load(original) as Texture2D
+		draw_texture_rect(_variant, Rect2(-SURROUND, size + SURROUND * 2.0), false)
 		return
 	var path: String = Gallery.TEXTURES[mode][layout_index - 1]
 	if _variant == null or _variant.resource_path != path:
@@ -117,5 +120,5 @@ func _draw() -> void:
 	if mode == "drum" and ice:
 		# Preserve the chosen map's inlay beneath the translucent frost.
 		draw_colored_polygon(points, Color(0.68, 0.88, 1.0, 0.53))
-		draw_colored_polygon(points, Color(0.88, 0.97, 1.0, 0.22), uv, CloudBank)
+		draw_colored_polygon(points, Color(0.88, 0.97, 1.0, 0.22), uv, _cloud_bank)
 	draw_polyline(edge, enamel.darkened(0.26), 2.4, true)

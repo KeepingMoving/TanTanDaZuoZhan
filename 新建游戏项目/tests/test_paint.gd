@@ -24,10 +24,68 @@ func _run() -> void:
 	_withdrawal_and_ranks()
 	_local_loop_feedback()
 	_seats_and_bots()
+	if "--pixels" in OS.get_cmdline_user_args():
+		await _render_owner_pixels()
+	if "--profile-patches" in OS.get_cmdline_user_args():
+		_profile_patches()
 	for problem in errors:
 		printerr("FAIL: " + problem)
 	print("PAINT_ERRORS=", errors.size())
 	quit(0 if errors.is_empty() else 1)
+
+func _render_owner_pixels() -> void:
+	var target := SubViewport.new()
+	target.size = Vector2i(64, 32)
+	target.transparent_bg = true
+	target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(target)
+	var view := View.new()
+	target.add_child(view)
+	var colors := PackedColorArray([Color.RED, Color.GREEN, Color.BLUE])
+	var board := Board.new(Vector2(64, 32), 8, 3)
+	view.apply_state(board.snapshot(true, colors))
+	var block := PackedByteArray()
+	for y in 4:
+		block.append_array(PackedByteArray([0, 1, 2, 3, 1 | Board.DOUBLE, 2 | Board.TRAIL, 3 | Board.TRAIL, Board.OBSTACLE]))
+	view.apply_state({"base":0, "revision":1, "full":false, "chunks":{0:block}})
+	await RenderingServer.frame_post_draw
+	var pixels := target.get_texture().get_image()
+	for i in 8:
+		var p := pixels.get_pixel(i * 8 + 4, 12)
+		var owner := block[i] & Board.OWNER
+		if not owner:
+			check(p.a < 0.01, "empty and obstacle cells stay transparent")
+		else:
+			var tint := colors[owner - 1]
+			# Viewport readback may premultiply. Channel ordering and opacity survive it.
+			check(Vector3(p.r, p.g, p.b).normalized().dot(Vector3(tint.r, tint.g, tint.b)) > 0.96,
+					"wrong seat colour for tile %d" % i)
+			check(absf(p.a - (218.0 if block[i] & Board.TRAIL else 174.0) / 255.0) < 0.02,
+					"wrong trail or territory opacity for tile %d" % i)
+	target.free()
+
+func _profile_patches() -> void:
+	# A large capture touching 32 existing chunks uploads 2,048 board cells.
+	var board := Board.new(Vector2(512, 256), 8, 6)
+	var view := View.new()
+	var colors := PackedColorArray([Color.RED, Color.GREEN, Color.BLUE, Color.CYAN, Color.SALMON, Color.ORANGE])
+	view.apply_state(board.snapshot(true, colors))
+	var chunks := {}
+	for key in 32:
+		var cells := PackedByteArray()
+		for i in 64:
+			cells.append(1 + (key + i) % colors.size() | (Board.TRAIL if i % 3 == 0 else 0))
+		chunks[key] = cells
+	var timings := PackedInt64Array()
+	for revision in range(1, 202):
+		var delta := {"base":revision - 1, "revision":revision, "full":false, "chunks":chunks}
+		var start := Time.get_ticks_usec()
+		view.apply_state(delta)
+		if revision > 1:
+			timings.append(Time.get_ticks_usec() - start)
+	timings.sort()
+	print("PAINT_PATCH_CPU chunks=32 cells=2048 median_us=%d p95_us=%d" % [timings[100], timings[189]])
+	view.free()
 
 func _local_loop_feedback() -> void:
 	var hud := preload("res://ui/drum_hud.gd").new()

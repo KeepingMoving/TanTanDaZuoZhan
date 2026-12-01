@@ -413,13 +413,17 @@ func set_outfit(skin: String, trail: String, trying := false, impact: String = C
 	_postcard.portrait = product.portrait
 	_skin_icon.texture = product.portrait
 	_postcard.avatar_button.accessibility_name = "%s，打开商店与衣柜" % product.label
-	_boutique.tooltip_text = "商店与衣柜"
+	_boutique.tooltip_text = ""
 	if trying:
 		var effect := Catalog.item(trail)
 		var contact := Catalog.item(impact)
-		_boutique.tooltip_text = "本场试用  ·  %s  /  %s  /  %s" % [product.label,
+		_boutique.accessibility_description = "本场试用  ·  %s  /  %s  /  %s" % [product.label,
 				effect.label if effect else Catalog.item(Catalog.DEFAULT_TRAIL).label,
 				contact.label if contact else Catalog.item(Catalog.DEFAULT_IMPACT).label]
+		if not DisplayServer.is_touchscreen_available():
+			_boutique.tooltip_text = _boutique.accessibility_description
+	else:
+		_boutique.accessibility_description = ""
 
 func _select_mode(id: String) -> void:
 	selected_mode = id
@@ -881,8 +885,9 @@ func _layout() -> void:
 	var minimum := Vector2(310, 450) if stacked else Vector2(540, 306)
 	var fit := minf(bounds.size.x / reference.x, bounds.size.y / reference.y)
 	var window_size := Vector2(get_window().size)
-	if window_size.x > 0.0:
-		fit = maxf(fit, _screen.size.x / window_size.x)
+	var layout_width := GameType.layout_pixel_width(get_window())
+	if layout_width > 0.0:
+		fit = maxf(fit, _screen.size.x / layout_width)
 	fit = minf(fit, minf(bounds.size.x / minimum.x, bounds.size.y / minimum.y))
 	# Font auto-oversampling accounts for the viewport, but not the enlarged
 	# safe-area Control used by narrow windows. Rasterize at the final density.
@@ -943,7 +948,7 @@ func _layout_card(area: Vector2, stacked: bool) -> void:
 	_sheet_title.custom_minimum_size = Vector2(92, 26) if small else Vector2(115, 33)
 	_medal.custom_minimum_size = Vector2(45, 58) if small else Vector2(68, 86)
 	_headline.add_theme_font_size_override("font_size", 32 if small else 48)
-	_eyebrow.add_theme_font_size_override("font_size", 15 if stacked else 13)
+	_eyebrow.add_theme_font_size_override("font_size", 17 if stacked else 13)
 	_signature.add_theme_font_size_override("font_size", 17 if stacked else 15)
 	_description.add_theme_font_size_override("font_size", 19 if stacked else (15 if small else 18))
 	_detail.add_theme_font_size_override("font_size", 17 if stacked else (13 if small else 15))
@@ -971,12 +976,22 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	_place(_home_title, (area.x - title_w) * 0.5, pad, title_w, title_h)
 	var shop_w := 116.0 if stacked or small else 157.0
 	var shop_h := 40.0 if stacked or small else 52.0
-	var shop_x := (area.x - shop_w) * 0.5 if area.y > area.x else area.x - left - shop_w
-	var shop_y := pad + maxf(0.0, (title_h - shop_h) * 0.30)
-	if shop_x < _home_title.get_rect().end.x + 8.0:
-		shop_y = pad + title_h + 2.0
-	_place(_boutique, shop_x, shop_y, shop_w, shop_h)
-	var top := maxf(pad + title_h, shop_y + shop_h) + (5.0 if stacked else pad * 0.45)
+	var portrait := area.y > area.x
+	var sign_parent: Control = _postcard if portrait else _menu
+	if _boutique.get_parent() != sign_parent:
+		_boutique.reparent(sign_parent, false)
+	_postcard.portrait_shop = _boutique if portrait else null
+	var top := pad + title_h
+	if portrait:
+		_boutique.size = Vector2(shop_w, shop_h)
+	else:
+		var shop_x := area.x - left - shop_w
+		var shop_y := pad + maxf(0.0, (title_h - shop_h) * 0.30)
+		if shop_x < _home_title.get_rect().end.x + 8.0:
+			shop_y = top + 2.0
+		_place(_boutique, shop_x, shop_y, shop_w, shop_h)
+		top = maxf(top, shop_y + shop_h)
+	top += 5.0 if stacked else pad * 0.45
 	var usable_h := area.y - top - 1.65 * pad
 	if stacked:
 		var width := minf(room_w, 510.0)
@@ -999,6 +1014,8 @@ func _layout_home(area: Vector2, stacked: bool) -> void:
 	var action_height := 42.0 if small else 50.0
 	var controls_h := action_height + separation
 	var art_reserve := clampf(usable_h * 0.46, 135.0, 255.0) if stacked else 0.0
+	if portrait:
+		art_reserve += shop_h
 	var image_w := (_home_box.size.x - (_mode_buttons.get_child_count() - 1) * _mode_buttons.get_theme_constant("separation")) / _mode_buttons.get_child_count()
 	_mode_buttons.custom_minimum_size.y = clampf(image_w * 1.32, 76.0, maxf(76.0, usable_h - controls_h - art_reserve))
 	for action: Button in [_button, _change]:
@@ -1030,7 +1047,8 @@ func _fit_copy() -> void:
 		var offset_y := space * 0.5
 		if _home_stacked:
 			var gap := float(_copy.get_theme_constant("separation"))
-			_art.size.y = minf(maxf(0.0, space - gap), _art.size.x * 1.22)
+			var shop_height := _boutique.size.y if _postcard.portrait_shop else 0.0
+			_art.size.y = minf(maxf(0.0, space - gap), _art.size.x * 1.22 + shop_height)
 			var inset := maxf(0.0, (space - _art.size.y - gap) * 0.5)
 			_art.position.y = _home_box.position.y + inset
 			offset_y = inset + _art.size.y + gap

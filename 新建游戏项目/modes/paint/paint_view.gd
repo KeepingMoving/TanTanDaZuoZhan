@@ -71,6 +71,12 @@ func apply_state(data: Dictionary) -> bool:
 		_extent = data.extent
 		_cell_size = data.cell_size
 		colors = data.colors
+		var palette := PackedColorArray()
+		palette.resize(Board.OWNER + 1)
+		palette[0] = Color.TRANSPARENT
+		for seat in colors.size():
+			palette[seat + 1] = colors[seat]
+		_ink.set_shader_parameter("ink_colors", palette)
 		_chunks_wide = ceili(float(_size.x) / Board.CHUNK)
 		var stride := _size.x + 2
 		var raw: PackedByteArray = data.cells
@@ -95,18 +101,9 @@ func _update_patch(key: int, raw: PackedByteArray) -> void:
 	@warning_ignore("integer_division")
 	var origin := Vector2i(key % _chunks_wide, key / _chunks_wide) * Board.CHUNK
 	var count := (_size - origin).min(Vector2i.ONE * Board.CHUNK)
-	var pixels := PackedByteArray()
-	pixels.resize(raw.size() * 4)
-	for i in raw.size():
-		var num := (raw[i] & Board.OWNER) - 1
-		if num < 0:
-			continue
-		var tint := colors[num]
-		pixels[4 * i] = tint.r8
-		pixels[4 * i + 1] = tint.g8
-		pixels[4 * i + 2] = tint.b8
-		pixels[4 * i + 3] = 218 if raw[i] & Board.TRAIL else 174
-	var image := Image.create_from_data(count.x, count.y, false, Image.FORMAT_RGBA8, pixels)
+	# The authoritative board is already a one-byte texture. Upload its changed
+	# chunk directly so large captures do not expand every pixel on the UI thread.
+	var image := Image.create_from_data(count.x, count.y, false, Image.FORMAT_R8, raw)
 	var patch := _chunks.get(key) as Patch
 	if patch == null:
 		patch = Patch.new()

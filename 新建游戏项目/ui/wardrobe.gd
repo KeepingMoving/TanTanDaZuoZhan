@@ -488,8 +488,9 @@ func _layout() -> void:
 	var design := Vector2(436, 700) if portrait else Vector2(990, 540)
 	var zoom := minf(bounds.size.x / design.x, bounds.size.y / design.y)
 	var pixels := Vector2(get_window().size)
-	if pixels.x > 0:
-		zoom = maxf(zoom, 0.80 * size.x / pixels.x)
+	var layout_width := GameType.layout_pixel_width(get_window())
+	if layout_width > 0:
+		zoom = maxf(zoom, 0.80 * size.x / layout_width)
 	zoom = minf(zoom, minf(bounds.size.x / 325.0, bounds.size.y / 305.0))
 	var density := clampf(ceilf(zoom * pixels.x / size.x), 1.0, 4.0)
 	GameType.fit_native(_face, _bold, density)

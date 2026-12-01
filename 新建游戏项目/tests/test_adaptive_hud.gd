@@ -18,6 +18,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 	if hud._postcard.portrait != hud.Catalog.item("milk_mouse").portrait:
 		errors.append("trial skin did not reach the clickable avatar")
 	hud.set_outfit("chubby", "basic")
+	if not hud._boutique.tooltip_text.is_empty() or hud._boutique.accessibility_name != "商店与衣柜":
+		errors.append("the illustrated shop sign needs a screen reader name without a duplicate hover label")
 	if hud._postcard.portrait != hud.Catalog.item("chubby").portrait:
 		errors.append("official skin did not replace the trial avatar")
 	var submissions: Array[String] = []
@@ -60,7 +62,7 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		if option.text in ["低难度", "中难度", "高难度"]:
 			errors.append("difficulty button still present in the lobby")
 	for shape: Vector2i in [Vector2i(1152, 648), Vector2i(1440, 648), Vector2i(640, 360),
-			Vector2i(360, 670), Vector2i(380, 720), Vector2i(390, 844), Vector2i(480, 720),
+			Vector2i(320, 568), Vector2i(360, 574), Vector2i(360, 670), Vector2i(380, 720), Vector2i(390, 844), Vector2i(480, 720),
 			Vector2i(768, 1024), Vector2i(720, 736), Vector2i(736, 720),
 			Vector2i(960, 432), Vector2i(720, 450), Vector2i(1024, 768)]:
 		viewport.size = shape
@@ -90,7 +92,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			var plate := hud._postcard.best_badge.get_global_rect()
 			var figure := hud._postcard.get_global_transform() * hud._postcard._figure_rect
 			var headroom := figure.position.y - plate.end.y
-			if absf(plate.get_center().x - figure.get_center().x) > 2 or headroom < 0 or headroom > plate.size.y:
+			var shop_room := hud._boutique.get_global_rect().size.y + 14.0 if shape.y > shape.x else 0.0
+			if absf(plate.get_center().x - figure.get_center().x) > 2 or headroom < 0 or headroom > plate.size.y + shop_room:
 				errors.append("record must sit directly above %s at %s: plate=%s figure=%s" % [skin, shape, plate, figure])
 		hud.set_outfit("chubby", "basic")
 		_check_personal_best(hud, shape, errors)
@@ -104,8 +107,10 @@ static func run(tree: SceneTree) -> PackedStringArray:
 		var shop := hud._boutique.get_global_rect()
 		var safe := hud._safe.get_global_rect()
 		if shape.y > shape.x:
-			if absf(shop.get_center().x - safe.get_center().x) > 1 or shop.position.y < title.end.y or shop.end.y > badge.position.y:
-				errors.append("portrait shop should be centered between the title and record at %s: %s" % [shape, shop])
+			if absf(shop.get_center().x - safe.get_center().x) > 1 or badge.position.y < title.end.y or shop.position.y < badge.end.y or shop.end.y > portrait.position.y:
+				errors.append("portrait title, record, shop and avatar should be stacked in order at %s: %s" % [shape, shop])
+			if button.end.y + 5.0 > safe.end.y or friends.end.y + 5.0 > safe.end.y:
+				errors.append("portrait actions need a visible bottom margin at %s" % shape)
 		elif shop.get_center().x <= title.get_center().x:
 			errors.append("landscape shop lost its right-hand entry at %s" % shape)
 		if not hud._home_title.is_visible_in_tree() or hud._home_title.texture == null or not title.has_area() or not safe.grow(1).encloses(title):

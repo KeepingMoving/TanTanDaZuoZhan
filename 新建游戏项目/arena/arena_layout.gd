@@ -2,6 +2,7 @@ extends RefCounted
 ## World-space rails shared by the authority, bot predictions and floor artwork.
 const Contact := preload("res://arena/sweep_contact.gd")
 const COUNT := 6
+const STAR := 3
 const ORIGINAL_SIZE := Vector2(1480, 840)
 # Side lengths in world pixels, aligned to paint cells. The concave arenas need
 # larger bounds so even a grown ball has as much floor to play on as on a square.

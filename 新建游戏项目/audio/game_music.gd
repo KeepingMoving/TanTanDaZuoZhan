@@ -5,7 +5,7 @@ signal track_started(group_name: String, index: int)
 
 const TRACK_PATH := "res://audio/music/%s_%d.ogg"
 const LOBBY_GAIN_DB := -4.0
-const MATCH_GAIN_DB := -7.0
+const MATCH_GAIN_DB := -13.0
 const CROSSFADE := 0.45
 
 var group := ""
@@ -18,26 +18,37 @@ var _deck_a := AudioStreamPlayer.new()
 var _deck_b := AudioStreamPlayer.new()
 var _active: AudioStreamPlayer
 var _fade: Tween
-var _web_samples: Dictionary[AudioStreamPlayer, AudioStreamOggVorbis] = {}
+var _browser: JavaScriptObject
+var _web_event: JavaScriptObject
+var _web_request: HTTPRequest
+var _web_fallback := false
+var _revision := 0
 
 
 func _ready() -> void:
 	_deck_a.name = "DeckA"
 	_deck_b.name = "DeckB"
 	for deck: AudioStreamPlayer in [_deck_a, _deck_b]:
-		if OS.has_feature("web"):
-			# The browser audio thread stays on time even when a gameplay frame runs long.
-			deck.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
-			_web_samples[deck] = AudioStreamOggVorbis.new()
-		else:
-			deck.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+		deck.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		add_child(deck)
 		deck.finished.connect(_on_finished.bind(deck))
+	if OS.has_feature("web"):
+		_browser = JavaScriptBridge.get_interface("tantanMusic")
+		_web_event = JavaScriptBridge.create_callback(_on_browser_event)
+		_web_fallback = _browser == null
+		_web_request = HTTPRequest.new()
+		_web_request.timeout = 12
+		add_child(_web_request)
+		_web_request.request_completed.connect(_web_downloaded)
 	set_process_input(_waiting_for_gesture)
 
 
 func _exit_tree() -> void:
-	for deck: AudioStreamPlayer in _web_samples:
+	if _browser != null:
+		_browser.clear()
+	if _fade:
+		_fade.kill()
+	for deck: AudioStreamPlayer in [_deck_a, _deck_b]:
 		_release(deck)
 
 
@@ -76,26 +87,69 @@ func _draw_track() -> int:
 
 
 func _play_next() -> void:
-	var index := _draw_track()
-	var cue := load(TRACK_PATH % [group, index]) as AudioStreamOggVorbis
-	if cue == null:
+	_revision += 1
+	track_index = _draw_track()
+	if OS.has_feature("web"):
+		_request_web_track()
+	else:
+		var cue := load(TRACK_PATH % [group, track_index]) as AudioStreamOggVorbis
+		if cue != null:
+			_play_deck(cue)
+
+
+func _request_web_track() -> void:
+	var file := (TRACK_PATH % [group, track_index]).get_file()
+	if not _web_fallback:
+		_browser.play(file, _gain(), CROSSFADE, _web_event)
 		return
+	_web_request.cancel_request()
+	var location: String = JavaScriptBridge.get_interface("window").location.href
+	var url: JavaScriptObject = JavaScriptBridge.create_object("URL", "music/" + file, location)
+	if _web_request.request(url.href) != OK:
+		_retry_web(_revision)
+
+
+func _on_browser_event(args: Array) -> void:
+	match str(args[0]):
+		"ended": _play_next()
+		"started": track_started.emit(group, track_index)
+		"fallback":
+			# Older browsers can lack a Vorbis decoder. Godot reads the same file
+			# as a stream in that case, without registering the entire track as PCM.
+			_browser.clear()
+			_web_fallback = true
+			_request_web_track()
+		"retry": _retry_web(_revision)
+
+
+func _retry_web(revision: int) -> void:
+	await get_tree().create_timer(6.0).timeout
+	if revision == _revision and is_inside_tree():
+		_request_web_track()
+
+
+func _web_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		var cue := AudioStreamOggVorbis.load_from_buffer(body)
+		if cue != null:
+			_play_deck(cue)
+			return
+	_retry_web(_revision)
+
+
+func _gain() -> float:
+	return db_to_linear(LOBBY_GAIN_DB if group == "lobby" else MATCH_GAIN_DB)
+
+
+func _play_deck(cue: AudioStreamOggVorbis) -> void:
 	if _fade:
 		_fade.kill()
 	var outgoing := _deck_a
 	if _deck_b.playing and (not _deck_a.playing or _deck_b.volume_linear > _deck_a.volume_linear):
 		outgoing = _deck_b
 	_active = _deck_b if outgoing == _deck_a else _deck_a
-	if _web_samples.has(_active):
-		_active.stop()
-		var sample := _web_samples[_active]
-		sample.packet_sequence = cue.packet_sequence
-		AudioServer.register_stream_as_sample(sample)
-		_active.stream = sample
-	else:
-		_active.stream = cue
-	track_index = index
-	var gain := db_to_linear(LOBBY_GAIN_DB if group == "lobby" else MATCH_GAIN_DB)
+	_active.stream = cue
+	var gain := _gain()
 	if outgoing.playing:
 		_active.volume_linear = 0.0
 		_active.play()
@@ -107,7 +161,7 @@ func _play_next() -> void:
 		_release(outgoing)
 		_active.volume_linear = gain
 		_active.play()
-	track_started.emit(group, index)
+	track_started.emit(group, track_index)
 
 
 func _on_finished(deck: AudioStreamPlayer) -> void:
@@ -122,10 +176,3 @@ func _release(deck: AudioStreamPlayer) -> void:
 		return
 	deck.stop()
 	deck.stream = null
-	if _web_samples.has(deck):
-		# Godot 4.7 exposes registration but not unregistration. Reusing the same two
-		# resource IDs and replacing a retired buffer keeps browser PCM bounded.
-		var silence := load("res://audio/silence.ogg") as AudioStreamOggVorbis
-		var sample := _web_samples[deck]
-		sample.packet_sequence = silence.packet_sequence
-		AudioServer.register_stream_as_sample(sample)

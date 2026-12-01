@@ -39,6 +39,7 @@ var _seen_impact := 0
 var _seen_cue := 0
 var _tuning: Tuning
 var _local_motion := LocalShotMotion.new()
+var _seat_motion: Array[LocalShotMotion] = []
 
 func _init(endpoint: Wire, field: Court, overlay: Hud, config: Tuning = DefaultTuning) -> void:
 	wire = endpoint
@@ -60,13 +61,16 @@ func begin(info: Dictionary) -> void:
 	_local_wait = 0.0
 	_launches_at_release = -1
 	_local_motion.clear()
+	_seat_motion.clear()
+	for index in int(info.count):
+		_seat_motion.append(_local_motion if index == seat else LocalShotMotion.new())
 	latest = {}
 	_motion_frames.clear()
 	_motion_delay = MOTION_BUFFER_SECONDS
 	_respawn_ticks.resize(int(info.count))
 	_respawn_ticks.fill(-1)
 	var layout_index := int(info.get("snapshot", {}).get("layout_index", 0))
-	court.reset_court(0, int(info.count) - 1, layout_index)
+	court.reset_court(0, int(info.count) - 1, layout_index, mode == "drum")
 	court.set_viewer(seat)
 	world.attach(court, mode)
 	court.present_drops([])
@@ -120,10 +124,10 @@ func accept(frame: Dictionary) -> bool:
 			court.present_protection(index, state.protected_left[index])
 			if not first and (state.respawns[index] != latest.mode_state.respawns[index] or alive != (latest.mode_state.lives[index] > 0)):
 				_respawn_ticks[index] = frame.tick
+				_seat_motion[index].clear()
 				if alive:
 					court.respawn_seat(index, players[index].pos, state.protected_left[index])
 				if index == seat:
-					_local_motion.clear()
 					_launches_at_release = -1
 					_local_wait = 0.0
 					seat_reset.emit()
@@ -146,9 +150,10 @@ func accept(frame: Dictionary) -> bool:
 		court.set_ice(frame.ice)
 	if first or frame.drops != latest.drops:
 		court.present_drops(frame.drops)
-	var rows: Array[Dictionary] = []
-	rows.assign(frame.standings)
-	hud.update_standings(rows, not first and not frame.get("finished", false) and not state.get("full", false))
+	if first or frame.standings != latest.standings:
+		var rows: Array[Dictionary] = []
+		rows.assign(frame.standings)
+		hud.update_standings(rows, not first and not frame.get("finished", false) and not state.get("full", false))
 	hud.update_status(frame.left, mine.score, mine.combo, mine.best_combo, frame.ice or frame.get("frenzy", false))
 	if mode == "escape":
 		hud.escape_status(state, seat)
@@ -195,7 +200,15 @@ func accept(frame: Dictionary) -> bool:
 	if mode == "drum" and not first and not latest.ice and frame.ice and not frame.get("finished", false):
 		hud.show_drum_finale()
 	_record_motion(frame)
-	_local_motion.observe(court, seat, frame, _tuning)
+	for index in players.size():
+		var motion := _seat_motion[index]
+		if index != seat and not first and _respawn_ticks[index] != frame.tick:
+			var previous: Dictionary = latest.seats[index]
+			var player: Dictionary = players[index]
+			var started_moving := Vector2(previous.vel).is_zero_approx() and not Vector2(player.vel).is_zero_approx()
+			if player.launches > previous.launches or started_moving:
+				motion.follow_launch()
+		motion.observe(court, index, frame, _tuning)
 	latest = frame
 	_elapsed = 0.0
 	return true
@@ -205,7 +218,8 @@ func _record_motion(frame: Dictionary) -> void:
 	var hz := Engine.physics_ticks_per_second
 	if _motion_frames.is_empty() or tick - _motion_tick > hz * MOTION_RESET_SECONDS:
 		_motion_frames.clear()
-		_local_motion.clear()
+		for motion in _seat_motion:
+			motion.clear()
 		_motion_delay = MOTION_BUFFER_SECONDS
 		_motion_tick = tick - hz * MOTION_BUFFER_SECONDS
 		for index in frame.seats.size():
@@ -247,8 +261,9 @@ func advance(delta: float) -> void:
 	var right := _motion_frames[1] if _motion_frames.size() > 1 else left
 	var blend := clampf((_motion_tick - float(left.tick)) / maxf(1.0, right.tick - left.tick), 0, 1)
 	for index in left.seats.size():
-		if index == seat and _local_motion.active:
-			_local_motion.present(court, seat, latest, _tuning, delta)
+		var motion := _seat_motion[index]
+		if motion.active:
+			motion.present(court, index, latest, _tuning, delta)
 			continue
 		var start: Dictionary = left.seats[index]
 		if int(left.tick) < _respawn_ticks[index]:

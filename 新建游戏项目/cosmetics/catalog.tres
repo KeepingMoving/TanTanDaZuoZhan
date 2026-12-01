@@ -2,20 +2,6 @@
 
 [ext_resource type="Script" path="res://cosmetics/catalog.gd" id="catalog"]
 [ext_resource type="Script" path="res://cosmetics/catalog_item.gd" id="product"]
-[ext_resource type="Texture2D" path="res://cosmetics/milk_frog/portrait.tres" id="milk_frog"]
-[ext_resource type="Texture2D" path="res://cosmetics/chubby/portrait.tres" id="chubby"]
-[ext_resource type="Texture2D" path="res://cosmetics/bean_bun/portrait.tres" id="bean_bun"]
-[ext_resource type="Texture2D" path="res://cosmetics/whale_girl/portrait.tres" id="whale_girl"]
-[ext_resource type="Texture2D" path="res://cosmetics/doudou/portrait.tres" id="doudou"]
-[ext_resource type="Texture2D" path="res://cosmetics/baobao/portrait.tres" id="baobao"]
-[ext_resource type="Texture2D" path="res://cosmetics/haha/portrait.tres" id="haha"]
-[ext_resource type="Texture2D" path="res://cosmetics/jiji/portrait.tres" id="jiji"]
-[ext_resource type="Texture2D" path="res://cosmetics/mimi/portrait.tres" id="mimi"]
-[ext_resource type="Texture2D" path="res://cosmetics/wawa/portrait.tres" id="wawa"]
-[ext_resource type="Texture2D" path="res://cosmetics/milk_mouse/portrait.tres" id="milk_mouse"]
-[ext_resource type="Texture2D" path="res://cosmetics/milk_kun/portrait.tres" id="milk_kun"]
-[ext_resource type="Texture2D" path="res://cosmetics/kunkun/portrait.tres" id="kunkun"]
-[ext_resource type="Texture2D" path="res://cosmetics/daodun/portrait.tres" id="daodun"]
 [ext_resource type="Resource" path="res://vfx/presets/basic_trail.tres" id="basic_fx"]
 [ext_resource type="Resource" path="res://vfx/presets/star_trail.tres" id="star_fx"]
 [ext_resource type="Resource" path="res://cosmetics/products/comet.tres" id="Comet"]
@@ -27,7 +13,7 @@ script = ExtResource("product")
 id = "milk_frog"
 label = "奶蛙"
 starter = true
-portrait = ExtResource("milk_frog")
+portrait_path = "res://cosmetics/milk_frog/portrait.tres"
 preview_color = Color(0.773, 0.902, 0.843, 1)
 
 [sub_resource type="Resource" id="Chubby"]
@@ -35,7 +21,7 @@ script = ExtResource("product")
 id = "chubby"
 label = "肥嘟嘟"
 starter = true
-portrait = ExtResource("chubby")
+portrait_path = "res://cosmetics/chubby/portrait.tres"
 preview_color = Color(0.765, 0.875, 0.855, 1)
 squash_multiplier = 1.35
 
@@ -44,7 +30,7 @@ script = ExtResource("product")
 id = "bean_bun"
 label = "豆包"
 starter = true
-portrait = ExtResource("bean_bun")
+portrait_path = "res://cosmetics/bean_bun/portrait.tres"
 preview_color = Color(0.918, 0.863, 0.812, 1)
 rolling_tilt = 0.16
 
@@ -53,7 +39,7 @@ script = ExtResource("product")
 id = "whale_girl"
 label = "鲸鱼娘"
 price = 120
-portrait = ExtResource("whale_girl")
+portrait_path = "res://cosmetics/whale_girl/portrait.tres"
 preview_color = Color(0.839, 0.890, 0.945, 1)
 
 [sub_resource type="Resource" id="Doudou"]
@@ -61,7 +47,7 @@ script = ExtResource("product")
 id = "doudou"
 label = "豆豆"
 price = 120
-portrait = ExtResource("doudou")
+portrait_path = "res://cosmetics/doudou/portrait.tres"
 preview_color = Color(0.949, 0.847, 0.808, 1)
 
 [sub_resource type="Resource" id="Baobao"]
@@ -69,7 +55,7 @@ script = ExtResource("product")
 id = "baobao"
 label = "包包"
 price = 120
-portrait = ExtResource("baobao")
+portrait_path = "res://cosmetics/baobao/portrait.tres"
 preview_color = Color(0.910, 0.875, 0.914, 1)
 
 [sub_resource type="Resource" id="Haha"]
@@ -77,7 +63,7 @@ script = ExtResource("product")
 id = "haha"
 label = "哈哈"
 price = 120
-portrait = ExtResource("haha")
+portrait_path = "res://cosmetics/haha/portrait.tres"
 preview_color = Color(0.843, 0.894, 0.808, 1)
 
 [sub_resource type="Resource" id="Jiji"]
@@ -85,7 +71,7 @@ script = ExtResource("product")
 id = "jiji"
 label = "基基"
 price = 120
-portrait = ExtResource("jiji")
+portrait_path = "res://cosmetics/jiji/portrait.tres"
 preview_color = Color(0.902, 0.839, 0.718, 1)
 
 [sub_resource type="Resource" id="Mimi"]
@@ -93,7 +79,7 @@ script = ExtResource("product")
 id = "mimi"
 label = "米米"
 price = 120
-portrait = ExtResource("mimi")
+portrait_path = "res://cosmetics/mimi/portrait.tres"
 preview_color = Color(0.831, 0.898, 0.902, 1)
 
 [sub_resource type="Resource" id="Wawa"]
@@ -101,7 +87,7 @@ script = ExtResource("product")
 id = "wawa"
 label = "娃娃"
 price = 120
-portrait = ExtResource("wawa")
+portrait_path = "res://cosmetics/wawa/portrait.tres"
 preview_color = Color(0.878, 0.839, 0.902, 1)
 
 [sub_resource type="Resource" id="MilkMouse"]
@@ -109,7 +95,7 @@ script = ExtResource("product")
 id = "milk_mouse"
 label = "奶鼠"
 price = 120
-portrait = ExtResource("milk_mouse")
+portrait_path = "res://cosmetics/milk_mouse/portrait.tres"
 preview_color = Color(0.773, 0.890, 0.890, 1)
 
 [sub_resource type="Resource" id="MilkKun"]
@@ -117,7 +103,7 @@ script = ExtResource("product")
 id = "milk_kun"
 label = "奶坤"
 price = 120
-portrait = ExtResource("milk_kun")
+portrait_path = "res://cosmetics/milk_kun/portrait.tres"
 preview_color = Color(0.844, 0.855, 0.906, 1)
 
 [sub_resource type="Resource" id="Kunkun"]
@@ -125,7 +111,7 @@ script = ExtResource("product")
 id = "kunkun"
 label = "坤坤"
 price = 120
-portrait = ExtResource("kunkun")
+portrait_path = "res://cosmetics/kunkun/portrait.tres"
 preview_color = Color(0.976, 0.851, 0.713, 1)
 
 [sub_resource type="Resource" id="Daodun"]
@@ -133,7 +119,7 @@ script = ExtResource("product")
 id = "daodun"
 label = "刀盾"
 price = 120
-portrait = ExtResource("daodun")
+portrait_path = "res://cosmetics/daodun/portrait.tres"
 preview_color = Color(0.918, 0.875, 0.765, 1)
 
 [sub_resource type="Resource" id="Basic"]

@@ -27,7 +27,12 @@ enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, 
 @onready var music: GameMusic = $GameMusic
 @onready var coach: MatchCoach = $HUD/MatchCoach
 
-var screen := Screen.INTRO
+var screen := Screen.INTRO:
+	set(value):
+		screen = value
+		if is_node_ready():
+			court.visible = screen in [Screen.COUNTDOWN, Screen.PLAY, Screen.NET_MATCH, Screen.RESULT, Screen.NET_RESULT]
+			_sync_web_rendering()
 var round_state: DrumRound
 var suspended := false
 var charge_complete := false
@@ -38,7 +43,11 @@ var focus_seat := 0
 var own_respawns := 0
 var own_alive := true
 var countdown_ticks := 0
-var manual_pause := false
+var manual_pause := false:
+	set(value):
+		if manual_pause != value:
+			manual_pause = value
+			_sync_web_rendering()
 var standings_dirty := false
 var wire: NetWire
 var lobby: NetLobby
@@ -56,6 +65,7 @@ var _bot_trail_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	court.hide()
 	add_child(account)
 	record = PersonalRecord.new(account.storage)
 	_last_equipped = account.outfit()
@@ -85,6 +95,11 @@ func _ready() -> void:
 
 func _announce_web_lobby() -> void:
 	JavaScriptBridge.eval("window.dispatchEvent(new Event('tantan-lobby-drawn'))")
+
+func _sync_web_rendering() -> void:
+	if OS.has_feature("web"):
+		var playing := not manual_pause and screen in [Screen.COUNTDOWN, Screen.PLAY, Screen.NET_MATCH]
+		JavaScriptBridge.eval("window.dispatchEvent(new CustomEvent('tantan-match-rendering',{detail:%s}))" % str(playing))
 
 func _start_quick_match() -> void:
 	if screen == Screen.INTRO:
@@ -529,16 +544,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if (screen != Screen.PLAY and screen != Screen.NET_MATCH) or suspended or manual_pause:
 		return
-	var point: Vector2
-	if event is InputEventMouse:
-		point = event.position
-	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
-		point = event.position
-	else:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_launch(0)
-	var can_begin := ready and not hud.blocks_input(point) and not coach.blocks_input(point)
-	sling.handle_event(event, get_viewport_rect().size, can_begin)
+	if sling.needs_hit_test(event):
+		var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_launch(0)
+		var point: Vector2 = event.position
+		sling.handle_event(event, get_viewport_rect().size,
+				ready and not hud.blocks_input(point) and not coach.blocks_input(point))
+	elif sling.is_dragging():
+		sling.handle_event(event, Vector2.ZERO, false)
 
 
 func _notification(what: int) -> void:

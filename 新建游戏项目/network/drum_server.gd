@@ -79,7 +79,11 @@ func _physics_process(delta: float) -> void:
 		game.frame_tick += 1
 		if game.sim.finished():
 			_finish(game)
-		elif game.frame_tick % _frame_stride == 0:
+		elif game.frame_tick - game.last_motion_tick >= _frame_stride or game.sent_launch_revision != game.sim.launch_revision:
+			# A launch changes velocity discontinuously. Send the first physics sample
+			# now and count the normal snapshot interval from this transmission.
+			game.sent_launch_revision = game.sim.launch_revision
+			game.last_motion_tick = game.frame_tick
 			var frame := game.status_snapshot(false)
 			for member in game.seats:
 				if member.match_id == game.id and member.peer > 0:

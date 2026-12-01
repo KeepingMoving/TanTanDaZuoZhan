@@ -91,7 +91,7 @@ func configure(tuning: Tuning) -> void:
 	reset_court()
 
 
-func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int = 0) -> void:
+func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int = 0, scoring_drums := true) -> void:
 	layout_index = selected_layout if selected_layout >= 0 and selected_layout < Layout.COUNT else 0
 	court_size = Layout.size_for(layout_index)
 	geometry = Layout.new(layout_index, court_size)
@@ -105,7 +105,10 @@ func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int 
 	_zone_radius = -1.0
 	_single_use = false
 	drum_radius = _config.drum_radius
-	_replace_drums(PackedVector2Array(FIXED_DRUMS) if layout_index == 0 else geometry.fixed_drums(layout_index))
+	var positions := PackedVector2Array(FIXED_DRUMS) if layout_index == 0 else geometry.fixed_drums(layout_index)
+	if layout_index == Layout.STAR and scoring_drums:
+		positions.append(court_size * 0.5)
+	_replace_drums(positions)
 	var count := maxi(1, 1 + bot_count)
 	_impact_wait.resize(count)
 	_impact_wait.fill(0.0)
@@ -139,7 +142,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int 
 
 func _spawn_for(seat: int) -> Vector2:
 	var center := court_size * 0.5
-	if seat == 0:
+	if seat == 0 and _fits(center, _config.ball_radius, drum_radius * _config.drum_ice_scale):
 		return center
 	if layout_index == 0 and seat <= OPENING_OFFSETS.size():
 		return center + Vector2(OPENING_OFFSETS[seat - 1])

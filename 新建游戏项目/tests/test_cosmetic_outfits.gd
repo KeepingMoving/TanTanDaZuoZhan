@@ -31,6 +31,10 @@ func check(ok: bool, description: String) -> void:
 
 func _catalog() -> void:
 	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"])
+	for id in skins:
+		if id != Catalog.DEFAULT_SKIN:
+			var path := Catalog.item(id).portrait_path
+			check(not path.is_empty() and not ResourceLoader.has_cached(path), "unseen skin loads on first display: " + id)
 	check(Catalog.ids("skin") == skins, "skin display order")
 	check(Catalog.ids("trail").slice(0, 3) == PackedStringArray(["basic", "stars", "comet"]), "built-in trail display order")
 	check(Catalog.ids("impact").slice(0, 2) == PackedStringArray(["tap", "prism"]), "built-in contact effect display order")

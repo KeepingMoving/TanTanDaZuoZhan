@@ -8,6 +8,7 @@ const Paint := preload("res://modes/paint/paint_mode.gd")
 const Board := preload("res://modes/paint/paint_board.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
 const Items := preload("res://items/pickup_field.gd")
+const Match := preload("res://network/hosted_drum_match.gd")
 var errors := PackedStringArray()
 
 func _initialize() -> void:
@@ -15,6 +16,8 @@ func _initialize() -> void:
 	court.render_vfx = false
 	court.configure(Tuning)
 	var square_capacity := Vector3i.ZERO
+	for count: int in [2, 6, 7, 10]:
+		_test_star_score(count, court if count == 7 else null)
 	for index in range(1, Layout.COUNT):
 		_test_spawns(court, index)
 		_test_rails(court, index)
@@ -34,6 +37,29 @@ func _initialize() -> void:
 func _check(ok: bool, message: String) -> void:
 	if not ok and not errors.has(message):
 		errors.append(message)
+
+func _test_star_score(count: int, practice_court: Court) -> void:
+	var match_state := Match.new(Tuning, count, 73, 60, "drum", practice_court, Layout.STAR)
+	match_state.ready_ticks = 0
+	var field := match_state.court
+	var center := field.court_size * 0.5
+	var index := field.drum_positions.find(center)
+	_check(field.drum_positions.size() == 6 and index >= 0, "星盘应有五枚外鼓和一枚中心鼓")
+	for ice_phase: bool in [false, true]:
+		if ice_phase:
+			match_state.rules.tick = (match_state.rules.round_seconds - Tuning.ice_seconds) * 60
+		match_state.advance(1.0 / 60)
+		var before := match_state.rules.score
+		var start := center - Vector2.RIGHT * (field.drum_radius + Tuning.ball_radius + 12.0)
+		field.present_ball(0, start, Vector2.ZERO, Tuning.ball_radius, 0)
+		_check(match_state.submit_shot(0, Vector2.RIGHT, 1.0, 1.0), "星盘发射未受理")
+		for tick in 3:
+			match_state.advance(1.0 / 60)
+		var hits: Array = match_state.snapshot().hits
+		var expected := Tuning.points_per_hit * (Tuning.ice_multiplier if ice_phase else 1)
+		_check(field.ball_velocity.x < 0.0 and match_state.rules.score == before + expected
+				and not hits.is_empty() and hits.back().drum == index, "星盘%d人中心鼓应只记一击且反弹" % count)
+	match_state.dispose()
 
 func _test_spawns(court: Court, index: int) -> void:
 	court.reset_court(73, 9, index)

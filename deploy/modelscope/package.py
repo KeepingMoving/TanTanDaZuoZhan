@@ -14,8 +14,9 @@ WEB_FILES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png",
     "index.icon.png", "index.apple-touch-icon.png", "index.audio.worklet.js",
     "index.audio.position.worklet.js",
-    "boot-arena.webp",
+    "boot-arena.webp", "game-music.js", "music",
 }
+TRACKS = {f"{group}_{i}.ogg" for group in ("lobby", "drum", "paint", "escape") for i in (1, 2, 3)}
 
 
 def add_file(archive, source, name, mode):
@@ -30,12 +31,15 @@ def add_file(archive, source, name, mode):
 
 def bundle(web, server, engine, output):
     required = {"index.html", "index.js", "index.wasm", "index.pck",
-                "boot-arena.webp", "index.icon.png"}
+                "boot-arena.webp", "index.icon.png", "game-music.js", "music"}
     found = {path.name for path in web.iterdir()}
     # Godot keeps obsolete sidecars when exporting over a previous release.
     found.discard("boot-bean-bun.webp")
     if required - found or found - WEB_FILES:
         raise ValueError(f"Web export missing {sorted(required - found)}, unexpected {sorted(found - WEB_FILES)}")
+    music = web / "music"
+    if not music.is_dir() or {p.name for p in music.iterdir() if p.is_file()} != TRACKS:
+        raise ValueError("Web export needs all 12 music tracks")
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         for path in output.iterdir():
@@ -53,8 +57,10 @@ def bundle(web, server, engine, output):
                 add_file(archive, server, "server.pck", 0o644)
                 add_file(archive, SOURCES / "nginx.conf", "nginx.conf", 0o644)
                 add_file(archive, SOURCES / "start.sh", "start.sh", 0o755)
-                for name in sorted(found):
+                for name in sorted(found - {"music"}):
                     add_file(archive, web / name, "web/" + name, 0o644)
+                for name in sorted(TRACKS):
+                    add_file(archive, music / name, "web/music/" + name, 0o644)
         if archive_path.stat().st_size <= PART_SIZE:
             archive_path.rename(upload / archive_path.name)
         else:
@@ -63,7 +69,12 @@ def bundle(web, server, engine, output):
                 while chunk := stream.read(PART_SIZE):
                     (upload / f"app.tar.gz.{part:03}").write_bytes(chunk)
                     part += 1
-        shutil.copyfile(SOURCES / "Dockerfile", upload / "Dockerfile")
+        # A Studio upload may leave pieces of an older, larger export in Git.
+        # The Docker build should copy only the pieces of this exact release.
+        bundle_names = " ".join(sorted(p.name for p in upload.iterdir()))
+        dockerfile = (SOURCES / "Dockerfile").read_text(encoding="utf-8")
+        (upload / "Dockerfile").write_text(dockerfile.replace("COPY app.tar.gz* ", f"COPY {bundle_names} "),
+                                          encoding="utf-8", newline="\n")
         previous = work / "previous"
         if output.exists():
             output.rename(previous)

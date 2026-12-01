@@ -25,6 +25,12 @@ var _launch: AudioStreamPlayer
 var _grow: AudioStreamPlayer
 var _speed: AudioStreamPlayer
 var _capture: AudioStreamPlayer
+const FOREGROUND_SPACING_MS := 42
+var _next_front_ms := 0
+var _next_rival_ms := 0
+var _next_bump_ms := 0
+var _queued: Array[Vector2i] = []
+enum Cue { DRUM, GROWTH, SPEED_UP }
 
 func _ready() -> void:
 	for take: AudioStreamWAV in DRUM_TAKES:
@@ -37,21 +43,59 @@ func _ready() -> void:
 	_grow = _make_player(GROW, -2.0)
 	_speed = _make_player(SPEED, -2.0)
 	_capture = _make_player(_chime([440.0, 554.4, 740.0]), -13.0)
+	set_process(false)
 
 func hit(combo: int) -> void:
-	var drum := _drums[_drum_take]
-	_drum_take = (_drum_take + 1) % _drums.size()
-	drum.pitch_scale = 1.0 + 0.045 * clampi(combo - 1, 0, 7)
-	drum.play()
+	_foreground(Vector2i(Cue.DRUM, combo))
+
+func _foreground(cue: Vector2i) -> void:
+	if _queued.is_empty() and Time.get_ticks_msec() >= _next_front_ms:
+		_play_front(cue)
+		return
+	# One network snapshot can carry several events. Give each attack an audible
+	# place in time; after a stall, keep the latest drum and both pickup types.
+	if cue.x != Cue.DRUM and _queued.has(cue):
+		return
+	if _queued.size() >= 3:
+		for i in range(_queued.size() - 1, -1, -1):
+			if _queued[i].x == Cue.DRUM:
+				_queued.remove_at(i)
+				break
+	_queued.append(cue)
+	set_process(true)
+
+func _process(_delta: float) -> void:
+	if not _queued.is_empty() and Time.get_ticks_msec() >= _next_front_ms:
+		_play_front(_queued.pop_front())
+	set_process(not _queued.is_empty())
+
+func _play_front(cue: Vector2i) -> void:
+	_next_front_ms = Time.get_ticks_msec() + FOREGROUND_SPACING_MS
+	match cue.x:
+		Cue.DRUM:
+			var drum := _drums[_drum_take]
+			_drum_take = (_drum_take + 1) % _drums.size()
+			drum.pitch_scale = 1.0 + 0.014 * clampi(cue.y - 1, 0, 7)
+			drum.play()
+		Cue.GROWTH: _grow.play()
+		Cue.SPEED_UP: _speed.play()
 
 func rival_hit(combo: int, proximity: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now < _next_rival_ms:
+		return
+	_next_rival_ms = now + 85
 	var rival := _rivals[_rival_take]
 	_rival_take = (_rival_take + 1) % _rivals.size()
-	rival.volume_db = lerpf(-24.0, -12.0, clampf(proximity, 0.0, 1.0))
-	rival.pitch_scale = 0.87 + 0.03 * clampi(combo - 1, 0, 6)
+	rival.volume_db = lerpf(-26.0, -16.0, clampf(proximity, 0.0, 1.0))
+	rival.pitch_scale = 0.94 + 0.01 * clampi(combo - 1, 0, 6)
 	rival.play()
 
 func ball_bump(closing_speed: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now < _next_bump_ms:
+		return
+	_next_bump_ms = now + 50
 	var bump := _bumps[_bump_take]
 	_bump_take = (_bump_take + 1) % _bumps.size()
 	var force := clampf(closing_speed / 760.0, 0.0, 1.0)
@@ -69,8 +113,8 @@ func full_charge() -> void:
 
 func pickup(kind: StringName) -> void:
 	match kind:
-		&"grow": _grow.play()
-		&"speed": _speed.play()
+		&"grow": _foreground(Vector2i(Cue.GROWTH, 0))
+		&"speed": _foreground(Vector2i(Cue.SPEED_UP, 0))
 
 func paint_capture() -> void:
 	_capture.play()

@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/cloud_arena.webp-6c8c0c9229f124ef75bc85de47e3
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -4,7 +4,6 @@ extends ColorRect
 signal cancelled
 
 const FlightShader := preload("res://network/net_lobby_flight.gdshader")
-const Canyon := preload("res://network/art/launch_canyon.webp")
 const Wordmark := preload("res://ui/sky/game_title.png")
 
 var elapsed := 0.0
@@ -15,7 +14,7 @@ func _init() -> void:
 	name = "MatchFlight"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lens.shader = FlightShader
-	_lens.set_shader_parameter("canyon", Canyon)
+	_lens.set_shader_parameter("canyon", load("res://network/art/launch_canyon.webp"))
 	_lens.set_shader_parameter("wordmark", Wordmark)
 	material = _lens
 	visibility_changed.connect(_on_visibility)

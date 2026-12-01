@@ -10,10 +10,8 @@ const RoomClipboard := preload("res://network/net_lobby_clipboard.gd")
 const LoungeAction := preload("res://network/lounge_action_button.gd")
 const GameLogo := preload("res://ui/sky/game_title.png")
 const Catalog := preload("res://cosmetics/catalog.tres")
-const Arena := preload("res://network/art/cloud_arena.webp")
-const Club := preload("res://network/art/cloud_club.webp")
-const Invitation := preload("res://network/art/friend_invitation.webp")
-const Crest := preload("res://network/art/friend_crest.webp")
+const ARENA_ART := "res://network/art/cloud_arena.webp"
+const CLUB_ART := "res://network/art/cloud_club.webp"
 const Covers := {
 	"drum": preload("res://ui/sky/modes/drum.webp"),
 	"paint": preload("res://ui/sky/modes/paint.webp"),
@@ -47,7 +45,6 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(clipboard)
-	_backdrop.texture = Arena
 	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,7 +57,7 @@ func _ready() -> void:
 	add_child(_logo)
 	add_child(_card)
 	var bezel := StyleBoxTexture.new()
-	bezel.texture = Invitation
+	bezel.texture = load("res://network/art/friend_invitation.webp")
 	for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
 		bezel.set_texture_margin(side, 34)
 		bezel.set_content_margin(side, 25 if side in [SIDE_LEFT, SIDE_RIGHT] else 18)
@@ -109,9 +106,9 @@ func present(page: String, data: Dictionary) -> void:
 		_update_flight_cancel(data)
 		_layout()
 		return
-	match page:
-		"room", "join": _backdrop.texture = Club
-		_: _backdrop.texture = Arena
+	var backdrop_path := CLUB_ART if page in ["room", "join"] else ARENA_ART
+	if not _backdrop.texture or _backdrop.texture.resource_path != backdrop_path:
+		_backdrop.texture = load(backdrop_path)
 	_footer.visible = page == "room"
 	var mode: String = data.get("mode", "drum")
 	match page:
@@ -355,7 +352,7 @@ func _heading(parent: Control, title: String) -> void:
 	var title_row := _strip(parent)
 	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var badge := TextureRect.new()
-	badge.texture = Crest
+	badge.texture = load("res://network/art/friend_crest.webp")
 	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	badge.custom_minimum_size = Vector2(54, 53)

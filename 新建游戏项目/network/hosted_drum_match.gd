@@ -14,6 +14,7 @@ var variant_rules: RefCounted
 var _owns_court: bool
 var rules: Rules
 var ready_ticks: int
+var launch_revision := 0
 var automatic_spawns := true
 var tuning: Tuning
 var _recent_hits: Array[Dictionary] = []
@@ -42,7 +43,7 @@ func _init(config: Tuning, seats: int, seed_value: int, tick_rate: int = 60,
 		court.impact_resolved.connect(_on_impact)
 		court.pair_bumped.connect(_on_pair_bump)
 		court.seat_item_collected.connect(_on_pickup)
-	court.reset_court(seed_value, seats - 1, layout_index)
+	court.reset_court(seed_value, seats - 1, layout_index, mode == "drum")
 	if _owns_court:
 		court.distribute_online_pickups(seed_value)
 	rules = Rules.new(config, tick_rate, seats)
@@ -144,6 +145,7 @@ func submit_shot(seat: int, dir: Vector2, power: float, charge: float) -> bool:
 	if power <= 0.0 or power > 1.0 or charge < 0.0 or charge > 1.0 or not rules.begin_launch(seat):
 		return false
 	court.launch_seat(seat, dir.normalized(), tuning.shot_speed(power, charge))
+	launch_revision += 1
 	return true
 
 func finished() -> bool:

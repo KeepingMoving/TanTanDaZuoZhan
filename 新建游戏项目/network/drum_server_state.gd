@@ -56,6 +56,8 @@ class Game:
 	var completed_early := {}
 	var sim: RefCounted
 	var frame_tick := 0
+	var last_motion_tick := 0
+	var sent_launch_revision := 0
 	var sent_paint_revision := 0
 
 	func status_snapshot(full: bool = true) -> Dictionary:

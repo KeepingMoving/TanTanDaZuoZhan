@@ -3,6 +3,7 @@ extends Control
 const PODIUM := preload("res://ui/sky/drum_stage.png")
 var avatar_button := Button.new()
 var best_badge := preload("res://ui/sky/personal_best_badge.gd").new()
+var portrait_shop: Button
 var portrait: Texture2D = preload("res://cosmetics/milk_frog/portrait.tres"):
 	set(value):
 		portrait = value
@@ -50,14 +51,17 @@ func _layout_art() -> void:
 	var feet := Vector2(center_x, size.y - plinth.y * 0.76 - size.y * 0.05)
 	var figure := _fitted(portrait, Vector2(size.x * 0.67, size.y * 0.80))
 	if home:
-		var badge_w := minf(size.x * 0.84, clampf(size.y * 0.73, 124.0, 228.0))
-		best_badge.size = best_badge.PLATE.get_size() * (badge_w / best_badge.PLATE.get_width())
 		var gap := clampf(size.y * 0.032, 5.0, 12.0)
-		var stage_h := maxf(1.0, size.y - best_badge.size.y - gap - 2.0)
+		var shop_space := portrait_shop.size.y + gap if portrait_shop else 0.0
+		var badge_w := minf(size.x * 0.84, clampf((size.y - shop_space) * 0.73, 124.0, 228.0))
+		best_badge.size = best_badge.PLATE.get_size() * (badge_w / best_badge.PLATE.get_width())
+		var stage_h := maxf(1.0, size.y - best_badge.size.y - gap - shop_space - 2.0)
 		plinth = _fitted(PODIUM, Vector2(size.x * 0.83, stage_h * 0.30))
 		feet = Vector2(center_x, size.y - plinth.y * 0.82 - 2.0)
 		figure = _fitted(portrait, Vector2(size.x * 0.80, stage_h - plinth.y * 0.82))
-		best_badge.position = Vector2(center_x - badge_w * 0.5, feet.y - figure.y - gap - best_badge.size.y)
+		best_badge.position = Vector2(center_x - badge_w * 0.5, feet.y - figure.y - gap - shop_space - best_badge.size.y)
+		if portrait_shop:
+			portrait_shop.position = Vector2(center_x - portrait_shop.size.x * 0.5, best_badge.get_rect().end.y + gap)
 	_podium_rect = Rect2(feet - Vector2(plinth.x * 0.5, plinth.y * 0.18), plinth)
 	_figure_rect = Rect2(feet - Vector2(figure.x * 0.5, figure.y), figure)
 	var hit_size := figure.max(Vector2(44, 44))
