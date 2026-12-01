@@ -32,7 +32,8 @@ var _config: Tuning
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _next_spawn := 0.0
-var _label_font := SystemFont.new()
+const GameType := preload("res://ui/fonts/game_type.gd")
+static var _label_font := GameType.face(700)
 
 
 func _ready() -> void:
@@ -48,8 +49,6 @@ func reset(config: Tuning, seed_value: int) -> void:
 	drops.clear()
 	_time = 0.0
 	_next_spawn = config.pickup_interval
-	_label_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
-	_label_font.font_weight = 700
 	queue_redraw()
 
 

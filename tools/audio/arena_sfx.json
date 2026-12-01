@@ -7,25 +7,35 @@
   "sounds": [
     {
       "id": "ball_bump", "category": "impact", "variants": 3,
-      "notes": "软球相撞。指尖轻拍、受压后回弹的球胆、随即收住的木质共鸣。",
+      "notes": "软球相撞。木击起音、短太鼓与敲木尾音。",
       "vary": {"pitch_cents": 85, "gain_db": 1.4, "time_pct": 6},
       "layers": [
-        {"source": {"type": "noise", "color": "pink"}, "length": 0.018, "gain_db": -5, "filter": {"type": "bandpass", "cutoff": 1950, "q": 0.9}, "env": {"attack": 0.001, "decay": 0.017}},
-        {"source": {"type": "fm", "ratio": 1.4, "index": [[0, 1.25], [0.056, 0.1]]}, "length": 0.142, "pitch": [[0, 315], [0.027, 142], [0.079, 224], [0.142, 205]], "env": [[0, 0], [0.003, 0.84], [0.033, 0.49], [0.064, 0.6], [0.142, 0, "db"]]},
-        {"source": {"type": "modal", "ratios": [1, 1.73, 2.67, 4.2], "t_d": 15, "hardness": 0.45}, "start": 0.005, "length": 0.125, "pitch": 478, "gain_db": -10}
+        {"source": {"type": "instrument", "program": 115, "notes": [[0, 50, 0.14, 101]]}, "length": 0.2, "gain_db": 0},
+        {"source": {"type": "instrument", "program": 116, "notes": [[0.004, 44, 0.2, 90]]}, "length": 0.25, "gain_db": -4},
+        {"source": {"type": "instrument", "program": 112, "notes": [[0, 62, 0.07, 78]]}, "length": 0.095, "gain_db": -8}
       ],
       "chain": {"eq": {"low_cut_hz": 90, "high_cut_hz": 5800}, "fade": {"out": 0.008}}
     },
     {
       "id": "drum_hit", "category": "impact", "variants": 3,
-      "notes": "木槌打在绷紧的鼓皮上：原声桶鼓的槌头开声，紧跟一个低桶鼓的鼓腔和轻微的木棒触边。三个落点有轻微音高与力度差。",
+      "notes": "木槌打在绷紧的鼓皮上：太鼓和定音鼓叠出低频鼓腔，木击保留手机扬声器可听的槌头。三个落点有轻微音高与力度差。",
       "vary": {"pitch_cents": 42, "gain_db": 0.7, "time_pct": 3},
       "layers": [
-        {"source": {"type": "instrument", "drums": true, "notes": [[0, 48, 0.32, 115]]}, "length": 0.34, "env": [[0, 1], [0.075, 1], [0.21, 0.53], [0.34, 0]]},
-        {"source": {"type": "instrument", "drums": true, "notes": [[0, 43, 0.30, 104]]}, "length": 0.30, "start": 0.003, "gain_db": -7, "env": [[0, 1], [0.08, 0.98], [0.30, 0]]},
-        {"source": {"type": "instrument", "drums": true, "notes": [[0, 37, 0.07, 78]]}, "length": 0.034, "gain_db": -13, "env": [[0, 1], [0.01, 0.85], [0.034, 0]]}
+        {"source": {"type": "instrument", "program": 116, "notes": [[0, 43, 0.52, 120]]}, "length": 0.64, "gain_db": 0},
+        {"source": {"type": "instrument", "program": 47, "notes": [[0.006, 43, 0.37, 96]]}, "length": 0.51, "gain_db": -6},
+        {"source": {"type": "instrument", "program": 115, "notes": [[0, 56, 0.1, 95]]}, "length": 0.14, "gain_db": -7}
       ],
-      "chain": {"eq": {"low_cut_hz": 75, "high_cut_hz": 7900}, "room": {"size": 0.32, "decay": 0.12, "mix": 0.045}, "fade": {"out": 0.012}}
+      "chain": {"eq": {"low_cut_hz": 48, "high_cut_hz": 7900}, "room": {"size": 0.32, "decay": 0.12, "mix": 0.045}, "fade": {"out": 0.012}}
+    },
+    {
+      "id": "score", "category": "impact", "variants": 1,
+      "notes": "短鼓应答后，筝和马林巴合奏五度上行，给得分留出独立的听觉标记。",
+      "layers": [
+        {"source": {"type": "instrument", "program": 107, "notes": [[0, 74, 0.13, 108], [0.074, 81, 0.19, 114]]}, "length": 0.37, "gain_db": 0},
+        {"source": {"type": "instrument", "program": 12, "notes": [[0, 62, 0.12, 99], [0.074, 69, 0.17, 98]]}, "length": 0.32, "gain_db": -4},
+        {"source": {"type": "instrument", "program": 116, "notes": [[0, 53, 0.15, 96]]}, "length": 0.22, "gain_db": -5}
+      ],
+      "chain": {"eq": {"low_cut_hz": 85, "high_cut_hz": 8300}, "fade": {"out": 0.018}}
     },
     {
       "id": "pickup_grow", "category": "magic", "variants": 1,

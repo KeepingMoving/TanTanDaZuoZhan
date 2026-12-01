@@ -1,0 +1,89 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://ball/court_skins.webp" id="sheet"]
+
+[sub_resource type="AtlasTexture" id="milk_frog"]
+atlas = ExtResource("sheet")
+region = Rect2(4, 4, 173, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="chubby"]
+atlas = ExtResource("sheet")
+region = Rect2(204, 4, 156, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="bean_bun"]
+atlas = ExtResource("sheet")
+region = Rect2(404, 4, 153, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="whale_girl"]
+atlas = ExtResource("sheet")
+region = Rect2(604, 4, 175, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="doudou"]
+atlas = ExtResource("sheet")
+region = Rect2(804, 4, 124, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="baobao"]
+atlas = ExtResource("sheet")
+region = Rect2(1004, 4, 140, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="haha"]
+atlas = ExtResource("sheet")
+region = Rect2(1204, 4, 192, 178)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="jiji"]
+atlas = ExtResource("sheet")
+region = Rect2(4, 204, 187, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mimi"]
+atlas = ExtResource("sheet")
+region = Rect2(204, 204, 190, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="wawa"]
+atlas = ExtResource("sheet")
+region = Rect2(404, 204, 142, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="milk_mouse"]
+atlas = ExtResource("sheet")
+region = Rect2(604, 204, 177, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="milk_kun"]
+atlas = ExtResource("sheet")
+region = Rect2(804, 204, 173, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="kunkun"]
+atlas = ExtResource("sheet")
+region = Rect2(1004, 204, 152, 192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="daodun"]
+atlas = ExtResource("sheet")
+region = Rect2(1204, 204, 192, 136)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"milk_frog", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("milk_frog")}]},
+{"name": &"chubby", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("chubby")}]},
+{"name": &"bean_bun", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("bean_bun")}]},
+{"name": &"whale_girl", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("whale_girl")}]},
+{"name": &"doudou", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("doudou")}]},
+{"name": &"baobao", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("baobao")}]},
+{"name": &"haha", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("haha")}]},
+{"name": &"jiji", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("jiji")}]},
+{"name": &"mimi", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("mimi")}]},
+{"name": &"wawa", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("wawa")}]},
+{"name": &"milk_mouse", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("milk_mouse")}]},
+{"name": &"milk_kun", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("milk_kun")}]},
+{"name": &"kunkun", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("kunkun")}]},
+{"name": &"daodun", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("daodun")}]}]

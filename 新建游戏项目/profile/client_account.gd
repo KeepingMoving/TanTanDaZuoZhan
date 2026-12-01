@@ -19,6 +19,8 @@ var pending := {}
 var _wire: Wire
 var _key: CryptoKey
 var _binding := false
+var _bind_generation := 0
+var _web_key_callback: JavaScriptObject
 var _last_synced := ""
 var _local_wear := {}
 var _wear_file := ""
@@ -181,20 +183,39 @@ func bind(address: String) -> void:
 	if DirAccess.make_dir_recursive_absolute(_folder()) != OK:
 		_fail("无法创建本机账户目录，请检查存储空间。")
 		return
-	_key = _device_key()
+	if OS.has_feature("web") and not DirAccess.dir_exists_absolute(_file("identity")):
+		var generator := JavaScriptBridge.get_interface("tantanIdentity")
+		if generator != null:
+			if _web_key_callback == null:
+				_web_key_callback = JavaScriptBridge.create_callback(_on_web_key)
+			generator.create(_bind_generation, _web_key_callback)
+			return
+	_finish_bind()
+
+func _on_web_key(args: Array) -> void:
+	if args.size() != 2 or int(args[0]) != _bind_generation or not _binding:
+		return
+	var key := CryptoKey.new()
+	if str(args[1]).is_empty() or key.load_from_string(str(args[1])) != OK:
+		_finish_bind()
+		return
+	_finish_bind(key)
+
+func _finish_bind(generated: CryptoKey = null) -> void:
+	_key = _device_key(generated)
 	if _key == null:
 		_fail("设备凭据无法读取或保存，请检查存储空间；已有账户可从设备备份恢复。")
 		return
 	_wire.send_request("profile_hello", {"public_key": _key.save_to_string(true)})
 
-func _device_key() -> CryptoKey:
+func _device_key(generated: CryptoKey = null) -> CryptoKey:
 	var identity := _file("identity")
 	var key_file := identity.path_join("device.key")
 	if not DirAccess.dir_exists_absolute(identity):
 		# Publish a complete nonempty directory. A second first-launch process
 		# cannot overwrite the winning key when both use the same profile slot.
 		var draft := _file("new_" + _crypto.generate_random_bytes(12).hex_encode())
-		var key := _crypto.generate_rsa(2048)
+		var key := generated if generated != null else _crypto.generate_rsa(2048)
 		if key == null or DirAccess.make_dir_absolute(draft) != OK:
 			return null
 		var draft_key := draft.path_join("device.key")
@@ -212,6 +233,7 @@ func _device_key() -> CryptoKey:
 	return stored
 
 func disconnect_account() -> void:
+	_bind_generation += 1
 	var restore := _binding and endpoint != _last_synced
 	_binding = false
 	online = false

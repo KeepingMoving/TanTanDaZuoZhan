@@ -339,10 +339,10 @@ func _run() -> void:
 	match_info.quick = true
 	match_info.snapshot = {"ready": 3}
 	wire.event_received.emit("match", match_info)
-	var reveal := viewport.get_node_or_null("MatchReveal/MatchFlight") as Control
+	var reveal := viewport.get_node_or_null("MatchReveal/MatchFlight") as Lobby.LobbyPanel.Flight
 	_check(not lobby.is_open() and seen.back() == "play" and reveal != null, "game starts immediately under the exit sweep")
 	if reveal:
-		_check(reveal.mouse_filter == Control.MOUSE_FILTER_IGNORE and not reveal.get_child(0).is_visible_in_tree(),
+		_check(reveal.mouse_filter == Control.MOUSE_FILTER_IGNORE and not reveal._cancel.is_visible_in_tree(),
 				"the departing film cannot intercept touch or keyboard input")
 	await create_timer(0.40).timeout
 	_check(not viewport.has_node("MatchReveal"), "the brief exit sweep releases its overlay")

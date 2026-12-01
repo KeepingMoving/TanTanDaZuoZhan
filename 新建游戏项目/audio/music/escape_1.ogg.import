@@ -14,6 +14,6 @@ dest_files=["res://.godot/imported/escape_1.ogg-6066b86722b51295298695a542892366
 
 loop=false
 loop_offset=0
-bpm=150
+bpm=154
 beat_count=96
 bar_beats=4

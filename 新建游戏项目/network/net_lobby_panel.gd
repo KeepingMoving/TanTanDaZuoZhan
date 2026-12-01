@@ -56,12 +56,6 @@ func _ready() -> void:
 	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_logo)
 	add_child(_card)
-	var bezel := StyleBoxTexture.new()
-	bezel.texture = load("res://network/art/friend_invitation.webp")
-	for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
-		bezel.set_texture_margin(side, 34)
-		bezel.set_content_margin(side, 25 if side in [SIDE_LEFT, SIDE_RIGHT] else 18)
-	_card.add_theme_stylebox_override("panel", bezel)
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 9)
 	_card.add_child(form)
@@ -106,6 +100,13 @@ func present(page: String, data: Dictionary) -> void:
 		_update_flight_cancel(data)
 		_layout()
 		return
+	if not _card.has_theme_stylebox_override("panel"):
+		var bezel := StyleBoxTexture.new()
+		bezel.texture = load("res://network/art/friend_invitation.webp")
+		for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
+			bezel.set_texture_margin(side, 34)
+			bezel.set_content_margin(side, 25 if side in [SIDE_LEFT, SIDE_RIGHT] else 18)
+		_card.add_theme_stylebox_override("panel", bezel)
 	var backdrop_path := CLUB_ART if page in ["room", "join"] else ARENA_ART
 	if not _backdrop.texture or _backdrop.texture.resource_path != backdrop_path:
 		_backdrop.texture = load(backdrop_path)

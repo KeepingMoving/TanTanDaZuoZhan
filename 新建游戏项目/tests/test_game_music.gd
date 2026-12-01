@@ -21,6 +21,7 @@ func _run() -> void:
 				"selecting a mode on the cover keeps the lobby song")
 		if not await _start_trial_from_shop():
 			break
+		_check(game.music.track_index == 1, mode + " opens with its featured arrangement")
 		await _check_playlist(mode)
 		if not await _press_action("暂停") or not await _press_action("返回大厅"):
 			break

@@ -32,6 +32,7 @@ func check(ok: bool, description: String) -> void:
 func _catalog() -> void:
 	var skins := PackedStringArray(["milk_frog", "chubby", "bean_bun", "whale_girl", "doudou", "baobao", "haha", "jiji", "mimi", "wawa", "milk_mouse", "milk_kun", "kunkun", "daodun"])
 	for id in skins:
+		check(BallView.CourtSkins.has_animation(id), "missing court portrait: " + id)
 		if id != Catalog.DEFAULT_SKIN:
 			var path := Catalog.item(id).portrait_path
 			check(not path.is_empty() and not ResourceLoader.has_cached(path), "unseen skin loads on first display: " + id)

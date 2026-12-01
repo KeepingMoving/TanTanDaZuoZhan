@@ -80,7 +80,9 @@ func _draw_track() -> int:
 		choices = [1, 2, 3]
 		previous = _last.get(group, 0)
 		choices.erase(previous)
-	var selected: int = choices.pop_at(_random.randi_range(0, choices.size() - 1))
+	var opening := group != "lobby" and not _last.has(group)
+	var index := 0 if opening else _random.randi_range(0, choices.size() - 1)
+	var selected: int = choices.pop_at(index)
 	if previous != 0:
 		choices.append(previous)
 	_remaining[group] = choices

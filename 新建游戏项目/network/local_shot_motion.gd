@@ -3,8 +3,7 @@ extends RefCounted
 const Court := preload("res://arena/drum_court.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
-const PENDING_HORIZON := 0.16
-const SAMPLE_HORIZON := 0.10
+const SAMPLE_HORIZON := 0.16
 const ACK_TIMEOUT := 0.45
 const CORRECTION_RATE := 14.0
 
@@ -58,7 +57,7 @@ func _rebase(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 	_origin = origin
 	_velocity = velocity
 	_drag = tuning.ice_drag if court.ice else tuning.floor_drag
-	_contact.reset(PENDING_HORIZON if _pending_seq else SAMPLE_HORIZON)
+	_contact.reset(ACK_TIMEOUT if _pending_seq else SAMPLE_HORIZON)
 	if velocity.is_zero_approx():
 		return
 	var radius: float = frame.seats[seat].radius

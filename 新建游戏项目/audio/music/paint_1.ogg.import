@@ -14,6 +14,6 @@ dest_files=["res://.godot/imported/paint_1.ogg-cc5ef33e2b442829a072f944187287e6.
 
 loop=false
 loop_offset=0
-bpm=101
+bpm=132
 beat_count=96
 bar_beats=4

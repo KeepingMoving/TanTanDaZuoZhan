@@ -171,6 +171,12 @@ func _draw() -> void:
 		if g.pulse > 0.0:
 			color.a *= 0.72 + 0.28 * cos(g.age * g.pulse * TAU)
 		var size_px := g.radius * lerpf(1.0, g.end_scale, t * t)
+		if compact and g.glyph == Recipe.Glyph.MIST and not g.glint and g.glow == 0.0:
+			# All trail quads share a texture and transform, so GLES can batch them.
+			draw_set_transform(Vector2.ZERO)
+			var half_extent := Vector2.ONE * size_px * 1.35
+			draw_texture_rect(GLOW_FALLOFF, Rect2(g.at - half_extent, half_extent * 2.0), false, color)
+			continue
 		var gleam := Color(Color.FLORAL_WHITE, color.a * 0.90)
 		draw_set_transform(g.at, g.angle, Vector2.ONE * size_px)
 		if g.glow > 0.0:

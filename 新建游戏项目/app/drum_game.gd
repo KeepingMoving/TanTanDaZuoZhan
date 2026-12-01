@@ -520,7 +520,13 @@ func _frame_court(delta: float, snap: bool) -> void:
 	var center := court.court_size * 0.5
 	var player := court.position_of(viewer)
 	var target := player.clamp(near_limit.min(center), far_limit.max(center))
-	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-8.0 * delta))
+	if handheld and not snap:
+		# Let short reconciliation movements happen within the frame. At speed the
+		# camera catches up sooner so a rebound need not pan the whole court twice.
+		var slack := Vector2.ONE * court.radius_of(viewer) * 0.36
+		target = camera.position.clamp(target - slack, target + slack)
+	var follow_rate := 11.0 if handheld else 8.0
+	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-follow_rate * delta))
 	if handheld:
 		# A boosted launch or a distant respawn can outrun the damped follow.
 		var room := (half_view * 0.85 - Vector2.ONE * court.radius_of(viewer)).max(Vector2.ZERO)

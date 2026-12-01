@@ -82,6 +82,8 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 		var travel := (court.position_of(seat) - origin).dot(direction)
 		if first_motion < 0 and travel > 1.0:
 			first_motion = tick - send_at + 1
+		if mode == "drum" and tick > send_at + 9 and acknowledged < 0 and remote.latest.last_seq[seat] == 0:
+			_check(travel > previous_travel + 0.1, "open lane froze while awaiting acknowledgement")
 		if acknowledged < 0 and remote.latest.last_seq[seat] != 0:
 			acknowledged = tick - send_at + 1
 		if next_aim < 0 and remote.can_aim():

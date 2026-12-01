@@ -15,7 +15,9 @@ const SEAT_COLORS := [Color("#17695f"), Color("#bd5150"), Color("#356da4"),
 	Color("#8360a8"), Color("#9b692a"), Color("#347a47"), Color("#ac537d")]
 const SELF_NAME_COLOR := Color("#71cfff")
 const NAME_OUTLINE := Color("#16304d")
-static var _name_font := SystemFont.new()
+const GameType := preload("res://ui/fonts/game_type.gd")
+const CourtSkins := preload("res://ball/court_skins.tres")
+static var _name_font := GameType.face(700)
 var _name_tag: Label
 var seat := 0
 var online_seat := -1:
@@ -116,9 +118,6 @@ func _sync_name() -> void:
 			_name_tag.hide()
 		return
 	if not _name_tag:
-		if _name_font.font_names.is_empty():
-			_name_font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Droid Sans Fallback"])
-			_name_font.font_weight = 700
 		_name_tag = Label.new()
 		_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -200,7 +199,12 @@ func _effect_in_view(recipe: ToyEffectRecipe, start: Vector2, end: Vector2) -> b
 func _draw() -> void:
 	if _power > 0.0:
 		_draw_arrow()
-	var native_size := _body.portrait.get_size()
+	var portrait: Texture2D
+	if OS.has_feature("web") and not display_name.is_empty() and CourtSkins.has_animation(skin_id):
+		portrait = CourtSkins.get_frame_texture(skin_id, 0)
+	else:
+		portrait = _body.portrait
+	var native_size := portrait.get_size()
 	var body_size := native_size * (2.04 * _radius / maxf(native_size.x, native_size.y))
 	var field_player := not display_name.is_empty()
 	if field_player:
@@ -229,8 +233,8 @@ func _draw() -> void:
 	var portrait_rect := Rect2(-body_size * 0.5, body_size)
 	if field_player:
 		# A narrow silhouette underprint follows the actual skin on wood, ink and ice.
-		draw_texture_rect(_body.portrait, portrait_rect.grow(1.7), false, Color("#1d343dba"))
-	draw_texture_rect(_body.portrait, portrait_rect, false)
+		draw_texture_rect(portrait, portrait_rect.grow(1.7), false, Color("#1d343dba"))
+	draw_texture_rect(portrait, portrait_rect, false)
 	draw_set_transform(Vector2.ZERO)
 	if _cooldown > 0.0:
 		if _mine():

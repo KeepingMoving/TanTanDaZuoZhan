@@ -9,14 +9,34 @@ const Wordmark := preload("res://ui/sky/game_title.png")
 var elapsed := 0.0
 var _lens := ShaderMaterial.new()
 var _cancel := Button.new()
+var _mobile_backdrop: TextureRect
 
 func _init() -> void:
 	name = "MatchFlight"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lens.shader = FlightShader
-	_lens.set_shader_parameter("canyon", load("res://network/art/launch_canyon.webp"))
-	_lens.set_shader_parameter("wordmark", Wordmark)
-	material = _lens
+	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+		_mobile_backdrop = TextureRect.new()
+		_mobile_backdrop.texture = load("res://network/art/launch_canyon_mobile.webp")
+		_mobile_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_mobile_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_mobile_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_mobile_backdrop)
+		_mobile_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var logo := TextureRect.new()
+		logo.texture = Wordmark
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(logo)
+		logo.set_anchor_and_offset(SIDE_LEFT, 0.20, 0)
+		logo.set_anchor_and_offset(SIDE_RIGHT, 0.80, 0)
+		logo.set_anchor_and_offset(SIDE_TOP, 0.30, 0)
+		logo.set_anchor_and_offset(SIDE_BOTTOM, 0.55, 0)
+	else:
+		_lens.shader = FlightShader
+		_lens.set_shader_parameter("canyon", load("res://network/art/launch_canyon.webp"))
+		_lens.set_shader_parameter("wordmark", Wordmark)
+		material = _lens
 	visibility_changed.connect(_on_visibility)
 	resized.connect(_frame)
 
@@ -47,7 +67,9 @@ func cancel_action() -> String:
 	return str(_cancel.name)
 
 func _frame() -> void:
-	if size.x > 0.0 and size.y > 0.0:
+	if _mobile_backdrop:
+		_mobile_backdrop.pivot_offset = size * 0.5
+	elif size.x > 0.0 and size.y > 0.0:
 		_lens.set_shader_parameter("aspect", size.x / size.y)
 
 func place_cancel(bounds: Rect2, factor: float) -> void:
@@ -59,10 +81,14 @@ func _on_visibility() -> void:
 	set_process(is_visible_in_tree())
 	if not is_visible_in_tree():
 		elapsed = 0.0
-		_lens.set_shader_parameter("elapsed", elapsed)
+		if not _mobile_backdrop:
+			_lens.set_shader_parameter("elapsed", elapsed)
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if _mobile_backdrop:
+		_mobile_backdrop.scale = Vector2.ONE * (1.0 + 0.10 * (1.0 - exp(-elapsed)))
+		return
 	_lens.set_shader_parameter("elapsed", elapsed)
 
 func peel_over_game(game: Node, layer_index: int) -> void:
@@ -76,8 +102,12 @@ func peel_over_game(game: Node, layer_index: int) -> void:
 	reparent(overlay, false)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	elapsed = shot_time
-	_lens.set_shader_parameter("elapsed", elapsed)
 	var sweep := create_tween()
+	if _mobile_backdrop:
+		sweep.tween_property(self, "modulate:a", 0.0, 0.30)
+		sweep.tween_callback(overlay.queue_free)
+		return
+	_lens.set_shader_parameter("elapsed", elapsed)
 	sweep.tween_method(func(progress: float) -> void: _lens.set_shader_parameter("departure", progress),
 			0.0, 1.0, 0.30).set_trans(Tween.TRANS_SINE)
 	sweep.tween_callback(overlay.queue_free)
