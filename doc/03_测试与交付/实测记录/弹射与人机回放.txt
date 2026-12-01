@@ -1,0 +1,79 @@
+《弹弹大作战》开发手记配套运行记录　2026-12-01
+Godot 4.7.2 stable；下列四段保留引擎原始输出。
+
+
+一、本次弹射确认回放
+入口 res://tests/test_local_shot_latency.gd
+
+
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ACK_MIN_SPEED_RATIO=0.72628935027032
+LATENCY mode=drum seats=6 own=0 reject=false release_to_motion_ms=16.7 server_seq_seen_ms=216.7 next_aim_ms=800.0 max_backstep=0.00 settled_error=0.00
+LATENCY mode=escape seats=2 own=1 reject=false release_to_motion_ms=16.7 server_seq_seen_ms=216.7 next_aim_ms=800.0 max_backstep=0.00 settled_error=0.00
+LATENCY mode=paint seats=2 own=1 reject=true release_to_motion_ms=16.7 server_seq_seen_ms=216.7 next_aim_ms=216.7 max_backstep=15.13 settled_error=0.00
+LOCAL_SHOT_ERRORS=0
+
+二、11 月 30 日归档的 18 场快排样本
+入口 res://tests/test_quick_bot_balance.gd；座号从 0 起，ranks[1] 为高难补位名次。
+
+
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+QUICK_BOT_SAMPLE {"bump_ticks":[2768,3675,4108,7296,10281],"duration_ticks":10800,"launches":[110,115,102,102,99,106],"map":0,"mode":"drum","ranks":[5,2,3,1,4,6],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1879,2307,4651,8493,9400],"duration_ticks":10800,"launches":[111,118,107,107,107,108],"map":1,"mode":"drum","ranks":[5,1,4,6,3,2],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[3712,5057,5918],"duration_ticks":10800,"launches":[110,111,101,111,115,106],"map":2,"mode":"drum","ranks":[3,6,2,5,4,1],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[1159,2237,4312,5137,5796,6349,6814,8693,9575],"duration_ticks":10800,"launches":[118,120,119,113,116,115],"map":3,"mode":"drum","ranks":[2,1,6,4,3,5],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[2876,3579,6413],"duration_ticks":10800,"launches":[110,120,112,111,109,116],"map":4,"mode":"drum","ranks":[5,1,3,6,2,4],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[3003,4209,6092,9517,10759],"duration_ticks":10800,"launches":[107,116,112,113,109,110],"map":5,"mode":"drum","ranks":[4,2,5,3,6,1],"seed":4817}
+QUICK_BOT_SAMPLE {"bump_ticks":[2446,4450,8483],"duration_ticks":10800,"launches":[142,156,141,139,141,140],"map":0,"mode":"paint","ranks":[6,5,1,2,3,4],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1677,2857,3759,4381,7687,8281,8885],"duration_ticks":10800,"launches":[140,158,141,142,141,142],"map":1,"mode":"paint","ranks":[1,5,4,2,6,3],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[2023,5909,7011],"duration_ticks":10800,"launches":[141,158,141,140,142,141],"map":2,"mode":"paint","ranks":[3,1,5,4,6,2],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[9081,9854,10394],"duration_ticks":10800,"launches":[141,157,140,141,140,141],"map":3,"mode":"paint","ranks":[6,1,3,5,2,4],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[229,2597,4636,9072,10750],"duration_ticks":10800,"launches":[140,157,141,141,141,142],"map":4,"mode":"paint","ranks":[3,2,5,1,4,6],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[4207,5221,8253,9338,10788],"duration_ticks":10800,"launches":[141,158,140,141,141,139],"map":5,"mode":"paint","ranks":[5,1,6,2,4,3],"seed":4817}
+QUICK_BOT_SAMPLE {"bump_ticks":[380,3058,3989],"duration_ticks":5228,"launches":[55,67,57,58,55,60],"map":0,"mode":"escape","ranks":[6,3,2,4,5,1],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1717,2631,3556,4023,4856],"duration_ticks":5384,"launches":[58,70,62,59,59,54],"map":1,"mode":"escape","ranks":[4,2,5,3,1,6],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[591,1294,1734,2238,2662,3812],"duration_ticks":5228,"launches":[60,66,56,56,30,49],"map":2,"mode":"escape","ranks":[1,4,3,2,6,5],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[190,1314,1847,2273,4156],"duration_ticks":5373,"launches":[55,64,60,61,54,54],"map":3,"mode":"escape","ranks":[5,3,2,1,4,6],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[686,2303,2837],"duration_ticks":5092,"launches":[58,63,42,55,44,50],"map":4,"mode":"escape","ranks":[2,3,5,1,6,4],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[421,1223,2194,2766],"duration_ticks":5229,"launches":[36,68,38,41,56,55],"map":5,"mode":"escape","ranks":[6,1,5,4,2,3],"seed":4817}
+QUICK_BOT_BALANCE_ERRORS=0
+
+三、12 月 1 日使用相同入口和种子复跑 18 场
+游戏代码 6336ee4，验收文档提交 a1ad897。
+
+
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+QUICK_BOT_SAMPLE {"bump_ticks":[2768,3675,4108,7296,10281],"duration_ticks":10800,"launches":[110,115,102,102,99,106],"map":0,"mode":"drum","ranks":[5,2,3,1,4,6],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1879,2307,4651,8493,9400],"duration_ticks":10800,"launches":[111,118,107,107,107,108],"map":1,"mode":"drum","ranks":[5,1,4,6,3,2],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[3712,5057,5918],"duration_ticks":10800,"launches":[110,111,101,111,115,106],"map":2,"mode":"drum","ranks":[3,6,2,5,4,1],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[1119,6383,7076,10383],"duration_ticks":10800,"launches":[112,114,117,108,108,115],"map":3,"mode":"drum","ranks":[4,2,4,3,1,6],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[2876,3579,6413],"duration_ticks":10800,"launches":[110,120,112,111,109,116],"map":4,"mode":"drum","ranks":[5,1,3,6,2,4],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[3003,4209,6092,9517,10759],"duration_ticks":10800,"launches":[107,116,112,113,109,110],"map":5,"mode":"drum","ranks":[4,2,5,3,6,1],"seed":4817}
+QUICK_BOT_SAMPLE {"bump_ticks":[2446,4450,8483],"duration_ticks":10800,"launches":[142,156,141,139,141,140],"map":0,"mode":"paint","ranks":[6,5,1,2,3,4],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1677,2857,3759,4381,7687,8281,8885],"duration_ticks":10800,"launches":[140,158,141,142,141,142],"map":1,"mode":"paint","ranks":[1,5,4,2,6,3],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[2023,5909,7011],"duration_ticks":10800,"launches":[141,158,141,140,142,141],"map":2,"mode":"paint","ranks":[3,1,5,4,6,2],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[9081,9854,10394],"duration_ticks":10800,"launches":[141,157,140,141,140,141],"map":3,"mode":"paint","ranks":[6,1,3,5,2,4],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[229,2597,4636,9072,10750],"duration_ticks":10800,"launches":[140,157,141,141,141,142],"map":4,"mode":"paint","ranks":[3,2,5,1,4,6],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[4207,5221,8253,9338,10788],"duration_ticks":10800,"launches":[141,158,140,141,141,139],"map":5,"mode":"paint","ranks":[5,1,6,2,4,3],"seed":4817}
+QUICK_BOT_SAMPLE {"bump_ticks":[380,3058,3989],"duration_ticks":5228,"launches":[55,67,57,58,55,60],"map":0,"mode":"escape","ranks":[6,3,2,4,5,1],"seed":120}
+QUICK_BOT_SAMPLE {"bump_ticks":[1717,2631,3556,4023,4856],"duration_ticks":5384,"launches":[58,70,62,59,59,54],"map":1,"mode":"escape","ranks":[4,2,5,3,1,6],"seed":901}
+QUICK_BOT_SAMPLE {"bump_ticks":[591,1294,1734,2238,2662,3812],"duration_ticks":5228,"launches":[60,66,56,56,30,49],"map":2,"mode":"escape","ranks":[1,4,3,2,6,5],"seed":1700}
+QUICK_BOT_SAMPLE {"bump_ticks":[190,1314,1847,2273,4156],"duration_ticks":5373,"launches":[55,64,60,61,54,54],"map":3,"mode":"escape","ranks":[5,3,2,1,4,6],"seed":2343}
+QUICK_BOT_SAMPLE {"bump_ticks":[686,2303,2837],"duration_ticks":5092,"launches":[58,63,42,55,44,50],"map":4,"mode":"escape","ranks":[2,3,5,1,6,4],"seed":3154}
+QUICK_BOT_SAMPLE {"bump_ticks":[421,1223,2194,2766],"duration_ticks":5229,"launches":[36,68,38,41,56,55],"map":5,"mode":"escape","ranks":[6,1,5,4,2,3],"seed":4817}
+QUICK_BOT_BALANCE_ERRORS=0
+
+四、当前代码下的五角星场地对照
+复用快排脚本的六席和逐步逻辑。两组均在 Hosted 实例初始化后调用 reset_court(2343, 5, 3, scoring_drums) 和 distribute_online_pickups(2343)，然后配置快排人机。布尔值决定是否放置中心鼓，场地自动选择相应的出生点。每组推进到 10,800 步。
+
+
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+STAR_STATE true drums= [(895.9999, 331.52), (1460.48, 762.7444), (1244.868, 1460.48), (547.1322, 1460.48), (331.52, 762.7444), (896.0, 896.0)] first_spawn= (539.2316, 569.1707)
+QUICK_BOT_SAMPLE {"bump_ticks":[1119,6383,7076,10383],"duration_ticks":10800,"launches":[112,114,117,108,108,115],"map":3,"mode":"drum","ranks":[4,2,4,3,1,6],"seed":2343}
+STAR_STATE false drums= [(895.9999, 331.52), (1460.48, 762.7444), (1244.868, 1460.48), (547.1322, 1460.48), (331.52, 762.7444)] first_spawn= (896.0, 896.0)
+QUICK_BOT_SAMPLE {"bump_ticks":[1159,2237,4312,5137,5796,6349,6814,8693,9575],"duration_ticks":10800,"launches":[118,120,119,113,116,115],"map":3,"mode":"drum","ranks":[2,1,6,4,3,5],"seed":2343}
+QUICK_BOT_BALANCE_ERRORS=0
