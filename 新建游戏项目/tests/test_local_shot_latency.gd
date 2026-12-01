@@ -60,6 +60,7 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 	var next_aim := -1
 	var previous_travel := 0.0
 	var backstep := 0.0
+	var min_ack_speed_ratio := 1.0
 	for tick in range(1, 160):
 		if tick == send_at:
 			remote.shoot(direction, 0.42, 0.0, Tuning.cooldown_seconds)
@@ -86,6 +87,9 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 			_check(travel > previous_travel + 0.1, "open lane froze while awaiting acknowledgement")
 		if acknowledged < 0 and remote.latest.last_seq[seat] != 0:
 			acknowledged = tick - send_at + 1
+		if mode == "drum" and acknowledged >= 0 and tick - send_at + 1 < acknowledged + 5:
+			var expected_speed := Tuning.shot_speed(0.42, 0.0) - Tuning.floor_drag * (tick - send_at) * STEP
+			min_ack_speed_ratio = minf(min_ack_speed_ratio, (travel - previous_travel) / (expected_speed * STEP))
 		if next_aim < 0 and remote.can_aim():
 			next_aim = tick - send_at + 1
 		if tick < send_at + 25:
@@ -94,6 +98,9 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 		if acknowledged < 0:
 			_check(remote.latest.seats[seat].launches == 0, mode + " never credits a speculative launch")
 	var error := court.position_of(seat).distance_to(host.court.position_of(seat))
+	if mode == "drum":
+		print("ACK_MIN_SPEED_RATIO=", min_ack_speed_ratio)
+		_check(min_ack_speed_ratio >= 0.70, "confirmed shot keeps its forward speed through the first five acknowledgement frames")
 	print("LATENCY mode=%s seats=%d own=%d reject=%s release_to_motion_ms=%.1f server_seq_seen_ms=%.1f next_aim_ms=%.1f max_backstep=%.2f settled_error=%.2f" %
 			[mode, count, seat, reject, first_motion * STEP * 1000, acknowledged * STEP * 1000, next_aim * STEP * 1000, backstep, error])
 	_check(first_motion == 1 and acknowledged > 10, mode + " local movement before the delayed acknowledgement")
