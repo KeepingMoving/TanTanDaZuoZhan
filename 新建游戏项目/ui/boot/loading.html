@@ -14,7 +14,7 @@
 		#canvas { display: block; outline: none; touch-action: none; }
 		#status {
 			position: fixed; inset: 0; overflow: hidden; isolation: isolate;
-			background: linear-gradient(180deg, transparent 64%, #033b4b99),
+			background: linear-gradient(180deg, transparent 61%, #04425016 72%, #063746b3 92%, #093d4bea),
 				url("boot-arena.webp") center 48% / cover no-repeat, linear-gradient(#49a0bd, #194b5a);
 		}
 		.crest {
@@ -22,48 +22,37 @@
 			width: min(82%, 48vh, 540px); display: grid; justify-items: center;
 		}
 		#status-splash { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 2px #15465c66); }
-		.console {
-			--gold: #fbd28a; --rim: linear-gradient(120deg,#9d662a, #ffefb3 18%,#c99249 42%,#fff3b7 76%,#a36431);
+		.flight {
 			position: absolute; left: 50%; transform: translateX(-50%);
-			bottom: max(env(safe-area-inset-bottom), clamp(24px, 7vh, 84px));
-			width: min(83%, 540px); padding: 2px; border-radius: 14px 14px 26px 26px;
-			background: var(--rim);
-			box-shadow: 0 3px 0 #80582f, 0 5px 0 #093e4f, 0 11px 25px #062c4280;
-		}
-		.console::before, .console::after {
-			content: ""; position: absolute; top: 16px; width: clamp(16px, 3.2vw, 32px); height: 21px; z-index: -1;
-			background: linear-gradient(#fff0bb 0 11%, #b68340 16% 22%, #f1cc7d 23% 43%, #92672f 44% 51%, #cf9c54 52% 72%, #725332 73%);
-			clip-path: polygon(0 0, 100% 14%, 100% 100%, 38% 77%, 60% 64%, 19% 43%, 45% 37%);
-		}
-		.console::before { right: 99.5%; }
-		.console::after { left: 99.5%; transform: scaleX(-1); }
-		.instrument {
-			padding: clamp(13px, 2.2vh, 17px) clamp(22px, 5vw, 38px) 10px;
-			border: 1px solid #184958; border-radius: 12px 12px 23px 23px;
-			background: radial-gradient(ellipse at 50% -90%,#438781 0%,transparent 70%), linear-gradient(180deg,#176372,#124755 53%,#0e3e4f);
-			box-shadow: inset 0 1px #e6fbd580, inset 0 -2px #266771;
+			bottom: max(calc(env(safe-area-inset-bottom) + 16px), clamp(24px, 5.8vh, 68px));
+			width: min(74%, 435px);
 		}
 		.track {
-			--position: 0%; --coin: clamp(48px, 8.5vmin, 62px); --travel: 170ms ease-out;
-			position: relative; display: flex; align-items: center; height: 11px; isolation: isolate;
+			--position: 0%; --coin: clamp(58px, 9.5vmin, 74px); --travel: 170ms ease-out;
+			position: relative; height: 3px; isolation: isolate;
 		}
-		progress {
-			display: block; width: 100%; height: 100%; margin: 0; overflow: hidden; appearance: none;
-			border: 1px solid #e6bb74; border-radius: 9px; background: #0a323c; color: #41d8bf;
-			box-shadow: 0 1px #f4deb161, 0 -1px #092e38;
+		.track::before {
+			content: ""; position: absolute; inset: 1px 0 0;
+			background: repeating-linear-gradient(to right, #ffeabbb3 0 3px, transparent 3px 8px);
+			filter: drop-shadow(0 1px 1px #254855);
 		}
-		progress::-webkit-progress-bar { background: linear-gradient(#082f3c,#154754); }
-		progress::-webkit-progress-value { border-radius: 8px; background: linear-gradient(#eeffee,#69e9c7 42%,#17b498 80%,#248f83); transition: width var(--travel); }
-		progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(#eeffee,#69e9c7 42%,#17b498 80%,#248f83); }
-		.pips { position: absolute; inset: 3px 0; display: flex; justify-content: space-evenly; pointer-events: none; }
-		.pips i { width: 2px; border-radius: 1px; background: #eef8ca66; }
+		.track::after {
+			content: ""; position: absolute; right: -6px; top: -5px; width: 13px; height: 13px;
+			background: #ffe6a1; clip-path: polygon(50% 0,61% 36%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);
+		}
+		progress { position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; }
+		.trail {
+			position: absolute; inset: 0 auto 0 0; width: var(--position); transition: width var(--travel);
+			border-radius: 99px; background: linear-gradient(90deg, #f1b55b44, #ffd37f 40%, #fff5be);
+			box-shadow: 0 0 7px #ffda8666;
+		}
 		.runner {
 			position: absolute; z-index: 1; left: var(--position); bottom: 45%; width: var(--coin); height: var(--coin);
 			transform: translateX(-50%); transition: left var(--travel); pointer-events: none;
 		}
 		.runner::before {
-			content: ""; position: absolute; left: 25%; right: 25%; bottom: -4px; height: 6px; border-radius: 50%;
-			background: #eaffd8; box-shadow: 0 0 7px #a6ffe2; animation: contact 1.16s ease-in-out infinite;
+			content: ""; position: absolute; left: 26%; right: 26%; bottom: -2px; height: 4px; border-radius: 50%;
+			background: #fff1b1; box-shadow: 0 0 6px #ffd76d; animation: contact 1.16s ease-in-out infinite;
 		}
 		#mascot {
 			display: block; width: 100%; height: 100%; object-fit: contain; position: relative;
@@ -76,14 +65,15 @@
 			92% { transform: translateY(-2%) scale(1,1); }
 		}
 		@keyframes contact { 45% { transform: scaleX(.55); opacity: .45; } }
-		.labels { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 6px; line-height: 1.4; }
-		#phase { display: flex; align-items: center; gap: 8px; font-size: clamp(15px,2.1vmin,18px); font-weight: 650; letter-spacing: .09em; }
-		#phase::before {
-			content: ""; width: 10px; height: 14px; background: #ffe19b;
-			clip-path: polygon(50% 0,61% 37%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);
+		.labels {
+			display: flex; align-items: baseline; justify-content: center; gap: .7em; padding-top: clamp(12px,2.3vh,19px);
+			color: #fff9df; line-height: 1.4; text-shadow: 0 1px 4px #073b47;
 		}
-		#percent { font: 700 clamp(17px,2.7vmin,24px)/1.15 system-ui,sans-serif; font-variant-numeric: tabular-nums; color: #ffdd98; }
-		.failure { text-align: center; }
+		#phase { font-size: clamp(15px,2.3vmin,19px); font-weight: 650; letter-spacing: .1em; }
+		#percent { font: 620 clamp(15px,2.4vmin,20px)/1.25 system-ui,sans-serif; font-variant-numeric: tabular-nums; color: #ffe5a1; }
+		#percent:not(:empty)::before { content: ""; display: inline-block; width: 3px; height: 3px; border-radius: 50%; background: currentColor; margin: 0 .7em .22em 0; opacity: .7; }
+		#percent:empty { display: none; }
+		.failure { text-align: center; text-shadow: 0 1px 4px #073b47; }
 		.failure p { margin: 0 0 9px; font-size: 15px; line-height: 1.5; }
 		.failure button { border: 1px solid #ffe9a9; border-radius: 24px; padding: 7px 21px; color: #41321c; font: 700 15px system-ui,sans-serif; background: linear-gradient(#fff4ce,#f3bd62); cursor: pointer; }
 		.failure button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
@@ -91,9 +81,9 @@
 		@media (orientation: portrait) { .crest { top: max(env(safe-area-inset-top), 10%); width: min(86%, 475px); } }
 		@media (max-height: 430px) and (orientation: landscape) {
 			.crest { top: max(env(safe-area-inset-top), 3%); width: min(39vw, 70vh); }
-			.console { bottom: max(env(safe-area-inset-bottom), 4%); width: min(64%, 460px); }
-			.instrument { padding-top: 10px; padding-bottom: 5px; }
-			.track { --coin: 43px; height: 9px; }
+			.flight { bottom: max(calc(env(safe-area-inset-bottom) + 6px), 4%); width: min(48%, 360px); }
+			.track { --coin: 47px; }
+			.labels { padding-top: 8px; }
 		}
 		@media (prefers-reduced-motion: reduce) { .track { --travel: 0s; } #mascot, .runner::before { animation: none; } }
 	</style>
@@ -103,12 +93,12 @@
 	<canvas id="canvas" aria-label="弹弹大作战"></canvas>
 	<main id="status">
 		<div class="crest"><img id="status-splash" src="$GODOT_SPLASH" width="640" height="232" alt="弹弹大作战"></div>
-		<div class="console"><div class="instrument">
+		<div class="flight">
 			<div id="readout">
 				<div class="track">
 					<progress id="status-progress" aria-label="加载进度" max="100"></progress>
-					<div class="pips" aria-hidden="true"><i></i><i></i><i></i></div>
-					<div class="runner"><img id="mascot" src="boot-bean-bun.webp" width="96" height="96" alt="豆包"></div>
+					<div class="trail" aria-hidden="true"></div>
+					<div class="runner"><img id="mascot" width="96" height="96" alt="奶蛙"></div>
 				</div>
 				<div class="labels"><span id="phase" role="status">加载中</span><span id="percent"></span></div>
 			</div>
@@ -116,10 +106,12 @@
 				<p id="reason"></p><button id="retry" type="button">重新加载</button>
 			</div>
 			<noscript>请开启 JavaScript 后重新打开游戏。</noscript>
-		</div></div>
+		</div>
 	</main>
 	<script>
 		const splash = document.getElementById('status');
+		const gameIcon = document.querySelector('link[rel="icon"]');
+		if (gameIcon) document.getElementById('mascot').src = gameIcon.href;
 		const percent = document.getElementById('percent');
 		const progress = document.getElementById('status-progress');
 		const track = document.querySelector('.track');

@@ -14,7 +14,7 @@ WEB_FILES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png",
     "index.icon.png", "index.apple-touch-icon.png", "index.audio.worklet.js",
     "index.audio.position.worklet.js",
-    "boot-arena.webp", "boot-bean-bun.webp",
+    "boot-arena.webp",
 }
 
 
@@ -30,8 +30,10 @@ def add_file(archive, source, name, mode):
 
 def bundle(web, server, engine, output):
     required = {"index.html", "index.js", "index.wasm", "index.pck",
-                "boot-arena.webp", "boot-bean-bun.webp"}
+                "boot-arena.webp", "index.icon.png"}
     found = {path.name for path in web.iterdir()}
+    # Godot keeps obsolete sidecars when exporting over a previous release.
+    found.discard("boot-bean-bun.webp")
     if required - found or found - WEB_FILES:
         raise ValueError(f"Web export missing {sorted(required - found)}, unexpected {sorted(found - WEB_FILES)}")
     output.parent.mkdir(parents=True, exist_ok=True)
