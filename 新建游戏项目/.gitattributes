@@ -1,2 +1,5 @@
 # Normalize EOL for all files that Git considers text files.
 * text=auto eol=lf
+
+# 保留上游字体许可证的原始字节与行末空格。
+ui/fonts/ARPHICPL.TXT -text whitespace=-trailing-space

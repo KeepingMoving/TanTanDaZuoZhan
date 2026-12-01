@@ -3,8 +3,7 @@ extends Control
 signal skip_requested
 
 const LessonStyle := preload("res://tutorial/lesson_style.gd")
-const FACE := preload("res://ui/fonts/CoachKuaile.woff")
-const FALLBACK := preload("res://ui/fonts/NotoSansSC-Regular.woff")
+const FACE := preload("res://tutorial/CoachKai.woff")
 const PLATE := preload("res://ui/match/score_porcelain.webp")
 # 瓷牌原画为 640 × 210。花边内圈及各枚图章的可见画心均以原画像素定位。
 const MEDALLION_CENTER := Vector2(119, 101)
@@ -28,19 +27,16 @@ var _elapsed := 1.0
 var _successful := false
 var _hint := Label.new()
 var _skip := Button.new()
-var _face := FontVariation.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_face.base_font = FACE
-	_face.fallbacks = [FALLBACK]
 	_hint.name = "CoachHint"
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.add_theme_font_override("font", _face)
+	_hint.add_theme_font_override("font", FACE)
 	_hint.add_theme_color_override("font_color", style.lettering)
 	_hint.add_theme_constant_override("line_spacing", 1)
 	_hint.clip_text = true
@@ -49,7 +45,7 @@ func _ready() -> void:
 	_skip.text = "跳过"
 	_skip.accessibility_name = "跳过当前教学"
 	_skip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_skip.add_theme_font_override("font", _face)
+	_skip.add_theme_font_override("font", FACE)
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var skin := StyleBoxFlat.new()
 		skin.bg_color = Color("#fff7e1")
@@ -156,7 +152,7 @@ func _fit_hint() -> void:
 		return
 	var preferred := maxi(16, roundi(style.hint_size * _unit))
 	var room := _hint.size - Vector2.ONE
-	var natural_width := _face.get_string_size(_hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, preferred).x
+	var natural_width := FACE.get_string_size(_hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, preferred).x
 	var single := mini(preferred, floori(preferred * room.x / maxf(natural_width, 1.0)))
 	var font_size := single if single >= ceili(preferred * 0.80) else preferred
 	_hint.add_theme_font_size_override("font_size", font_size)

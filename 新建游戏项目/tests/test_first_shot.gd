@@ -24,6 +24,7 @@ func _run() -> void:
 	_check(not game.coach.visible, "countdown keeps the playfield clear")
 	game.coach.observe(host.snapshot())
 	_check(game.coach.phase == Coach.Phase.BASIC, "new guest gets the gesture")
+	await _check_coach_type()
 	host.submit_shot(0, Vector2.RIGHT, 1, 0)
 	host.rules.advance_tick()
 	game.coach.observe(host.snapshot())
@@ -72,6 +73,41 @@ func _run() -> void:
 		printerr("FAIL ", error)
 	print("FIRST_SHOT_ERRORS=", errors.size())
 	quit(0 if errors.is_empty() else 1)
+
+func _check_coach_type() -> void:
+	var coach := game.coach
+	var overlay := coach._overlay
+	var hint := overlay._hint
+	var skip := overlay._skip
+	var face := hint.get_theme_font("font")
+	_check(face == skip.get_theme_font("font") and face.get_font_name() == "Tantan Coach Kai",
+		"tutorial captions and Skip use the bundled Kai font")
+
+	var captions: Array[String] = [hint.text]
+	coach.aim(1.0)
+	captions.append(hint.text)
+	coach.aim(0.0)
+	_advance_cue(ceili(coach.style.help_delay) + 1)
+	captions.append(hint.text)
+	_check(captions[0] != captions[1] and captions[0] != captions[2] and captions[1] != captions[2],
+		"basic, drag and assisted prompts are all exercised")
+	for mode: String in Coach.COPY:
+		captions.append_array(Coach.COPY[mode])
+	var glyphs := skip.text + "".join(captions)
+	for i in glyphs.length():
+		_check(face.has_char(glyphs.unicode_at(i)), "Kai glyph for " + glyphs[i])
+
+	var original_size := root.size
+	for extent: Vector2i in [Vector2i(320, 568), Vector2i(390, 844), Vector2i(640, 360)]:
+		await _resize_window(extent)
+		for caption in captions:
+			overlay.set_hint(caption)
+			_check(hint.get_line_count() > 0 and hint.get_visible_line_count() == hint.get_line_count(),
+				"complete caption at %s: %s" % [extent, caption])
+		var text_size := face.get_string_size(skip.text, HORIZONTAL_ALIGNMENT_LEFT, -1, skip.get_theme_font_size("font_size"))
+		_check(Rect2(Vector2.ZERO, overlay.size).encloses(skip.get_rect()) and skip.size.x >= text_size.x and skip.size.y >= text_size.y,
+			"Skip text and button fit at %s" % extent)
+	await _resize_window(original_size)
 
 func _advance_cue(seconds: int) -> void:
 	for tick in seconds * 60:
