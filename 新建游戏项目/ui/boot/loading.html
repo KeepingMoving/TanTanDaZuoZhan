@@ -13,6 +13,20 @@
 		body { background: #105d72; color: #fff7dc; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
 		#canvas, #status { position: fixed; left: var(--game-left, 0px); top: var(--game-top, 0px); width: var(--game-width, 100%); height: var(--game-height, 100%); }
 		#canvas { display: block; border: 0; outline: none; touch-action: none; }
+		#game-fullscreen {
+			position: fixed; z-index: 1; box-sizing: border-box; width: 44px; height: 44px;
+			top: calc(var(--game-top, 0px) + max(2px, env(safe-area-inset-top)));
+			left: calc(var(--game-left, 0px) + var(--game-width, 100%) - 44px - max(2px, env(safe-area-inset-right)));
+			display: grid; place-items: center; padding: 0; border: none; background: transparent;
+			color: #165968; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+		}
+		#game-fullscreen svg {
+			width: 30px; height: 30px; padding: 6px; border: 1px solid #faefd0;
+			border-radius: 50%; background: #fff8dded; box-shadow: 0 2px 0 #187c9070;
+		}
+		#game-fullscreen:active svg { transform: translateY(1px); }
+		#game-fullscreen:focus-visible { outline: 2px solid #154a5a; outline-offset: -4px; border-radius: 50%; }
+		#game-fullscreen[aria-pressed="false"] .collapse, #game-fullscreen[aria-pressed="true"] .expand { display: none; }
 		#status {
 			overflow: hidden; isolation: isolate;
 			background: linear-gradient(180deg, transparent 61%, #04425016 72%, #063746b3 92%, #093d4bea),
@@ -92,6 +106,12 @@
 </head>
 <body>
 	<canvas id="canvas" aria-label="弹弹大作战"></canvas>
+	<button id="game-fullscreen" type="button" aria-label="全屏游玩" aria-pressed="false" hidden>
+		<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+			<path class="expand" d="M7 3H3v4m10-4h4v4M3 13v4h4m6 0h4v-4"/>
+			<path class="collapse" d="M3 7h4V3m10 4h-4V3M7 17v-4H3m10 4v-4h4"/>
+		</svg>
+	</button>
 	<main id="status">
 		<div class="crest"><img id="status-splash" src="$GODOT_SPLASH" width="640" height="232" alt="弹弹大作战"></div>
 		<div class="flight">

@@ -262,6 +262,9 @@ func _build_card() -> void:
 	_home_title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_home_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_child(_home_title)
+	if OS.has_feature("web"):
+		_home_title.visibility_changed.connect(_sync_web_home)
+		_sync_web_home()
 	_art = _panel(_menu, MINT, 16)
 	_stage_material.shader = MatchSheet.Ticket
 	_stage_material.set_shader_parameter("portrait_stage", true)
@@ -392,6 +395,9 @@ func _button_face(fill: Color, edge: Color, depth: int) -> StyleBoxFlat:
 func set_nickname(value: String, save_failed := false) -> void:
 	_nickname = value
 	_tag.set_value(value, save_failed)
+
+func _sync_web_home() -> void:
+	JavaScriptBridge.eval("window.tantanSetHomeVisible?.(%s)" % str(_home_title.is_visible_in_tree()))
 
 func set_personal_best(value: int) -> void:
 	_postcard.best_badge.set_personal_best(value)
