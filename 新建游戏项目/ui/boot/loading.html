@@ -3,92 +3,132 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-	<meta name="theme-color" content="#c3f0ea">
+	<meta name="theme-color" content="#125667">
 	<title>$GODOT_PROJECT_NAME</title>
+	<link rel="preload" as="image" href="boot-arena.webp" fetchpriority="high">
 	<link rel="preload" as="image" href="$GODOT_SPLASH">
 	<style>
 		* { box-sizing: border-box; }
 		html, body, #canvas { width: 100%; height: 100%; margin: 0; border: 0; }
-		body { overflow: hidden; background: #c3f0ea; color: #174e50; font-family: system-ui, sans-serif; }
+		body { background: #105d72; color: #fff7dc; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
 		#canvas { display: block; outline: none; touch-action: none; }
 		#status {
-			position: fixed; inset: 0; display: grid; place-items: center; isolation: isolate; overflow: hidden;
-			padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
-			background: radial-gradient(ellipse at 50% 58%, #fcfff2 0%, #e1faed 34%, transparent 63%),
-				linear-gradient(155deg, #8be1de 0%, #bcece7 42%, #ffeac6 100%);
+			position: fixed; inset: 0; overflow: hidden; isolation: isolate;
+			background: linear-gradient(180deg, transparent 64%, #033b4b99),
+				url("boot-arena.webp") center 48% / cover no-repeat, linear-gradient(#49a0bd, #194b5a);
 		}
-		#status::before, #status::after {
-			content: ''; position: absolute; z-index: -1; width: max(65vw, 440px); aspect-ratio: 1;
-			border: 1px solid #ffffffb5; border-radius: 50%;
-			box-shadow: 0 0 0 7px #fff4, 0 0 0 13px #e5a85338, 0 0 0 20px #fff5;
+		.crest {
+			position: absolute; top: max(env(safe-area-inset-top), 6%); left: 50%; transform: translateX(-50%);
+			width: min(82%, 48vh, 540px); display: grid; justify-items: center;
 		}
-		#status::before { left: -40%; top: -56%; }
-		#status::after { right: -47%; bottom: -50%; }
-		.boot-card { width: min(88vw, 490px); display: grid; justify-items: center; align-content: center; }
-		#status-splash { display: block; width: min(100%, 450px); height: auto; }
-		.stage { position: relative; width: clamp(100px, 25vmin, 166px); aspect-ratio: 1.1; margin: 12px 0 24px; }
-		.stage::before, .stage::after {
-			content: ''; position: absolute; left: 9%; bottom: 0; width: 82%; height: 19%; border-radius: 50%;
+		#status-splash { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 2px #15465c66); }
+		.console {
+			--gold: #fbd28a; --rim: linear-gradient(120deg,#9d662a, #ffefb3 18%,#c99249 42%,#fff3b7 76%,#a36431);
+			position: absolute; left: 50%; transform: translateX(-50%);
+			bottom: max(env(safe-area-inset-bottom), clamp(24px, 7vh, 84px));
+			width: min(83%, 540px); padding: 2px; border-radius: 14px 14px 26px 26px;
+			background: var(--rim);
+			box-shadow: 0 3px 0 #80582f, 0 5px 0 #093e4f, 0 11px 25px #062c4280;
 		}
-		.stage::before { background: #09979a; box-shadow: 0 5px 0 #086b73; }
-		.stage::after { bottom: 4%; background: radial-gradient(ellipse, #ded4a0 8%, #ffedb4 48%, #fff9d9 65%, #e4ab5e 70%); }
-		#mascot { position: absolute; z-index: 1; width: 87%; height: auto; left: 6.5%; bottom: 8%; transform-origin: 50% 95%; animation: rebound 1.45s infinite; }
-		@keyframes rebound {
-			0%, 100% { transform: translateY(0) scale(1.04, .96); animation-timing-function: ease-out; }
-			43% { transform: translateY(-16%) rotate(-4deg); animation-timing-function: ease-in; }
-			82% { transform: translateY(0) scale(.99, 1.01); }
+		.console::before, .console::after {
+			content: ""; position: absolute; top: 16px; width: clamp(16px, 3.2vw, 32px); height: 21px; z-index: -1;
+			background: linear-gradient(#fff0bb 0 11%, #b68340 16% 22%, #f1cc7d 23% 43%, #92672f 44% 51%, #cf9c54 52% 72%, #725332 73%);
+			clip-path: polygon(0 0, 100% 14%, 100% 100%, 38% 77%, 60% 64%, 19% 43%, 45% 37%);
 		}
-		.readout { width: min(72%, 260px); font-size: 14px; line-height: 1.5; font-weight: 650; }
-		.labels { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-		#percent { color: #246d6c; font-variant-numeric: tabular-nums; }
-		progress { display: block; appearance: none; width: 100%; height: 9px; margin-top: 7px; border: 1px solid #6aaba2; border-radius: 12px; overflow: hidden; background: #f6fff6; color: #11a9a1; }
-		progress::-webkit-progress-bar { background: #f6fff6; border-radius: 12px; }
-		progress::-webkit-progress-value { background: linear-gradient(90deg, #14989c, #40d9b7); border-radius: 12px; }
-		progress::-moz-progress-bar { background: #11a9a1; border-radius: 12px; }
-		.failure { max-width: 100%; text-align: center; }
-		.failure p { margin: 0 0 12px; font-size: 15px; line-height: 1.5; }
-		.failure button { padding: 9px 24px; border-radius: 999px; border: 1px solid #08646b; background: #087c7d; color: white; font: inherit; font-weight: bold; cursor: pointer; }
+		.console::before { right: 99.5%; }
+		.console::after { left: 99.5%; transform: scaleX(-1); }
+		.instrument {
+			padding: clamp(13px, 2.2vh, 17px) clamp(22px, 5vw, 38px) 10px;
+			border: 1px solid #184958; border-radius: 12px 12px 23px 23px;
+			background: radial-gradient(ellipse at 50% -90%,#438781 0%,transparent 70%), linear-gradient(180deg,#176372,#124755 53%,#0e3e4f);
+			box-shadow: inset 0 1px #e6fbd580, inset 0 -2px #266771;
+		}
+		.track {
+			--position: 0%; --coin: clamp(48px, 8.5vmin, 62px); --travel: 170ms ease-out;
+			position: relative; display: flex; align-items: center; height: 11px; isolation: isolate;
+		}
+		progress {
+			display: block; width: 100%; height: 100%; margin: 0; overflow: hidden; appearance: none;
+			border: 1px solid #e6bb74; border-radius: 9px; background: #0a323c; color: #41d8bf;
+			box-shadow: 0 1px #f4deb161, 0 -1px #092e38;
+		}
+		progress::-webkit-progress-bar { background: linear-gradient(#082f3c,#154754); }
+		progress::-webkit-progress-value { border-radius: 8px; background: linear-gradient(#eeffee,#69e9c7 42%,#17b498 80%,#248f83); transition: width var(--travel); }
+		progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(#eeffee,#69e9c7 42%,#17b498 80%,#248f83); }
+		.pips { position: absolute; inset: 3px 0; display: flex; justify-content: space-evenly; pointer-events: none; }
+		.pips i { width: 2px; border-radius: 1px; background: #eef8ca66; }
+		.runner {
+			position: absolute; z-index: 1; left: var(--position); bottom: 45%; width: var(--coin); height: var(--coin);
+			transform: translateX(-50%); transition: left var(--travel); pointer-events: none;
+		}
+		.runner::before {
+			content: ""; position: absolute; left: 25%; right: 25%; bottom: -4px; height: 6px; border-radius: 50%;
+			background: #eaffd8; box-shadow: 0 0 7px #a6ffe2; animation: contact 1.16s ease-in-out infinite;
+		}
+		#mascot {
+			display: block; width: 100%; height: 100%; object-fit: contain; position: relative;
+			transform-origin: 50% 95%; filter: drop-shadow(0 1px 1px #643b23); animation: hop 1.16s infinite;
+		}
+		@keyframes hop {
+			0%, 100% { transform: translateY(0) scale(1.05,.95); animation-timing-function: cubic-bezier(.16,.65,.31,1); }
+			46% { transform: translateY(-32%) rotate(-5deg); animation-timing-function: cubic-bezier(.52,.05,.86,.53); }
+			85% { transform: translateY(0) rotate(2deg) scale(1.07,.93); }
+			92% { transform: translateY(-2%) scale(1,1); }
+		}
+		@keyframes contact { 45% { transform: scaleX(.55); opacity: .45; } }
+		.labels { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 6px; line-height: 1.4; }
+		#phase { display: flex; align-items: center; gap: 8px; font-size: clamp(15px,2.1vmin,18px); font-weight: 650; letter-spacing: .09em; }
+		#phase::before {
+			content: ""; width: 10px; height: 14px; background: #ffe19b;
+			clip-path: polygon(50% 0,61% 37%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);
+		}
+		#percent { font: 700 clamp(17px,2.7vmin,24px)/1.15 system-ui,sans-serif; font-variant-numeric: tabular-nums; color: #ffdd98; }
+		.failure { text-align: center; }
+		.failure p { margin: 0 0 9px; font-size: 15px; line-height: 1.5; }
+		.failure button { border: 1px solid #ffe9a9; border-radius: 24px; padding: 7px 21px; color: #41321c; font: 700 15px system-ui,sans-serif; background: linear-gradient(#fff4ce,#f3bd62); cursor: pointer; }
+		.failure button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 		[hidden] { display: none !important; }
-		@media (max-height: 430px) {
-			#status-splash { width: min(61vw, 290px); }
-			.stage { width: 84px; margin: 3px 0 10px; }
+		@media (orientation: portrait) { .crest { top: max(env(safe-area-inset-top), 10%); width: min(86%, 475px); } }
+		@media (max-height: 430px) and (orientation: landscape) {
+			.crest { top: max(env(safe-area-inset-top), 3%); width: min(39vw, 70vh); }
+			.console { bottom: max(env(safe-area-inset-bottom), 4%); width: min(64%, 460px); }
+			.instrument { padding-top: 10px; padding-bottom: 5px; }
+			.track { --coin: 43px; height: 9px; }
 		}
-		@media (prefers-reduced-motion: reduce) { #mascot { animation: none; } }
+		@media (prefers-reduced-motion: reduce) { .track { --travel: 0s; } #mascot, .runner::before { animation: none; } }
 	</style>
 	$GODOT_HEAD_INCLUDE
 </head>
 <body>
 	<canvas id="canvas" aria-label="弹弹大作战"></canvas>
 	<main id="status">
-		<div class="boot-card">
-			<img id="status-splash" src="$GODOT_SPLASH" width="640" height="232" alt="弹弹大作战">
-			<div class="stage" aria-hidden="true"><img id="mascot" width="256" height="256" alt=""></div>
-			<div class="readout" id="readout">
-				<div class="labels"><span id="phase" role="status">正在打开游戏</span><span id="percent"></span></div>
-				<progress id="status-progress" aria-label="下载进度"></progress>
+		<div class="crest"><img id="status-splash" src="$GODOT_SPLASH" width="640" height="232" alt="弹弹大作战"></div>
+		<div class="console"><div class="instrument">
+			<div id="readout">
+				<div class="track">
+					<progress id="status-progress" aria-label="加载进度" max="100"></progress>
+					<div class="pips" aria-hidden="true"><i></i><i></i><i></i></div>
+					<div class="runner"><img id="mascot" src="boot-bean-bun.webp" width="96" height="96" alt="豆包"></div>
+				</div>
+				<div class="labels"><span id="phase" role="status">加载中</span><span id="percent"></span></div>
 			</div>
 			<div class="failure" id="failure" role="alert" hidden>
 				<p id="reason"></p><button id="retry" type="button">重新加载</button>
 			</div>
 			<noscript>请开启 JavaScript 后重新打开游戏。</noscript>
-		</div>
+		</div></div>
 	</main>
 	<script>
-		const icon = document.querySelector('link[rel="icon"]');
-		if (icon) document.getElementById('mascot').src = icon.href;
 		const splash = document.getElementById('status');
-		const phase = document.getElementById('phase');
 		const percent = document.getElementById('percent');
 		const progress = document.getElementById('status-progress');
-		const failure = document.getElementById('failure');
+		const track = document.querySelector('.track');
 		function reportFailure(message) {
 			document.getElementById('readout').hidden = true;
 			document.getElementById('reason').textContent = message;
-			failure.hidden = false;
-			document.getElementById('mascot').style.animation = 'none';
+			document.getElementById('failure').hidden = false;
 		}
 		document.getElementById('retry').onclick = () => location.reload();
-		// The actual lobby signals after its first draw, including on a warm cache.
 		window.addEventListener('tantan-lobby-drawn', () => splash.remove(), {once: true});
 	</script>
 	<script src="$GODOT_URL" defer></script>
@@ -99,13 +139,14 @@
 			if (!total) {
 				progress.removeAttribute('value');
 				percent.textContent = '';
+				track.style.removeProperty('--position');
 				return;
 			}
-			const value = Math.min(100, Math.floor(100 * current / total));
-			progress.max = 100;
-			if (progress.value !== value || !progress.hasAttribute('value')) progress.value = value;
+			const value = Math.max(0, Math.min(100, Math.floor(100 * current / total)));
+			if (progress.hasAttribute('value') && progress.value === value) return;
+			progress.value = value;
+			track.style.setProperty('--position', value + '%');
 			percent.textContent = value + '%';
-			phase.textContent = current < total ? '正在下载游戏' : '正在布置球场';
 		}
 		async function start() {
 			if (typeof Engine === 'undefined') {

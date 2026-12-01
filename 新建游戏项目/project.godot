@@ -30,7 +30,7 @@ window/handheld/orientation=0
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/vfx_studio/plugin.cfg")
+enabled=PackedStringArray("res://addons/vfx_studio/plugin.cfg", "res://addons/web_boot_files/plugin.cfg")
 
 [gui]
 

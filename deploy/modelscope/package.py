@@ -14,6 +14,7 @@ WEB_FILES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png",
     "index.icon.png", "index.apple-touch-icon.png", "index.audio.worklet.js",
     "index.audio.position.worklet.js",
+    "boot-arena.webp", "boot-bean-bun.webp",
 }
 
 
@@ -28,7 +29,8 @@ def add_file(archive, source, name, mode):
 
 
 def bundle(web, server, engine, output):
-    required = {"index.html", "index.js", "index.wasm", "index.pck"}
+    required = {"index.html", "index.js", "index.wasm", "index.pck",
+                "boot-arena.webp", "boot-bean-bun.webp"}
     found = {path.name for path in web.iterdir()}
     if required - found or found - WEB_FILES:
         raise ValueError(f"Web export missing {sorted(required - found)}, unexpected {sorted(found - WEB_FILES)}")
