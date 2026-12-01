@@ -58,6 +58,7 @@ func _catalog() -> void:
 	check(Catalog.starter_ids() == ["milk_frog", "chubby", "bean_bun", "basic", "tap"], "starter grants")
 	check(Catalog.item("basic").price == 0 and Catalog.item("stars").price == 80, "trail prices")
 	var atlas_paths := {}
+	var court_sheet := Image.load_from_file(ProjectSettings.globalize_path("res://ball/court_skins.webp"))
 	for id in skins:
 		var product := Catalog.item(id)
 		if product == null:
@@ -75,6 +76,25 @@ func _catalog() -> void:
 			var size := portrait.atlas.get_size()
 			check(minf(size.x, size.y) > 0 and maxf(size.x, size.y) == 512, "mobile texture import %s" % id)
 		check(portrait.region.has_area() and Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region), "atlas bounds %s" % id)
+		var frame := BallView.CourtSkins.get_frame_texture(id, 0) as AtlasTexture
+		if frame == null or court_sheet == null:
+			check(false, "missing court image " + id)
+			continue
+		var original := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if original == null:
+			check(false, "missing original skin " + id)
+			continue
+		var imported := Vector2i(portrait.atlas.get_size())
+		original.resize(imported.x, imported.y, Image.INTERPOLATE_LANCZOS)
+		var reference := original.get_region(Rect2i(portrait.region))
+		var court := court_sheet.get_region(Rect2i(frame.region))
+		# Compare both silhouette and painted pixels, ignoring transparent RGB.
+		for image: Image in [reference, court]:
+			image.convert(Image.FORMAT_RGBA8)
+			image.premultiply_alpha()
+			image.resize(32, 32, Image.INTERPOLATE_LANCZOS)
+		var error: float = reference.compute_image_metrics(court, false)["mean"]
+		check(error < 3.0, "court portrait differs from shop art %s (mean error %.2f/255)" % [id, error])
 	check(Catalog.finish_reward == 20, "configured completion reward")
 
 func _bot_skin_draw() -> void:

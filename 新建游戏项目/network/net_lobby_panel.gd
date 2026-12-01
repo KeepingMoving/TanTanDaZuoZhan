@@ -543,6 +543,8 @@ func _layout() -> void:
 	_logo.size = LOGO_SIZE
 	_logo.scale = Vector2.ONE * factor * logo_fit
 	_logo.position = bounds.position + logo_inset * factor
+	if not wide:
+		_logo.position.x = bounds.get_center().x - _logo.size.x * _logo.scale.x * 0.5
 	var card_top := margin if wide else logo_inset.y + LOGO_SIZE.y * logo_fit + margin
 	_card.scale = Vector2.ONE * factor
 	var footer_height := _footer.get_combined_minimum_size().y + 9.0 if _footer.visible else 0.0

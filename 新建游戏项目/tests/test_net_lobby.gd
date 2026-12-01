@@ -51,6 +51,7 @@ func _run() -> void:
 	if capture_dir.is_empty():
 		viewport = SubViewport.new()
 		root.add_child(viewport)
+	await _check_touch_queue_title(viewport)
 	viewport.add_child(wire)
 	viewport.add_child(lobby)
 	lobby.configure(wire)
@@ -198,6 +199,9 @@ func _run() -> void:
 		_check(logo.visible and logo.size.is_equal_approx(Vector2(316, 112)), "double-size lobby logo at %s" % size_to_test)
 		_check(frame.encloses(logo.get_global_rect()) and not logo.get_global_rect().intersects(lobby._panel._card.get_global_rect()),
 				"lobby logo stays clear of room controls at %s" % size_to_test)
+		if size_to_test.y > size_to_test.x:
+			_check(absf(logo.get_global_rect().get_center().x - frame.get_center().x) < 1.0,
+					"portrait lobby logo is centered over the form")
 		for key: String in ["start", "copy", "leave"]:
 			var action_button := lobby._panel.find_child(key, true, false) as Button
 			_check(frame.encloses(action_button.get_global_rect()), "room action clipped: %s at %s" % [key, size_to_test])
@@ -384,6 +388,20 @@ func _run() -> void:
 	await process_frame
 	print("NET_LOBBY failures=", failures)
 	quit(1 if failures else 0)
+
+func _check_touch_queue_title(viewport: Viewport) -> void:
+	var original_size: Vector2i = viewport.get("size")
+	var mobile := Lobby.LobbyPanel.Flight.new(true)
+	viewport.add_child(mobile)
+	var title := mobile.get_node("MatchTitle") as TextureRect
+	for shape in [Vector2i(360, 670), Vector2i(390, 844), Vector2i(844, 390)]:
+		viewport.set("size", shape)
+		await process_frame
+		_check(title.get_global_rect().get_center().distance_to(mobile.get_global_rect().get_center()) <= 1.0,
+				"touch matchmaking wordmark stays centered at %s" % shape)
+		await _capture("touch_queue_%dx%d" % [shape.x, shape.y])
+	mobile.free()
+	viewport.set("size", original_size)
 
 func _capture(name: String) -> void:
 	if not capture_dir.is_empty():

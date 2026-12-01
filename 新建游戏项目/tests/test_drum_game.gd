@@ -233,7 +233,18 @@ func _test_competitions() -> void:
 		_touch(finger, true)
 		_touch(finger - Vector2.RIGHT * root.get_visible_rect().size.y * 0.22, false)
 		_check(game.round_state.has_launched, "human input failed with six bots present")
-		for i in 90:
+		_touch(finger, true)
+		_touch(finger - Vector2.RIGHT * root.get_visible_rect().size.y * 0.22, false)
+		_check(game.round_state.seats[0].launches == 1, "releasing during cooldown must not queue a launch")
+		for i in 44:
+			game._physics_process(STEP)
+		_touch(finger, true)
+		_check(game.sling.is_dragging(), "a touch starting late in cooldown should retain its anchor")
+		for i in 6:
+			game._physics_process(STEP)
+		_touch(finger - Vector2.RIGHT * root.get_visible_rect().size.y * 0.22, false)
+		_check(game.round_state.seats[0].launches == 2, "a gesture spanning cooldown launches on eligible release")
+		for i in 40:
 			game._physics_process(STEP)
 		await _press_action("暂停")
 		var tick_before := game.round_state.tick

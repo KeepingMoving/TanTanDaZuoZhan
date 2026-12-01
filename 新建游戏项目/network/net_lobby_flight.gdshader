@@ -90,7 +90,7 @@ void fragment() {
 	float shot = mod(t, 8.0);
 	float enter = smoothstep(0.025, 0.42, shot);
 	float leave = smoothstep(1.45, 2.15, shot);
-	vec2 sash = rotate_point(p - vec2(0.0, -0.15), 0.105);
+	vec2 sash = rotate_point(p, 0.105);
 	float half_width = min(0.48, aspect * 0.42);
 	float sweep = mix(-aspect - 0.55, 0.0, enter) + (aspect + 0.55) * leave;
 	vec2 title = sash - vec2(sweep, 0.0);
@@ -100,10 +100,10 @@ void fragment() {
 	scene = mix(scene, silk, ribbon * 0.84);
 	float hem = band(abs(title.y) - h * 0.57, 0.0016, 0.0018);
 	scene = mix(scene, vec3(1.0, 0.81, 0.40), hem * band(title.x, half_width, 0.16) * 0.9);
-	vec2 mark_uv = title / vec2(2.0 * half_width, 2.0 * h) + 0.5;
+	vec2 mark_uv = p / vec2(2.0 * half_width, 2.0 * h) + 0.5;
 	if (all(greaterThanEqual(mark_uv, vec2(0.0))) && all(lessThanEqual(mark_uv, vec2(1.0)))) {
 		vec4 mark = texture(wordmark, mark_uv);
-		scene = mix(scene, mark.rgb, mark.a);
+		scene = mix(scene, mark.rgb, mark.a * enter * (1.0 - leave));
 	}
 	float diagonal = UV.x + 0.34 * UV.y;
 	float leading = diagonal - mix(-0.21, 1.8, smoothstep(0.0, 0.48, shot));

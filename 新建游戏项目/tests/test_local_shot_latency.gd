@@ -30,7 +30,10 @@ func _run() -> void:
 	_measure(2, 1, "paint", true)
 	_bound_preview("rail")
 	_bound_preview("drum")
+	_bound_preview("rival")
 	_bound_preview("ring")
+	for render_step: int in [1, 2, 3]:
+		_honey_rebound(render_step)
 	print("LOCAL_SHOT_ERRORS=", failures)
 	quit(1 if failures else 0)
 
@@ -90,7 +93,11 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 		if mode == "drum" and acknowledged >= 0 and tick - send_at + 1 < acknowledged + 5:
 			var expected_speed := Tuning.shot_speed(0.42, 0.0) - Tuning.floor_drag * (tick - send_at) * STEP
 			min_ack_speed_ratio = minf(min_ack_speed_ratio, (travel - previous_travel) / (expected_speed * STEP))
-		if next_aim < 0 and remote.can_aim():
+		if tick == send_at + 1:
+			_check(remote.can_aim() and not remote.can_launch(), mode + " allows pre-aim but not a second launch during cooldown")
+			remote.shoot(direction, 0.42, 0.0, Tuning.cooldown_seconds)
+			_check(endpoint.shot.seq == 1, mode + " early release never queues a second input")
+		if next_aim < 0 and remote.can_launch():
 			next_aim = tick - send_at + 1
 		if tick < send_at + 25:
 			backstep = maxf(backstep, previous_travel - travel)
@@ -110,6 +117,50 @@ func _measure(count: int, seat: int, mode: String, reject: bool) -> void:
 		_check(absf(next_aim * STEP - Tuning.cooldown_seconds) < STEP * 1.1, mode + " accepted cooldown follows the local release clock")
 	else:
 		_check(next_aim == acknowledged, mode + " rejected shot releases the speculative cooldown")
+	host.dispose()
+	endpoint.free()
+	court.free()
+	hud.free()
+
+func _honey_rebound(render_step: int) -> void:
+	var host := Match.new(Tuning, 6, 42, 60, "drum", null, 5)
+	host.ready_ticks = 0
+	host.automatic_spawns = false
+	var origin: Vector2 = host.court.drum_positions[0] - Vector2.RIGHT * (Tuning.ball_radius + host.court.drum_radius + 22.0)
+	host.court.respawn_seat(0, origin, 0.0)
+	var endpoint := Endpoint.new()
+	var court := Court.new()
+	root.add_child(court)
+	court.configure(Tuning)
+	var hud := Hud.new()
+	root.add_child(hud)
+	var remote := Remote.new(endpoint, court, hud)
+	remote.begin({"id":"honey", "seat":0, "count":6, "snapshot":host.snapshot()})
+	remote.shoot(Vector2.RIGHT, 0.56, 0.0, Tuning.cooldown_seconds)
+	var queue: Array[Dictionary] = []
+	var previous := origin.x
+	var stalls := 0
+	for tick in range(1, 19):
+		if tick == 7:
+			_check(host.submit_shot(0, Vector2.RIGHT, 0.56, 0.0), "authority accepted the near-drum launch")
+		host.advance(STEP)
+		if tick % 3 == 0:
+			var frame := host.snapshot(false)
+			frame.last_seq = [1 if tick >= 7 else 0, 0, 0, 0, 0, 0]
+			queue.append(frame)
+		if tick % 6 == 0:
+			while not queue.is_empty() and queue[0].tick <= tick - 6:
+				remote.accept(queue.pop_front())
+		if tick % render_step == 0:
+			remote.advance(STEP * render_step)
+			var x := court.position_of(0).x
+			if tick > 3 and absf(x - previous) < 0.05:
+				stalls += 1
+			_check(x <= origin.x + 22.02, "visual never crosses the drum face")
+			_check(remote.latest.seats[0].score == (10 if tick == 18 else 0), "only confirmed hits score")
+			previous = x
+	print("HONEY_REBOUND fps=%d stalls=%d" % [roundi(60.0 / render_step), stalls])
+	_check(stalls == 0 and previous < origin.x - 50.0, "shot travels away from drum across the delayed acknowledgement")
 	host.dispose()
 	endpoint.free()
 	court.free()
@@ -135,16 +186,31 @@ func _bound_preview(obstacle: String) -> void:
 			origin = rails.points[0].lerp(rails.points[1], 0.5) - direction * (Tuning.ball_radius + 12.0)
 		"drum":
 			origin = host.court.drum_positions[0] - direction * (Tuning.ball_radius + host.court.drum_radius + 12.0)
+		"rival":
+			origin = initial.seats[1].pos - direction * (Tuning.ball_radius * 2.0 + 12.0)
 		"ring":
 			origin = initial.mode_state.center + direction * (float(initial.mode_state.radius) - 12.0)
 	initial.seats[0].pos = origin
 	var remote := Remote.new(endpoint, court, hud)
 	remote.begin({"id":"bounded", "seat":0, "count":2, "mode":mode, "snapshot":initial})
 	remote.shoot(direction, 1.0, 0.0, Tuning.cooldown_seconds)
-	for i in 18:
+	var furthest := 0.0
+	var stalled_frames := 0
+	var previous := 0.0
+	for i in 7:
 		remote.advance(STEP)
+		var progress := (court.position_of(0) - origin).dot(direction)
+		furthest = maxf(furthest, progress)
+		if absf(progress - previous) < 0.05:
+			stalled_frames += 1
+		previous = progress
 	var travelled := (court.position_of(0) - origin).dot(direction)
-	_check(travelled > 10.0 and travelled <= 12.02, obstacle + " stops at the first possible contact")
+	if obstacle in ["ring", "rival"]:
+		_check(travelled > 10.0 and travelled <= 12.02, obstacle + " waits at the first possible exit")
+	else:
+		_check(furthest <= 12.02 and travelled < -20.0, obstacle + " reflects without crossing the surface")
+		_check(stalled_frames == 0, obstacle + " does not park the ball while awaiting confirmation")
+	print("CONTACT_PREVIEW ", obstacle, " stalled_frames=", stalled_frames, "/7")
 	_check(remote.latest.seats[0].score == initial.seats[0].score and remote.latest.seats[0].launches == 0, obstacle + " grants no local result")
 	if mode == "escape":
 		var spawn := initial.duplicate(true)

@@ -374,7 +374,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if screen == Screen.NET_MATCH:
-		if not manual_pause and not suspended:
+		if not manual_pause and not suspended and sling.is_dragging() and remote_play.can_launch():
 			sling.advance(delta)
 		return
 	if suspended or manual_pause:
@@ -441,7 +441,8 @@ func _physics_process(delta: float) -> void:
 		hud.escape_status(state, 0)
 
 func _step_controls(delta: float) -> void:
-	sling.advance(delta)
+	if sling.is_dragging() and simulation.can_launch(0):
+		sling.advance(delta)
 	var view_size := get_viewport_rect().size
 	for i in bots.size():
 		var seat := i + 1
@@ -553,7 +554,7 @@ func _input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if sling.needs_hit_test(event):
-		var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_launch(0)
+		var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_aim(0)
 		var point: Vector2 = event.position
 		sling.handle_event(event, get_viewport_rect().size,
 				ready and not hud.blocks_input(point) and not coach.blocks_input(point))

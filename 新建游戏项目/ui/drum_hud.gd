@@ -64,6 +64,8 @@ var _map_name: Label
 var _paused := false
 var _postcard := Postcard.new()
 var _live_board := Standings.new()
+var _rank_viewport: SubViewport
+var _rank_image: TextureRect
 var _final_board := Standings.new()
 var _final_scroll := ScrollContainer.new()
 var _standings: Array[Dictionary] = []
@@ -188,7 +190,26 @@ func _build_play_hud() -> void:
 	_ranking = _instrument(_play, "ranking", 15)
 	_ranking.clip_contents = true
 	_live_board.configure(false, _font, _bold)
-	_ranking.add_child(_live_board)
+	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+		# The leaderboard text and medals seldom change while the camera moves.
+		_rank_viewport = SubViewport.new()
+		_rank_viewport.disable_3d = true
+		_rank_viewport.transparent_bg = true
+		_rank_viewport.gui_disable_input = true
+		_rank_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_ranking.add_child(_rank_viewport)
+		_rank_viewport.add_child(_live_board)
+		_rank_image = TextureRect.new()
+		_rank_image.texture = _rank_viewport.get_texture()
+		_rank_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_rank_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		var blend := CanvasItemMaterial.new()
+		blend.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+		_rank_image.material = blend
+		_ranking.add_child(_rank_image)
+		_live_board.draw.connect(func() -> void: _rank_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE)
+	else:
+		_ranking.add_child(_live_board)
 	_rank_tab.configure(_bold)
 	_ranking.add_child(_rank_tab)
 	_rank_tab.toggled.connect(_fold_ranking)
@@ -1150,7 +1171,17 @@ func _size_live_board() -> void:
 	_ranking.position.x = _rank_right - width
 	_ranking.size = Vector2(width, header + (rows_height + 9) * _rank_reveal)
 	_place(_rank_tab, 0, 0, width, header)
-	_place(_live_board, 4, header - 1, width - 8, rows_height)
+	if _rank_viewport:
+		var extent := Vector2i(ceili(width - 8), ceili(rows_height))
+		_rank_viewport.size = extent * 2
+		_rank_viewport.size_2d_override = extent
+		_rank_viewport.size_2d_override_stretch = true
+		_live_board.size = Vector2(extent)
+		_place(_rank_image, 4, header - 1, width - 8, rows_height)
+		_rank_image.visible = _rank_reveal > 0.01
+		_rank_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	else:
+		_place(_live_board, 4, header - 1, width - 8, rows_height)
 	_live_board.visible = _rank_reveal > 0.01
 	_layout_effects()
 

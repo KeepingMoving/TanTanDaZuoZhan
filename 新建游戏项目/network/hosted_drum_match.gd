@@ -114,7 +114,10 @@ func _nearby_bump(seat: int, intended: Vector2) -> Vector2:
 	return direction
 
 func can_launch(seat: int) -> bool:
-	return ready_ticks == 0 and not finished() and rules.can_launch(seat) and court.is_seat_active(seat) and (variant_rules == null or variant_rules.can_play(seat))
+	return can_aim(seat) and rules.can_launch(seat)
+
+func can_aim(seat: int) -> bool:
+	return ready_ticks == 0 and not finished() and court.is_seat_active(seat) and (variant_rules == null or variant_rules.can_play(seat))
 
 ## A guided match can hold the mode clock at a playable moment while physics,
 ## cooldowns and every participant's inputs continue on the normal fixed tick.

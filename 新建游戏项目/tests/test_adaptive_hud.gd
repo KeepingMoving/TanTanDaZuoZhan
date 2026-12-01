@@ -85,6 +85,8 @@ static func run(tree: SceneTree) -> PackedStringArray:
 			var area := Rect2(Vector2.ZERO, action_art.size)
 			if not action_art._title_rect.has_area() or not area.encloses(action_art._title_rect):
 				errors.append("lobby action lettering clipped at %s" % shape)
+			if area.get_center().distance_to(action_art._title_rect.get_center()) > 0.5:
+				errors.append("lobby action lettering is off center at %s" % shape)
 		if hud._quick_art._title == hud._friends_art._title:
 			errors.append("quick and friend actions must use distinct lettering")
 		for skin in hud.Catalog.ids("skin"):

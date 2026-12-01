@@ -33,10 +33,10 @@ func _rebuild() -> void:
 	if size.x < radius * 2.0 or h <= 0:
 		return
 	var title_size := _title.get_size() * (h * 0.72 / _title.get_height())
-	var inset := minf(70.0, size.x * 0.23)
+	var inset := minf(16.0, size.x * 0.10)
 	var available := maxf(1.0, size.x - inset * 2.0)
 	title_size *= minf(1.0, available / title_size.x)
-	_title_rect = Rect2(Vector2((size.x - title_size.x) * 0.5, (h - title_size.y) * 0.5), title_size)
+	_title_rect = Rect2((size - title_size) * 0.5, title_size)
 	var centers := [Vector2(size.x - radius, radius), Vector2(size.x - radius, h - radius),
 			Vector2(radius, h - radius), Vector2(radius, radius)]
 	var left := Color("#ffe664") if _kind == "quick" else Color("#47dafa")
@@ -63,25 +63,5 @@ func _draw() -> void:
 	var outline := _contour.duplicate()
 	outline.append(_contour[0])
 	draw_polyline(outline, Color("#fff8cbbf") if _kind == "quick" else Color("#d9faffd9"), 1.5, true)
-	var h := size.y - 5
 	draw_line(Vector2(17, 3), Vector2(size.x - 17, 3), Color("#ffffff59"), 2, true)
 	draw_texture_rect(_title, _title_rect, false)
-	var margin := _title_rect.position.x
-	if margin < 29:
-		return
-	var center := Vector2(minf(34.0, margin * 0.5), h * 0.5)
-	var r := minf(15.0, minf(h * 0.32, margin * 0.33))
-	draw_circle(center + Vector2(0, 1.5), r, rim, true, -1, true)
-	draw_circle(center, r - 0.7, Color("#fff9da"), true, -1, true)
-	if _kind == "quick":
-		draw_colored_polygon(PackedVector2Array([center + Vector2(-0.22,-0.47) * r,
-				center + Vector2(0.56,0.0) * r, center + Vector2(-0.22,0.47) * r]), rim)
-	else:
-		for shift: float in [-0.30, 0.28]:
-			var face := center + Vector2(shift * r, -r * 0.23)
-			draw_circle(face, r * 0.22, rim, true, -1, true)
-			draw_arc(face + Vector2(0, r * 0.67), r * 0.33, PI, TAU, 14, rim, 2.3, true)
-	if size.x >= 215:
-		var end := Vector2(size.x - 24, h * 0.5)
-		draw_polyline(PackedVector2Array([end + Vector2(-4, -6), end + Vector2(2, 0), end + Vector2(-4, 6)]),
-				Color("#fff9dfdb"), 3.0, true)

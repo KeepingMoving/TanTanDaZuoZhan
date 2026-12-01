@@ -17,6 +17,9 @@ var _velocity := Vector2.ZERO
 var _drag := 0.0
 var _offset := Vector2.ZERO
 var _contact := Contact.new()
+var _rebound_origin := Vector2.ZERO
+var _rebound_velocity := Vector2.ZERO
+var _next_contact := Contact.new()
 
 func clear() -> void:
 	active = false
@@ -48,11 +51,13 @@ func observe(court: Court, seat: int, frame: Dictionary, tuning: Tuning) -> void
 			return
 		var velocity: Vector2 = mine.vel
 		if mine.launches > _launches_before and not velocity.is_zero_approx():
-			# Keep the forward time already shown while the accepted input was in flight.
-			var distance := court.position_of(seat) - Vector2(mine.pos)
-			_sample_lead = clampf(distance.dot(velocity) / velocity.length_squared(), 0.0, SAMPLE_HORIZON)
+			# The cooldown field dates the accepted shot even if it already bounced.
+			var hz := Engine.physics_ticks_per_second
+			var launch_tick := int(mine.next) - ceili(tuning.cooldown_seconds * hz)
+			_sample_lead = clampf(_age - maxf(0.0, (frame.tick - launch_tick) / float(hz)), 0.0, SAMPLE_HORIZON)
 		_pending_seq = 0
-	if Vector2(mine.vel).is_zero_approx() or _velocity.dot(Vector2(mine.vel)) <= 0.0:
+	var expected := _rebound_velocity if _age >= _contact.time and not _rebound_velocity.is_zero_approx() else _velocity
+	if Vector2(mine.vel).is_zero_approx() or (expected.dot(Vector2(mine.vel)) <= 0.0 and _velocity.dot(Vector2(mine.vel)) <= 0.0):
 		_sample_lead = 0.0
 	_rebase(court, seat, frame, tuning, mine.pos, mine.vel)
 
@@ -68,22 +73,47 @@ func _rebase(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 	_origin = origin
 	_velocity = velocity
 	_drag = tuning.ice_drag if court.ice else tuning.floor_drag
-	_contact.reset(ACK_TIMEOUT if _pending_seq else SAMPLE_HORIZON + _sample_lead)
+	var horizon := ACK_TIMEOUT if _pending_seq else SAMPLE_HORIZON + _sample_lead
+	_contact.reset(horizon)
+	_rebound_velocity = Vector2.ZERO
 	if velocity.is_zero_approx():
 		return
+	_sweep(_contact, court, seat, frame, origin, velocity, 0.0)
+	# Only preview one deterministic rebound. Consumable drums, moving players
+	# and the exit line can change independently while a packet is in flight.
+	if _contact.kind == Contact.Kind.WALL or (_contact.kind == Contact.Kind.DRUM and frame.get("mode", "drum") == "drum"):
+		var speed := velocity.length()
+		var distance := _contact.time * speed
+		if distance < _travel(speed, horizon):
+			var hit_speed := sqrt(maxf(0.0, speed * speed - 2.0 * _drag * distance))
+			_contact.time = 2.0 * distance / (speed + hit_speed)
+			_rebound_origin = origin + velocity.normalized() * distance
+			_rebound_velocity = velocity.normalized().bounce(_contact.normal) * hit_speed * tuning.bounce_retention
+			_next_contact.reset(horizon - _contact.time)
+			_sweep(_next_contact, court, seat, frame, _rebound_origin, _rebound_velocity, _contact.time)
+		else:
+			_contact.reset(horizon)
+	if _age > _contact.time and not _rebound_velocity.is_zero_approx():
+		_offset = court.position_of(seat) - _rebound_origin - _rebound_velocity.normalized() * _travel(
+				_rebound_velocity.length(), minf(_age - _contact.time, _next_contact.time))
+	else:
+		_offset -= velocity.normalized() * _travel(velocity.length(), minf(_age, _contact.time))
+
+func _sweep(contact: Contact, court: Court, seat: int, frame: Dictionary, origin: Vector2,
+		velocity: Vector2, elapsed: float) -> void:
 	var radius: float = frame.seats[seat].radius
-	court.geometry.sweep(_contact, origin, velocity, radius, seat)
+	court.geometry.sweep(contact, origin, velocity, radius, seat)
 	for center in court.drum_positions:
-		_contact.circle(origin - center, velocity, radius + court.drum_radius, Contact.Kind.DRUM, seat, -1)
+		contact.circle(origin - center, velocity, radius + court.drum_radius, Contact.Kind.DRUM, seat, -1)
 	for other in frame.seats.size():
 		if other != seat and court.is_seat_active(other):
 			var rival: Dictionary = frame.seats[other]
-			_contact.circle(origin - Vector2(rival.pos), velocity - Vector2(rival.vel),
+			var rival_pos := Vector2(rival.pos) + Vector2(rival.vel) * elapsed
+			contact.circle(origin - rival_pos, velocity - Vector2(rival.vel),
 					radius + float(rival.radius), Contact.Kind.BALL, seat, other)
 	if frame.get("mode", "") == "escape":
 		var zone: Dictionary = frame.mode_state
-		_contact.exit_circle(origin - Vector2(zone.center), velocity, zone.radius, seat)
-	_offset -= velocity.normalized() * _travel(velocity.length(), minf(_age, _contact.time))
+		contact.exit_circle(origin - Vector2(zone.center), velocity, zone.radius, seat)
 
 func _travel(speed: float, duration: float) -> float:
 	var moving_time := minf(duration, speed / _drag)
@@ -94,23 +124,31 @@ func present(court: Court, seat: int, frame: Dictionary, tuning: Tuning, delta: 
 	if _pending_seq != 0 and _age >= ACK_TIMEOUT:
 		# Also release a rejected prediction when the transport stops delivering.
 		observe(court, seat, frame, tuning)
-	var speed := _velocity.length()
-	var duration := minf(_age, _contact.time)
+	var rebounding := _age >= _contact.time and not _rebound_velocity.is_zero_approx()
+	var origin := _rebound_origin if rebounding else _origin
+	var velocity := _rebound_velocity if rebounding else _velocity
+	var contact := _next_contact if rebounding else _contact
+	var age := _age - _contact.time if rebounding else _age
+	var speed := velocity.length()
+	var duration := minf(age, contact.time)
 	var end_speed := maxf(0.0, speed - _drag * duration)
 	var travel := _travel(speed, duration)
-	var direction := _velocity.normalized()
-	var position := _origin + direction * travel
+	var direction := velocity.normalized()
+	var position := origin + direction * travel
 	var correction := _offset * (1.0 - exp(-CORRECTION_RATE * delta))
 	if end_speed > 0.0:
 		# A delayed acknowledgement can be behind the visible shot. Slow down
 		# until they converge instead of visibly reversing a still-forward shot.
-		var moving_time := clampf(_contact.time - (_age - delta), 0.0, delta)
+		var moving_time := clampf(contact.time - (age - delta), 0.0, delta)
 		var forward_budget := 0.8 * end_speed * moving_time
 		correction -= direction * maxf(0.0, correction.dot(direction) - forward_budget)
 	_offset -= correction
-	if _contact.kind != Contact.Kind.NONE and _age >= _contact.time:
-		# Only the authority decides rebounds, losses, pickups and scoring.
-		_offset -= _contact.normal * minf(_offset.dot(_contact.normal), 0.0)
-	if _age >= _contact.time:
+	if rebounding:
+		# Reconciliation cannot push the displayed center through the face we hit.
+		var clearance := (position + _offset - origin).dot(_contact.normal)
+		_offset -= _contact.normal * minf(clearance, 0.0)
+	if contact.kind != Contact.Kind.NONE and age >= contact.time:
+		_offset -= contact.normal * minf(_offset.dot(contact.normal), 0.0)
+	if age >= contact.time:
 		end_speed = 0.0
 	court.present_ball(seat, position + _offset, direction * end_speed, frame.seats[seat].radius, delta)

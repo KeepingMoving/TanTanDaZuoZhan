@@ -11,10 +11,10 @@ var _lens := ShaderMaterial.new()
 var _cancel := Button.new()
 var _mobile_backdrop: TextureRect
 
-func _init() -> void:
+func _init(touch_web := OS.has_feature("web") and DisplayServer.is_touchscreen_available()) -> void:
 	name = "MatchFlight"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+	if touch_web:
 		_mobile_backdrop = TextureRect.new()
 		_mobile_backdrop.texture = load("res://network/art/launch_canyon_mobile.webp")
 		_mobile_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -23,15 +23,18 @@ func _init() -> void:
 		add_child(_mobile_backdrop)
 		_mobile_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var logo := TextureRect.new()
+		logo.name = "MatchTitle"
 		logo.texture = Wordmark
 		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(logo)
-		logo.set_anchor_and_offset(SIDE_LEFT, 0.20, 0)
-		logo.set_anchor_and_offset(SIDE_RIGHT, 0.80, 0)
-		logo.set_anchor_and_offset(SIDE_TOP, 0.30, 0)
-		logo.set_anchor_and_offset(SIDE_BOTTOM, 0.55, 0)
+		# Initialize opposite anchors first; Godot clamps left/top against them.
+		logo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		logo.set_anchor_and_offset(SIDE_LEFT, 0.10, 0)
+		logo.set_anchor_and_offset(SIDE_RIGHT, 0.90, 0)
+		logo.set_anchor_and_offset(SIDE_TOP, 0.375, 0)
+		logo.set_anchor_and_offset(SIDE_BOTTOM, 0.625, 0)
 	else:
 		_lens.shader = FlightShader
 		_lens.set_shader_parameter("canyon", load("res://network/art/launch_canyon.webp"))

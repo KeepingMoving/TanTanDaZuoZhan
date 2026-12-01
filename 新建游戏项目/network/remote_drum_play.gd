@@ -274,7 +274,10 @@ func advance(delta: float) -> void:
 	court.animate_drums(delta)
 
 func can_aim() -> bool:
-	return not latest.is_empty() and court.is_seat_active(seat) and latest.ready == 0 and not latest.finished and _cooldown_left() <= 0.0
+	return not latest.is_empty() and court.is_seat_active(seat) and latest.ready == 0 and not latest.finished
+
+func can_launch() -> bool:
+	return can_aim() and _cooldown_left() <= 0.0
 
 func _cooldown_left() -> float:
 	var mine: Dictionary = latest.seats[seat]
@@ -287,7 +290,7 @@ func _cooldown_left() -> float:
 
 func aim(direction: Vector2, power: float, charge: float) -> void:
 	court.aim_seat(seat, direction, power, charge)
-	if is_equal_approx(power, 1.0) and not _full_pull:
+	if is_equal_approx(power, 1.0) and not _full_pull and can_launch():
 		_full_pull = true
 		wire.send_request("pull_full", {"id": match_id, "seq": _next_seq})
 	elif power < 1.0 and _full_pull:
@@ -301,7 +304,7 @@ func _cancel_full(seq: int, id: String) -> void:
 		wire.send_request("pull_cancel", {"id": id, "seq": seq})
 
 func shoot(direction: Vector2, power: float, charge: float, cooldown: float) -> void:
-	if not can_aim() or not direction.is_finite() or direction.is_zero_approx():
+	if not can_launch() or not direction.is_finite() or direction.is_zero_approx():
 		return
 	if not is_finite(power) or power <= 0.0 or power > 1.0 or not is_finite(charge) or charge < 0.0 or charge > 1.0:
 		return
