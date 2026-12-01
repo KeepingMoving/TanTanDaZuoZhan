@@ -102,8 +102,6 @@ var _rank_reveal := 1.0
 var _rank_width := 0.0
 var _rank_right := 0.0
 var _combo_box: Instrument
-var _hint_box: Panel
-var _hint_label: Label
 var _items_box: Panel
 var _grow_chip: Instrument
 var _speed_chip: Instrument
@@ -221,8 +219,6 @@ func _build_play_hud() -> void:
 	_count_box.hide()
 	_combo_box = _instrument(_play, "combo", 15)
 	_combo = _chip_label(_combo_box)
-	_hint_box = _instrument(_play, "guide", 15)
-	_hint_label = _pill_label(_hint_box, "", Instrument.INK)
 	_items_box = Panel.new()
 	_items_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_items_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -570,8 +566,7 @@ func show_result(score: int, best_combo: int, end_reason := "", wallet_text := "
 	_headline.add_theme_color_override("font_color", Color("#815020"))
 	_description.add_theme_color_override("font_color", Color("#624429"))
 	var heading := "在线结算" if _online_seat >= 0 else "自由练习"
-	var warmup := end_reason == "warmup"
-	_show_card("热身完成" if warmup else heading, "第 %d 名" % my_rank, summary, winner, "快速匹配" if warmup else "再来一局")
+	_show_card(heading, "第 %d 名" % my_rank, summary, winner, "再来一局")
 	if entering:
 		_animate_sheet(true)
 
@@ -662,7 +657,7 @@ func _animate_card() -> void:
 	_entry_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_entry_tween.tween_property(_menu, "modulate:a", 1.0, 0.16)
 
-func show_play(layout_index := 0, warmup := false) -> void:
+func show_play(layout_index := 0) -> void:
 	_set_home(false)
 	_boutique.hide()
 	_mode_buttons.hide()
@@ -683,25 +678,11 @@ func show_play(layout_index := 0, warmup := false) -> void:
 	_shade.hide()
 	_menu.hide()
 	_play.show()
-	_hint_box.hide()
 	_combo_box.hide()
 	_pickup_timer.stop()
 	_pickup_timer.paused = false
 	_pickup_box.hide()
 	update_items(0.0, 0.0)
-	if warmup:
-		_notice("热身开始，自由击鼓！")
-
-func show_mode_hint(mode: String, learned_steps := 0) -> void:
-	match mode:
-		"drum":
-			var hints := ["借回弹连续敲鼓", "拉满蓄力，再松手击鼓", "一发敲三鼓，连击涨分", "狂欢时刻，撞响大鼓"]
-			_hint_label.text = hints[clampi(learned_steps, 0, hints.size() - 1)]
-		"paint":
-			_hint_label.text = "接回自己的墨迹，围地" if learned_steps == 0 else "拾取宝石，扩大笔触"
-		"escape":
-			_hint_label.text = "朝圈心弹，留在圈内" if learned_steps == 0 else "把对手撞出圈"
-	_hint_box.visible = not mode.is_empty()
 
 func show_countdown(seconds: int) -> void:
 	_count_box.visible = seconds > 0
@@ -801,8 +782,6 @@ func update_status(seconds_left: int, score: int, combo: int, best_combo: int, i
 	_points_label.text = str(score)
 	_brand.accessibility_name = "%s，%d %s" % [_mode_mark.accessibility_name, score, _points_unit.text]
 	if _playing_mode == "escape":
-		if score == 0:
-			_hint_box.hide()
 		return
 	var caption: String
 	if _playing_mode == "paint":
@@ -834,7 +813,6 @@ func escape_status(state: Dictionary, seat: int) -> void:
 	var health: int = state.lives[seat]
 	var grace := ceili(float(state.protected_left[seat]))
 	if health == 0:
-		_hint_box.hide()
 		if _pickup_box.visible:
 			# The local seat can lose its last life before its previous pickup or respawn toast expires.
 			_pickup_timer.stop()
@@ -1107,9 +1085,6 @@ func _layout_play(area: Vector2) -> void:
 	_pickup_box.position = Vector2(edge, edge + h + 8)
 	_size_notice()
 	_place(_combo_box, edge, area.y - edge - 33, 148, 33)
-	var hint_w := 166.0
-	var tip_y := area.y - edge - (76.0 if area.x < 545 else 35.0)
-	_place(_hint_box, (area.x - hint_w) * 0.5, tip_y, hint_w, 32)
 	_place(_pause, area.x - edge - 70, area.y - edge - 44, 70, 44)
 	_place(_pause_glyph, 6, 0, 21, 44)
 	var count_w := 68 if compact else 84

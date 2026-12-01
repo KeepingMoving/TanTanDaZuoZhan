@@ -1,60 +1,87 @@
 extends Node2D
-## 挂到球场上，position 是示范起点，target 是相同坐标系中的目标偏移。
+## 原点跟随本席球的屏幕投影，真实目标超出可见区域时沿同一方向画箭头。
 const HAND := preload("res://tutorial/guide_hand.webp")
 const LessonStyle := preload("res://tutorial/lesson_style.gd")
-enum Display { DEMO, FLIGHT, HIT }
 
 @export var style: LessonStyle = preload("res://tutorial/lesson_style.tres")
 var mode: StringName = &"basic"
-var objective: StringName = &"shot"
-var target := Vector2(200, 0)
+var target := Vector2.ZERO
 var dragging := false
 var assisted := false
-var goal_radius := 43.0
-var _display := Display.DEMO
+var demonstrate_pull := true
+var goal_radius := 18.0
 var _time := 0.0
+var _show_destination := false
+var _edge := false
+var _limits := Rect2()
+var _flash := 1.0
 
 func show_demo() -> void:
-	_display = Display.DEMO
 	dragging = false
-	_time = 0
+	_time = 0.0
+	_flash = 1.0
 	set_process(true)
 	queue_redraw()
 
-func show_flight() -> void:
-	_display = Display.FLIGHT
-	_time = 0
-	queue_redraw()
+func confirm_shot() -> void:
+	_flash = 0.0
 
-func show_hit() -> void:
-	_display = Display.HIT
-	_time = 0
-	set_process(true)
-	queue_redraw()
+func set_destination(offset: Vector2, limits: Rect2, hud_blocks: Callable) -> void:
+	_limits = limits
+	target = offset
+	_show_destination = limits.has_area()
+	if not _show_destination:
+		return
+	_edge = not limits.grow(-goal_radius).has_point(target)
+	if _edge:
+		var fraction := 1.0
+		if not is_zero_approx(offset.x):
+			var edge_x := limits.end.x if offset.x > 0.0 else limits.position.x
+			fraction = minf(fraction, edge_x / offset.x)
+		if not is_zero_approx(offset.y):
+			var edge_y := limits.end.y if offset.y > 0.0 else limits.position.y
+			fraction = minf(fraction, edge_y / offset.y)
+		target = offset * clampf(fraction, 0.0, 1.0)
+	if hud_blocks.is_valid():
+		# 例如右上方被实时榜单遮住的鼓。沿原射线回缩到可见区，方位不变。
+		var step := target.normalized() * 18.0
+		var projection := get_global_transform_with_canvas()
+		while hud_blocks.call(projection * target):
+			_edge = true
+			if target.length_squared() <= step.length_squared():
+				_show_destination = false
+				return
+			target -= step
 
 func _process(delta: float) -> void:
 	_time += delta
+	_flash = minf(1.0, _flash + delta / 0.7)
 	queue_redraw()
-	if _display == Display.HIT and _time >= 0.83:
-		set_process(false)
 
 func _draw() -> void:
-	var glow := style.glow_for(mode)
-	# 镜头用整场视野时，保留箭头和手势的屏幕可读尺寸。
-	var zoom := get_global_transform_with_canvas().x.length()
-	var unit := clampf(1.0 / maxf(zoom, 0.1), 0.75, 1.8)
-	if _display == Display.HIT:
-		_impact(glow, unit)
+	if not _show_destination:
 		return
+	var glow := style.glow_for(mode)
+	var unit := 1.0
+	if _flash < 1.0:
+		_impact(glow, unit)
 	var beat := (1.0 - cos(_time * TAU / style.pulse_period)) * 0.5
-	var radius := goal_radius + (2.0 + 3.4 * beat) * unit
-	_reticle(glow, radius, unit, beat)
+	var radius := goal_radius + 2.0 + 3.4 * beat
+	if not _edge:
+		_reticle(glow, radius, unit, beat)
 	var heading := target.normalized()
 	if heading.is_zero_approx():
 		return
+	if _edge:
+		var wings := heading.orthogonal() * 6.0
+		var notch := target - heading * 11.0
+		var chevron := PackedVector2Array([notch + wings, target, notch - wings])
+		draw_polyline(chevron, style.contour, 5.0, true)
+		draw_polyline(chevron, style.glint, 2.5, true)
+		radius = 9.0
 	if not dragging:
 		_course_line(heading, radius, unit, glow)
-	if _display == Display.DEMO and not dragging:
+	if demonstrate_pull and not dragging:
 		_gesture(heading, unit, beat, glow)
 
 func _reticle(glow: Color, radius: float, unit: float, beat: float) -> void:
@@ -115,46 +142,43 @@ func _course_line(heading: Vector2, radius: float, unit: float, glow: Color) -> 
 
 func _gesture(heading: Vector2, unit: float, beat: float, glow: Color) -> void:
 	var cycle := fmod(_time / style.gesture_period, 1.0)
-	# 蓄力课的指尖在拉满处停得更久，发射后的半拍让球场保持清爽。
-	var release_at := 0.78 if objective == &"charge" else 0.66
+	var release_at := 0.66
 	var pull := smoothstep(0.12, 0.46, cycle)
 	var opacity := smoothstep(0.0, 0.10, cycle) * (1.0 - smoothstep(release_at, release_at + 0.12, cycle))
 	if opacity <= 0.01:
 		return
 	# 从角色上沿示范，给脚下的昵称和下方来球留出视线。
-	var anchor := Vector2.UP * 28 * unit
-	var delta := -heading * style.demonstration_pull * pull * unit
+	var side := style.hand_size * unit * (1.16 if assisted else 1.0)
+	var pull_offset := -heading * style.demonstration_pull * unit
+	# 为旋转后的指尖原画预留边缘，两端都可以看清。
+	var low := _limits.position + Vector2.ONE * side * 0.87 - pull_offset.min(Vector2.ZERO)
+	var high := _limits.end - Vector2.ONE * side * 0.15 - pull_offset.max(Vector2.ZERO)
+	var anchor := (Vector2.UP * 28 * unit).clamp(low, high.max(low))
+	var delta := pull_offset * pull
 	var tip := anchor + delta
 	if delta.length_squared() > 9:
 		draw_line(anchor, tip, Color(style.contour, 0.4 * opacity), 4 * unit, true)
 		draw_line(anchor, tip, Color(glow, 0.86 * opacity), 2 * unit, true)
 	draw_arc(tip, (7.5 + beat * 2) * unit, 0, TAU, 28, Color(style.glint, opacity), 2.0 * unit, true)
-	var side := style.hand_size * unit * (1.16 if assisted else 1.0)
 	draw_set_transform(tip, PI)
 	draw_texture_rect(HAND, Rect2(-Vector2(0.13, 0.15) * side, Vector2.ONE * side), false, Color(1, 1, 1, opacity))
 	draw_set_transform(Vector2.ZERO)
-	if objective == &"charge" and cycle > 0.46 and cycle < release_at:
-		var filled := inverse_lerp(0.46, release_at, cycle)
-		draw_arc(tip, 13.0 * unit, -PI * 0.5, -PI * 0.5 + TAU * filled, 32, Color(style.gold, opacity), 3 * unit, true)
 
 func _impact(glow: Color, unit: float) -> void:
-	var progress := clampf(_time / 0.8, 0, 1)
+	var progress := _flash
 	var ease_out := 1.0 - pow(1.0 - progress, 3)
 	var alpha := 1.0 - smoothstep(0.20, 0.97, progress)
 	if alpha <= 0.0:
 		return
-	draw_arc(target, goal_radius + 34 * unit * ease_out, 0, TAU, 72, Color(glow, alpha * 0.65), (3 - progress * 2) * unit, true)
+	draw_arc(Vector2.ZERO, (16 + 18 * ease_out) * unit, 0, TAU, 72, Color(glow, alpha * 0.65), (3 - progress * 2) * unit, true)
 	for i in style.burst_count:
 		var angle := i * TAU / style.burst_count - 0.32
 		var dir := Vector2.from_angle(angle)
-		var center := target + dir * (goal_radius * 0.60 + ease_out * unit * (30 + i % 3 * 9)) + Vector2.DOWN * progress * progress * 9 * unit
+		var center := dir * unit * (14.0 + ease_out * (20 + i % 3 * 6)) + Vector2.DOWN * progress * progress * 9 * unit
 		if i % 2 == 0:
 			_diamond(center, unit * (4.7 - 2.5 * progress), Color(style.glint, alpha))
 		else:
 			draw_line(center - dir * 4 * unit, center + dir * 2 * unit, Color(glow, alpha), 2 * unit, true)
-	var badge_size := (35 + 9 * ease_out) * unit
-	var center := target + Vector2.UP * (goal_radius + (8 + 11 * ease_out) * unit)
-	draw_texture_rect(LessonStyle.badge_for(mode), Rect2(center - Vector2.ONE * badge_size / 2, Vector2.ONE * badge_size), false, Color(1,1,1,alpha))
 
 func _diamond(center: Vector2, radius: float, tint: Color) -> void:
 	var spread := radius * 0.72

@@ -5,9 +5,6 @@ extends RefCounted
 static func open(tree: SceneTree, game: Node) -> void:
 	tree.root.add_child(game)
 	tree.current_scene = game
-	var skip := game.find_child("SkipLesson", true, false) as Button
-	if skip != null and skip.is_visible_in_tree():
-		skip.pressed.emit()
-	# These suites start with a returning player who already knows each mode.
+	game.account.finish_basic_lesson()
 	for mode: StringName in [&"drum", &"paint", &"escape"]:
 		game.account.finish_mode_lesson(mode)

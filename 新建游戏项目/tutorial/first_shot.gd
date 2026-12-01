@@ -1,238 +1,209 @@
 extends Control
-## 处理训练输入和目标状态；角色、镜头及物理碰撞都来自正在玩的主场景。
-signal finished
-signal step_learned(completed_steps: int)
-
+## 正式比赛的旁观者。只读自己的权威席位和正在显示的球场，不接管镜头或发射。
 const Court := preload("res://arena/drum_court.gd")
-const Match := preload("res://network/hosted_drum_match.gd")
-const Lane := preload("res://tutorial/lesson_lane.gd")
-const LessonStyle := preload("res://tutorial/lesson_style.gd")
-const Sling := preload("res://input/sling_input.gd")
-const Tuning := preload("res://modes/drum/drum_tuning.gd")
-const Sound := preload("res://ui/drum_sound.gd")
+const Account := preload("res://profile/client_account.gd")
 const Marks := preload("res://tutorial/lesson_marks.gd")
 const Overlay := preload("res://tutorial/coach_overlay.gd")
-const REBOUND_POWER := {&"combo": 0.75, &"score_chain": 0.98}
+const LessonStyle := preload("res://tutorial/lesson_style.gd")
 
-enum Phase { AIM, FLIGHT, HIT }
+enum Phase { IDLE, BASIC, RULE, WIN }
+const COPY := {
+	"drum": ["撞鼓得分，一发连击分更高", "时间到，总分最高获胜"],
+	"paint": ["滚动染色，接回墨迹围地", "时间到，持地分最高获胜"],
+	"escape": ["向圈内弹，出圈会掉一条命", "活到最后，或结算时剩命最多"],
+}
+
 @export var style: LessonStyle = preload("res://tutorial/lesson_style.tres")
-var lesson_mode: StringName = &"basic"
-var step_index := 0
-var phase := Phase.AIM
+var phase := Phase.IDLE
+var hud_blocks: Callable
+var _mode := ""
+var _seat := 0
 var _court: Court
-var _camera: Camera2D
-var _tuning: Tuning
-var _outfit: Dictionary
-var _sling := Sling.new()
-var _sound := Sound.new()
+var _account: Account
 var _marks := Marks.new()
 var _overlay := Overlay.new()
-var _lane := Lane.new()
+var _playing := false
+var _paused := false
 var _elapsed := 0.0
-var _closing := false
-var _backgrounded := false
-var _charge_sounded := false
-var _earned_warmup := false
-
-func configure(mode: StringName, completed_steps: int, court: Court, camera: Camera2D, tuning: Tuning,
-		player_name: String, outfit: Dictionary) -> void:
-	lesson_mode = mode if Lane.STEPS.has(mode) else &"basic"
-	step_index = clampi(completed_steps, 0, step_count() - 1)
-	_court = court
-	_camera = camera
-	_tuning = tuning.duplicate()
-	_tuning.ready_seconds = 0
-	_lane.player_name = player_name
-	_outfit = outfit
-
-func goal_point() -> Vector2:
-	return _lane.target
-
-func step_count() -> int:
-	return Lane.STEPS[lesson_mode].size()
-
-func take_warmup() -> Match:
-	return _lane.take_match_for_play() if _earned_warmup else null
+var _launches := -1
+var _score := -1
+var _rule_observed := false
+var _ring_center := Vector2.ZERO
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_lane.bind(_court, _tuning)
-	_lane.achieved.connect(_hit)
-	_lane.rebound_scored.connect(_rebound_scored)
-	_lane.collected.connect(_sound.pickup)
-	_lane.bumped.connect(_sound.ball_bump)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_marks.style = style
-	_marks.mode = lesson_mode
-	_marks.z_index = 2
-	_court.add_child(_marks)
-	add_child(_sound)
-	add_child(_sling)
-	_sling.configure(_tuning)
-	_sling.aim_changed.connect(_aim)
-	_sling.released.connect(_release)
+	add_child(_marks)
 	_overlay.style = style
 	add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.skip_requested.connect(_finish)
-	_open_objective()
-	_court.set_seat_outfit(0, _outfit.skin, _outfit.trail, _outfit.impact)
-	resized.connect(_frame_arena)
-	get_window().size_changed.connect(_frame_arena)
-	_frame_arena()
+	_overlay.skip_requested.connect(_skip)
+	stop()
 
-func _open_objective() -> void:
-	_lane.prepare(lesson_mode, step_index)
-	_overlay.set_stage(lesson_mode, Lane.COPY[_lane.step][0])
-	_show_target(false)
-
-func _show_target(assisted: bool) -> void:
-	phase = Phase.AIM
-	_elapsed = 0
-	_charge_sounded = false
-	_marks.objective = _lane.step
-	_align_guide()
-	if _lane.step == &"finale":
-		_marks.goal_radius = _court.drum_radius + maxf(8, style.target_halo - _tuning.drum_radius)
-	else:
-		_marks.goal_radius = style.target_halo if _lane.step in [&"shot", &"combo", &"charge", &"score_chain"] else style.target_halo * 0.76
-	_marks.assisted = assisted
-	_marks.show_demo()
-	_overlay.set_hint(_idle_hint())
-
-func _align_guide() -> void:
-	_marks.position = _court.ball_position
-	_marks.target = _lane.target - _marks.position
-
-func _idle_hint() -> String:
-	return _lane.idle_hint(_marks.assisted)
-
-func _frame_arena() -> void:
-	if size.x <= 0 or size.y <= 0:
+func begin(mode: String, seat: int, court: Court, account: Account) -> void:
+	stop()
+	if not COPY.has(mode) or seat < 0 or seat >= court.seat_count():
 		return
-	_sling.cancel()
-	# 以正式地图中心为取景基准。横屏同时看见队友跑位，窄窗保留中央目标的操作空间。
-	var extent := Vector2(1160, 675)
-	var zoom := minf(size.x / extent.x, size.y / extent.y)
-	if size.x < size.y:
-		zoom = size.x / 795.0
-	_camera.zoom = Vector2.ONE * zoom
-	_camera.position = _lane.camera_center
-	_camera.force_update_scroll()
+	_mode = mode
+	_seat = seat
+	_court = court
+	_account = account
+	_ring_center = court.court_size * 0.5
+	if account.needs_basic_lesson():
+		_enter(Phase.BASIC)
+	elif account.needs_mode_lesson(mode):
+		_enter(Phase.RULE)
 
-func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and is_visible_in_tree() and not _closing:
-		get_viewport().set_input_as_handled()
-		_finish()
-
-func _gui_input(event: InputEvent) -> void:
-	if phase == Phase.AIM and not _closing and not _backgrounded:
-		_sling.handle_event(event, size, true)
-
-func _aim(direction: Vector2, power: float, charge: float) -> void:
-	_court.set_aim(direction, power, charge)
-	if phase != Phase.AIM:
+func observe(frame: Dictionary) -> void:
+	if phase == Phase.IDLE or frame.get("mode", _mode) != _mode:
 		return
-	_marks.dragging = _sling.is_dragging()
-	var heading := _court.ball_position.direction_to(goal_point())
-	if is_zero_approx(power):
-		_charge_sounded = false
-		_overlay.set_hint(_idle_hint())
-	elif direction.dot(heading) < 0.88:
-		_overlay.set_hint("让箭头指向光环")
-	elif _lane.step == &"charge":
-		if is_equal_approx(charge, 1.0):
-			_overlay.set_hint("蓄满了，松手！")
-			if not _charge_sounded:
-				_sound.full_charge()
-				_charge_sounded = true
-		elif is_equal_approx(power, 1.0):
-			_overlay.set_hint("按住，等亮环蓄满")
+	if frame.get("finished", false):
+		stop()
+		return
+	var seats: Array = frame.get("seats", [])
+	if _seat >= seats.size():
+		return
+	var mine: Dictionary = seats[_seat]
+	var launches := int(mine.get("launches", 0))
+	var score := int(mine.get("score", 0))
+	var shot := _launches >= 0 and launches > _launches
+	var scored := _score >= 0 and score > _score and launches > 0
+	_launches = launches
+	_score = score
+	var ring: Dictionary = frame.get("mode_state", {})
+	if _mode == "escape":
+		_ring_center = ring.get("center", _ring_center)
+		if ring.has("lives") and ring.lives[_seat] <= 0:
+			stop()
+			return
+	if int(frame.get("ready", 0)) > 0:
+		return
+	if not _playing:
+		_playing = true
+		_refresh_visibility()
+	if phase == Phase.BASIC and launches > 0:
+		_account.finish_basic_lesson()
+		if not _account.needs_mode_lesson(_mode):
+			stop()
+			return
+		_enter(Phase.RULE)
+		_marks.confirm_shot()
+	if phase == Phase.RULE and not _paused:
+		if _mode == "escape":
+			var distance := Vector2(mine.pos).distance_to(_ring_center)
+			_rule_observed = _rule_observed or (shot and distance < float(ring.get("radius", 0.0)))
 		else:
-			_charge_sounded = false
-			_overlay.set_hint("再拉远，把箭头拉满")
-	elif power < float(REBOUND_POWER.get(_lane.step, 0.4)):
-		_overlay.set_hint("方向对了，再拉远一点")
-	else:
-		_overlay.set_hint("松手！")
+			_rule_observed = _rule_observed or scored
 
-func _release(direction: Vector2, power: float, charge: float) -> void:
-	if phase != Phase.AIM or not _lane.launch(direction, power, charge):
+func aim(power: float) -> void:
+	if phase not in [Phase.BASIC, Phase.RULE] or not visible:
 		return
-	phase = Phase.FLIGHT
+	_marks.dragging = power > 0.0
+	if phase == Phase.BASIC:
+		_overlay.set_hint("松手，球会朝箭头弹出" if _marks.dragging else _basic_hint())
+
+func blocks_input(point: Vector2) -> bool:
+	return is_visible_in_tree() and _overlay.skip_contains(point)
+
+func set_paused(value: bool) -> void:
+	_paused = value
+	_refresh_visibility()
+
+func stop() -> void:
+	phase = Phase.IDLE
+	_playing = false
+	_paused = false
+	_launches = -1
+	_score = -1
+	_rule_observed = false
+	_court = null
+	_account = null
+	_refresh_visibility()
+
+func _refresh_visibility() -> void:
+	visible = phase != Phase.IDLE and _playing and not _paused
+	set_process(visible)
+	_marks.set_process(visible and phase != Phase.WIN)
+
+func _enter(next: Phase) -> void:
+	phase = next
 	_elapsed = 0
-	_marks.show_flight()
-	_sound.launch()
+	_marks.assisted = false
+	_marks.mode = &"basic" if next == Phase.BASIC else StringName(_mode)
+	_marks.visible = next != Phase.WIN
+	_marks.show_demo()
+	_marks.demonstrate_pull = next == Phase.BASIC
+	match next:
+		Phase.BASIC:
+			_overlay.set_stage(&"basic", _basic_hint())
+		Phase.RULE:
+			_overlay.set_stage(StringName(_mode), COPY[_mode][0])
+		Phase.WIN:
+			_overlay.set_stage(StringName(_mode), COPY[_mode][1])
+	_refresh_visibility()
+	if visible:
+		_align_guide()
 
-func _physics_process(delta: float) -> void:
-	if _closing or _backgrounded:
+func _basic_hint() -> String:
+	return "按住空白处，向箭头反方向拖" if _marks.assisted else "反向拖动，松手弹射"
+
+func _skip() -> void:
+	if phase != Phase.IDLE:
+		_account.finish_basic_lesson()
+		_account.finish_mode_lesson(_mode)
+		stop()
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or phase == Phase.IDLE:
 		return
-	_elapsed += delta
+	# 恢复后台标签页的第一帧可能跨过几秒，提示只累计可阅读的画面时间。
+	_elapsed += minf(delta, 0.1)
 	match phase:
-		Phase.AIM:
-			_lane.idle_step(delta)
-			_align_guide()
-			_sling.advance(delta)
+		Phase.BASIC:
 			if not _marks.assisted and _elapsed >= style.help_delay:
 				_marks.assisted = true
 				if not _marks.dragging:
-					_overlay.set_hint(_idle_hint())
-		Phase.FLIGHT:
-			var safe := _lane.advance(delta)
-			# 推出陪练时动量已传给对手，等它真正越线。
-			var stopped := _court.ball_velocity.is_zero_approx() and _lane.step != &"rival"
-			if phase == Phase.FLIGHT and (not safe or _elapsed >= style.retry_seconds or stopped):
-				_lane.retry()
-				_show_target(true)
-		Phase.HIT:
-			_lane.celebrate(delta)
-			var reading_time := style.celebration_seconds * 1.6 if _lane.step in [&"score_chain", &"finale"] else style.celebration_seconds
-			if _elapsed >= reading_time:
-				if step_index + 1 < step_count():
-					step_index += 1
-					_open_objective()
-				else:
-					_earned_warmup = lesson_mode == &"basic"
-					_finish()
+					_overlay.set_hint(_basic_hint())
+		Phase.RULE:
+			if (_rule_observed and _elapsed >= style.minimum_rule_seconds) or _elapsed >= style.rule_seconds:
+				_enter(Phase.WIN)
+		Phase.WIN:
+			if _elapsed >= style.victory_seconds:
+				_account.finish_mode_lesson(_mode)
+				stop()
+	if phase in [Phase.BASIC, Phase.RULE]:
+		_align_guide()
 
-func _rebound_scored(rebound_target: Vector2, combo: int, points: int) -> void:
-	_sound.hit(combo)
-	if _lane.step == &"score_chain":
-		_overlay.set_hint("%d连击，这拍加%d分" % [combo, points])
-	else:
-		_overlay.set_hint("第一拍！等小球反弹")
-	_marks.target = rebound_target - _marks.position
-
-func _hit() -> void:
-	if phase != Phase.FLIGHT:
+func _align_guide() -> void:
+	if not _marks.visible or not is_instance_valid(_court):
 		return
-	phase = Phase.HIT
-	_elapsed = 0
-	_marks.show_hit()
-	match _lane.step:
-		&"loop", &"retreat", &"rival": _sound.paint_capture()
-		&"grow": pass # 拾取事件已播放宝石音效。
-		&"combo", &"score_chain": _sound.hit(_lane.match_state.rules.combo)
-		_: _sound.hit(1)
-	_overlay.celebrate(_lane.success_hint())
-	step_learned.emit(step_index + 1)
-
-func _finish() -> void:
-	if _closing:
-		return
-	_closing = true
-	_sling.cancel()
-	finished.emit()
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_backgrounded = true
-		if is_instance_valid(_sling):
-			_sling.cancel()
-	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
-		_backgrounded = false
-
-func _exit_tree() -> void:
-	_lane.clear()
-	if is_instance_valid(_marks):
-		_marks.queue_free()
+	var origin := _court.position_of(_seat)
+	var goal := origin
+	var radius := _court.radius_of(_seat)
+	if _mode == "drum" and not _court.drum_positions.is_empty():
+		goal = _court.drum_positions[0]
+		for drum in _court.drum_positions:
+			if origin.distance_squared_to(drum) < origin.distance_squared_to(goal):
+				goal = drum
+		radius = _court.drum_radius
+	elif _mode == "escape":
+		goal = _ring_center
+	elif phase == Phase.BASIC:
+		# 涂色随走随染，只需要一个位于真实场地内的起步方向。
+		var direction := origin.direction_to(_court.court_size * 0.5)
+		if direction.is_zero_approx():
+			direction = Vector2.RIGHT
+		goal = origin + direction * 100.0
+	if phase == Phase.BASIC and goal.distance_squared_to(origin) < 1.0:
+		goal = origin + Vector2.RIGHT * 80.0
+	# 两次画布变换把场上世界坐标投到 HUD，缩放、转屏或非零席位都能跟随。
+	var projection := get_global_transform_with_canvas().affine_inverse() * _court.get_global_transform_with_canvas()
+	var from := projection * origin
+	var destination := projection * goal
+	var unit := _overlay.guide_unit()
+	_marks.position = from
+	_marks.scale = Vector2.ONE * unit
+	_marks.goal_radius = clampf(radius * projection.x.length() / unit + 4, 12.0, 120.0)
+	var limits := _overlay.guide_bounds().grow(-12 * unit)
+	_marks.set_destination((destination - from) / unit, Rect2((limits.position - from) / unit, limits.size / unit), hud_blocks)

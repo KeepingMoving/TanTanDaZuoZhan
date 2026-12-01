@@ -1,5 +1,5 @@
 extends Control
-## 场边的陪练提示。场上所有手势仍由球场接收，只有「跳过」能拦截输入。
+## 正式 HUD 底部的单句提示；只有紧挨瓷牌的跳过按钮拦截手势。
 signal skip_requested
 
 const LessonStyle := preload("res://tutorial/lesson_style.gd")
@@ -20,7 +20,7 @@ const BADGE_INK := {
 @export var style: LessonStyle = preload("res://tutorial/lesson_style.tres")
 var _mode: StringName = &"basic"
 var _objective := ""
-var _bounds := Rect2()
+var _guide_bounds := Rect2()
 var _plate := Rect2()
 var _badge_rect := Rect2()
 var _unit := 1.0
@@ -99,17 +99,22 @@ func celebrate(message: String) -> void:
 	set_process(true)
 	queue_redraw()
 
-func layout_safe(bounds: Rect2) -> void:
-	_bounds = bounds
-	if is_node_ready():
-		_layout()
+func skip_contains(viewport_point: Vector2) -> bool:
+	var local := _skip.get_global_transform_with_canvas().affine_inverse() * viewport_point
+	return Rect2(Vector2.ZERO, _skip.size).has_point(local)
+
+func guide_bounds() -> Rect2:
+	return _guide_bounds
+
+func guide_unit() -> float:
+	return _unit
 
 func _layout() -> void:
 	var full := Rect2(Vector2.ZERO, size)
-	var safe := full.intersection(_bounds) if _bounds.has_area() else full
+	var safe := full
 	if not safe.has_area():
 		return
-	if not _bounds.has_area() and OS.has_feature("mobile"):
+	if OS.has_feature("mobile"):
 		var display := Vector2(DisplayServer.screen_get_size())
 		var inset := Rect2(DisplayServer.get_display_safe_area())
 		if display.x > 0 and display.y > 0 and inset.has_area():
@@ -119,25 +124,22 @@ func _layout() -> void:
 				safe = clipped
 	var viewport_size := get_viewport_rect().size
 	var pixels := maxf(0.35, minf(get_window().size.x / viewport_size.x, get_window().size.y / viewport_size.y))
-	_unit = clampf(maxf(minf(safe.size.x / 1030.0, safe.size.y / 630.0), 0.77 / pixels), 0.73, 1.52)
-	var margin := roundf(12.0 * _unit)
-	var skip_size := Vector2(maxf(58.0 / pixels, 74 * _unit), maxf(36.0 / pixels, 39 * _unit))
-	_skip.position = Vector2(safe.end.x - margin - skip_size.x, safe.position.y + margin)
+	var portrait := safe.size.x < safe.size.y
+	var base := Vector2(390, 680) if portrait else Vector2(1080, 640)
+	var fit := minf(safe.size.x / base.x, safe.size.y / base.y)
+	_unit = minf(maxf(fit, 0.88 / pixels), safe.size.x / (318.0 if portrait else 520.0))
+	var margin := 9.0 * _unit
+	var skip_size := Vector2(54, 40) * _unit
+	var width := minf(355.0 * _unit, safe.size.x - skip_size.x - 3 * margin)
+	var height := 60.0 * _unit
+	var row_left := safe.get_center().x - (width + margin + skip_size.x) * 0.5
+	var top := safe.end.y - 58.0 * _unit - height
+	_plate = Rect2(Vector2(row_left, top), Vector2(width, height))
+	_skip.position = Vector2(_plate.end.x + margin, top + (height - skip_size.y) * 0.5)
 	_skip.size = skip_size
-	_skip.add_theme_font_size_override("font_size", roundi(16 * _unit))
-	# 极窄安全区把跳过移到下一行，优先留出教学动作所需的阅读宽度。
-	var width := safe.size.x - skip_size.x - 3 * margin
-	var stacked := width < 355.0 * _unit
-	if stacked:
-		width = safe.size.x - 2 * margin
-	elif safe.size.x >= safe.size.y:
-		# 提示牌避开正式鼓场顶部中央的鼓，窄横屏的长指令在瓷牌里换行。
-		width = minf(width, safe.size.x * 0.47 - margin)
-	width = clampf(width, 1.0, 552.0 * _unit)
-	var height := minf(111.0 * _unit, width * 0.29)
-	_plate = Rect2(safe.position + Vector2.ONE * margin, Vector2(width, height))
-	if stacked:
-		_skip.position.y = _plate.end.y + margin * 0.5
+	_skip.add_theme_font_size_override("font_size", roundi(15 * _unit))
+	var safe_top := safe.position.y + minf(72 * _unit, safe.size.y * 0.18)
+	_guide_bounds = Rect2(Vector2(safe.position.x, safe_top), Vector2(safe.size.x, maxf(1.0, top - margin - safe_top)))
 	var ratio := height / PLATE.get_height()
 	var ink: Rect2 = BADGE_INK.get(_mode, BADGE_INK[&"basic"])
 	var badge_size := ink.size * (116.0 * ratio / maxf(ink.size.x, ink.size.y))

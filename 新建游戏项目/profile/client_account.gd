@@ -24,9 +24,8 @@ var _local_wear := {}
 var _wear_file := ""
 var _retry := Timer.new()
 var _crypto := Crypto.new()
-var _first_visit := false
+var _basic_learned := false
 var _finished_mode_lessons := {}
-var _mode_steps := {}
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -35,10 +34,13 @@ func _ready() -> void:
 			if slot.length() > 0 and slot.length() <= 64 and slot.is_valid_identifier():
 				storage = "user://players/" + slot
 	nickname = Names.clean(_read(storage.path_join("nickname.json")).get("name"))
+	# An unfinished new player can visit the lobby repeatedly before shooting.
+	# Distinguish that slot from an older release which only stored a nickname.
+	if not _has_lesson_marker("live_coach"):
+		if not nickname.is_empty() or _has_previous_activity():
+			finish_basic_lesson()
+		_save_lesson_marker("live_coach")
 	if nickname.is_empty():
-		# Older releases wrote a nickname on first launch. An older slot may also
-		# retain a match record or wardrobe if its nickname file was lost.
-		_first_visit = not _has_previous_activity()
 		nickname = Names.guest(RandomNumberGenerator.new().randi())
 		_save_nickname(nickname)
 	add_child(_retry)
@@ -58,21 +60,15 @@ func _has_previous_activity() -> bool:
 			return true
 	return false
 
-func claim_first_shot() -> bool:
-	if not _first_visit:
-		return false
-	_first_visit = false
-	var marker := storage.path_join("first_shot.seen")
-	if DirAccess.dir_exists_absolute(marker):
-		return false
-	if _web_lesson_seen("first_shot", true):
-		return false
-	# Creating the marker directory is atomic across two local game processes.
-	if DirAccess.make_dir_absolute(marker) != OK:
-		if DirAccess.dir_exists_absolute(marker):
-			return false
-		push_warning("新手教程状态暂时无法保存。")
-	return true
+func needs_basic_lesson() -> bool:
+	if not _basic_learned:
+		_basic_learned = _has_lesson_marker("first_shot")
+	return not _basic_learned
+
+func finish_basic_lesson() -> void:
+	if needs_basic_lesson():
+		_basic_learned = true
+		_save_lesson_marker("first_shot")
 
 func needs_mode_lesson(mode: String) -> bool:
 	if mode not in ["drum", "paint", "escape"] or _finished_mode_lessons.has(mode):
@@ -88,24 +84,6 @@ func finish_mode_lesson(mode: String) -> void:
 		return
 	_finished_mode_lessons[mode] = true
 	_save_lesson_marker("mode_" + mode)
-
-func mode_lesson_steps(mode: String) -> int:
-	if mode not in ["drum", "paint", "escape"]:
-		return 0
-	var count := int(_mode_steps.get(mode, 0))
-	while _has_lesson_marker("mode_%s_step_%d" % [mode, count + 1]):
-		count += 1
-	_mode_steps[mode] = count
-	return count
-
-func remember_mode_step(completed: int, mode: String, total: int) -> void:
-	if not needs_mode_lesson(mode) or completed <= 0:
-		return
-	if completed >= total:
-		finish_mode_lesson(mode)
-	elif completed > mode_lesson_steps(mode):
-		_mode_steps[mode] = completed
-		_save_lesson_marker("mode_%s_step_%d" % [mode, completed])
 
 func _has_lesson_marker(tag: String) -> bool:
 	return DirAccess.dir_exists_absolute(storage.path_join(tag + ".seen")) or _web_lesson_seen(tag, false)

@@ -15,9 +15,9 @@ const PersonalRecord := preload("res://profile/personal_record.gd")
 const Names := preload("res://profile/player_names.gd")
 const Catalog := preload("res://cosmetics/catalog.tres")
 const GameMusic := preload("res://audio/game_music.gd")
-const FirstShot := preload("res://tutorial/first_shot.gd")
+const MatchCoach := preload("res://tutorial/first_shot.gd")
 
-enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE, TUTORIAL }
+enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
 
 @export var tuning: Tuning
 @onready var court: DrumCourt = $Court
@@ -25,6 +25,7 @@ enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, 
 @onready var hud: DrumHud = $HUD
 @onready var camera: Camera2D = $Camera
 @onready var music: GameMusic = $GameMusic
+@onready var coach: MatchCoach = $HUD/MatchCoach
 
 var screen := Screen.INTRO
 var round_state: DrumRound
@@ -47,16 +48,6 @@ var record: PersonalRecord
 var wardrobe: Control
 var _shop_return := Screen.INTRO
 var _practice_trial := {}
-var _first_warmup := false
-var _warm_charged_launch := -1
-var _room_guide := ""
-var _room_guide_step := 0
-var _room_steps := []
-var _charged_launch := -1
-var _charged_score := 0
-var _escape_shot_from := Vector2.INF
-var _escape_shot_launches := 0
-var _escape_shot_lives := 0
 var _last_equipped := {}
 var _bot_name_rng := RandomNumberGenerator.new()
 var _bot_skin_rng := RandomNumberGenerator.new()
@@ -85,80 +76,14 @@ func _ready() -> void:
 	hud.wardrobe_requested.connect(_open_wardrobe)
 	hud.pause_requested.connect(_pause_match)
 	hud.resume_requested.connect(_resume_match)
+	coach.hud_blocks = hud.blocks_input
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_frame_court(0.0, true)
-	if account.claim_first_shot():
-		_show_first_shot("basic", _enter_lobby_after_lesson)
-	else:
-		_show_intro()
+	_show_intro()
 
 func _start_quick_match() -> void:
 	if screen == Screen.INTRO:
-		_teach_mode_before(hud.selected_mode, _open_network.bind(false, true))
-
-func _teach_mode_before(mode: String, proceed: Callable) -> void:
-	if screen == Screen.TUTORIAL:
-		return
-	if account.needs_mode_lesson(mode):
-		_show_first_shot(mode, proceed)
-	else:
-		proceed.call()
-
-func _show_first_shot(mode: String, proceed: Callable) -> void:
-	var previous := screen
-	screen = Screen.TUTORIAL
-	sling.cancel()
-	hud.hide()
-	court.show()
-	if previous == Screen.NET_LOBBY:
-		lobby.cover_menu(true)
-	get_viewport().gui_release_focus()
-	music.play_group("drum" if mode == "basic" else mode)
-	var layer := CanvasLayer.new()
-	layer.name = "FirstShotLayer"
-	layer.layer = 22
-	add_child(layer)
-	var lesson := FirstShot.new()
-	lesson.name = "FirstShot"
-	lesson.configure(StringName(mode), account.mode_lesson_steps(mode), court, camera, tuning, account.nickname, _practice_outfit())
-	if mode != "basic":
-		lesson.step_learned.connect(account.remember_mode_step.bind(mode, lesson.step_count()))
-	lesson.finished.connect(_finish_first_shot.bind(layer, lesson, mode, previous, proceed), CONNECT_ONE_SHOT)
-	layer.add_child(lesson)
-	lesson.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-func _finish_first_shot(layer: CanvasLayer, lesson: FirstShot, mode: String, previous: Screen, proceed: Callable) -> void:
-	# The dismissal may originate in a GUI mouse, touch, or keyboard event.
-	# Consume it before exposing the Start button underneath.
-	get_viewport().set_input_as_handled()
-	var warmup := lesson.take_warmup()
-	layer.hide()
-	layer.process_mode = Node.PROCESS_MODE_DISABLED
-	layer.queue_free()
-	remove_child(layer)
-	if mode != "basic":
-		account.finish_mode_lesson(mode)
-	if warmup:
-		simulation = warmup
-		_first_warmup = true
-		if warmup.rules.best_combo >= 2:
-			account.remember_mode_step(1, "drum", FirstShot.Lane.STEPS[&"drum"].size())
-		hud.show()
-		hud.set_online_seat(-1)
-		_play_local_match(FirstShot.Lane.MATCH_SEED)
-		return
-	screen = previous
-	court.reset_court()
-	_frame_court(0.0, true)
-	court.show()
-	hud.visible = screen != Screen.NET_LOBBY
-	if screen == Screen.NET_LOBBY:
-		lobby.cover_menu(false)
-	proceed.call()
-
-func _enter_lobby_after_lesson() -> void:
-	_show_intro()
-	hud.start_button.grab_focus()
+		_open_network(false, true)
 
 func _show_intro() -> void:
 	music.play_group("lobby")
@@ -199,7 +124,6 @@ func _open_network(for_shop := false, quick := false) -> void:
 		add_child(lobby)
 		account.attach(wire)
 		lobby.configure(wire, account)
-		lobby.mode_entry_requested.connect(_teach_mode_before)
 		remote_play = RemotePlay.new(wire, court, hud)
 		remote_play.seat_reset.connect(sling.cancel)
 		lobby.back_requested.connect(_show_setup)
@@ -267,7 +191,7 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 			else:
 				_show_setup()
 			_practice_trial = {"skin": data.skin, "trail": data.trail, "impact": data.get("impact", Catalog.DEFAULT_IMPACT)}
-			_teach_mode_before(hud.selected_mode, start_round)
+			start_round()
 		"back":
 			wardrobe.hide()
 			screen = _shop_return
@@ -282,6 +206,7 @@ func _shop_action(verb: String, data: Dictionary) -> void:
 				lobby.cover_menu(false, "wardrobe")
 
 func _display_lobby() -> void:
+	coach.stop()
 	sling.cancel()
 	screen = Screen.NET_LOBBY
 	manual_pause = false
@@ -293,14 +218,10 @@ func _start_network_match(info: Dictionary) -> void:
 	hud.show()
 	var new_match := remote_play.match_id != str(info.id)
 	remote_play.begin(info)
-	_room_guide = remote_play.mode if account.needs_mode_lesson(remote_play.mode) else ""
-	_room_steps = [] if _room_guide.is_empty() else FirstShot.Lane.STEPS[_room_guide]
-	_room_guide_step = 0 if _room_steps.is_empty() else mini(account.mode_lesson_steps(_room_guide), _room_steps.size() - 1)
-	_charged_launch = -1
-	_escape_shot_from = Vector2.INF
-	hud.show_mode_hint(_room_guide, _room_guide_step)
+	coach.begin(remote_play.mode, remote_play.seat, court, account)
+	coach.set_paused(suspended)
 	if not remote_play.latest.is_empty():
-		_observe_room_lesson(remote_play.latest)
+		coach.observe(remote_play.latest)
 	music.play_group(remote_play.mode, new_match)
 	_frame_court(0.0, true)
 
@@ -309,86 +230,17 @@ func _accept_board_event(verb: String, payload: Dictionary) -> void:
 		remote_play.accept_board(payload.data)
 
 func _accept_network_frame(frame: Dictionary) -> void:
-	if screen == Screen.NET_MATCH:
-		var previous := remote_play.latest
-		if remote_play.accept(frame):
-			_observe_room_lesson(frame, previous)
-
-func _observe_room_lesson(frame: Dictionary, previous: Dictionary = {}) -> void:
-	if _room_guide.is_empty():
-		return
-	var seat := remote_play.seat
-	var mine: Dictionary = frame.seats[seat]
-	if int(mine.get("launches", 0)) == 0:
-		return
-	var learned := false
-	match _room_steps[_room_guide_step]:
-		&"combo", &"score_chain", &"finale":
-			learned = _room_drum_hit(frame, previous, seat, _room_steps[_room_guide_step])
-		&"charge":
-			learned = int(mine.launches) == _charged_launch and int(mine.score) > _charged_score and _room_drum_hit(frame, previous, seat, &"charge")
-		&"loop":
-			for row: Dictionary in frame.standings:
-				if row.seat == seat:
-					learned = int(row.get("loops", 0)) > 0
-					break
-		&"grow":
-			learned = float(mine.grow) > 0
-		&"rival":
-			learned = _bumped_rival_out(frame, previous, seat)
-		&"retreat":
-			if _escape_shot_from.is_finite() and mine.launches > _escape_shot_launches:
-				var zone: Dictionary = frame.mode_state
-				if zone.lives[seat] != _escape_shot_lives:
-					_escape_shot_from = Vector2.INF
-				else:
-					var distance := Vector2(mine.pos).distance_to(zone.center)
-					learned = distance < zone.radius and distance + float(mine.radius) < _escape_shot_from.distance_to(zone.center)
-	if learned:
-		_room_guide_step += 1
-		account.remember_mode_step(_room_guide_step, _room_guide, _room_steps.size())
-		if _room_guide_step >= _room_steps.size():
-			_room_guide = ""
-		hud.show_mode_hint(_room_guide, _room_guide_step)
-
-func _room_drum_hit(frame: Dictionary, previous: Dictionary, seat: int, step: StringName) -> bool:
-	if previous.is_empty():
-		return false
-	for hit: Dictionary in frame.get("hits", []):
-		if hit.seat != seat or int(hit.get("points", 0)) <= 0 or hit.tick <= previous.tick:
-			continue
-		match step:
-			&"combo", &"score_chain":
-				if int(hit.combo) >= (3 if step == &"score_chain" else 2):
-					return true
-			&"charge":
-				if int(hit.get("launch", -1)) == _charged_launch or (not hit.has("launch") and int(frame.seats[seat].combo) > 0):
-					return true
-			&"finale":
-				# Older hosts lack the per-hit phase. Only count hits fully inside the ice interval.
-				if frame.ice and hit.get("ice", previous.get("ice", false)):
-					return true
-	return false
-
-func _bumped_rival_out(frame: Dictionary, previous: Dictionary, seat: int) -> bool:
-	if previous.is_empty() or frame.mode_state.get("reason") == "zone_closed":
-		return false
-	for cue: Dictionary in frame.get("cues", []):
-		if not cue.has("other") or (cue.seat != seat and cue.other != seat):
-			continue
-		var rival := int(cue.other if cue.seat == seat else cue.seat)
-		if rival not in frame.get("withdrawn", []) and previous.mode_state.lives[rival] > frame.mode_state.lives[rival] and frame.mode_state.lives[seat] > 0:
-			return true
-	return false
+	if screen == Screen.NET_MATCH and remote_play.accept(frame):
+		coach.observe(frame)
 
 func _end_network_match(info: Dictionary) -> void:
 	# The reliable final snapshot can also arrive on reconnect after the clock ended.
 	if remote_play.match_id != str(info.id) and info.has("seat"):
 		_start_network_match({"id": info.id, "mode": info.get("mode","drum"), "seat": info.seat, "count": info.snapshot.seats.size()})
-	var previous := remote_play.latest
 	if remote_play.match_id != str(info.id) or not remote_play.accept(info.snapshot):
 		return
-	_observe_room_lesson(info.snapshot, previous)
+	coach.observe(info.snapshot)
+	coach.stop()
 	screen = Screen.NET_RESULT
 	sling.cancel()
 	manual_pause = false
@@ -414,9 +266,6 @@ func _restart() -> void:
 	if screen == Screen.NET_RESULT:
 		_display_lobby()
 		lobby.replay_from_match()
-	elif screen == Screen.RESULT and _first_warmup:
-		_show_setup()
-		_start_quick_match()
 	else:
 		start_round()
 
@@ -435,8 +284,6 @@ func _exit_tree() -> void:
 		wire.queue_free()
 
 func _clear_practice() -> void:
-	_first_warmup = false
-	_warm_charged_launch = -1
 	bots.clear()
 	world.clear()
 	if simulation:
@@ -480,18 +327,16 @@ func _play_local_match(match_seed: int) -> void:
 		bot.aim_changed.connect(_bot_aim.bind(seat))
 		bot.released.connect(_submit_launch.bind(seat))
 		bots.append(bot)
-	if not _first_warmup:
-		_frame_court(0.0, true)
+	_frame_court(0.0, true)
 	manual_pause = false
 	countdown_ticks = simulation.ready_ticks
 	screen = Screen.COUNTDOWN if countdown_ticks > 0 else Screen.PLAY
-	music.play_group(simulation.mode, not _first_warmup)
+	music.play_group(simulation.mode, true)
 	standings_dirty = false
 	hud.hide_paused()
 	hud.set_playing_mode(simulation.mode)
 	hud.ice_multiplier = simulation.tuning.ice_multiplier
-	hud.show_play(court.layout_index, _first_warmup)
-	hud.show_mode_hint("")
+	hud.show_play(court.layout_index)
 	hud.show_countdown(ceili(float(countdown_ticks) / Engine.physics_ticks_per_second))
 	hud.update_standings(simulation.standings())
 	_update_status()
@@ -554,9 +399,8 @@ func _physics_process(delta: float) -> void:
 		var table := simulation.standings()
 		hud.update_standings(table)
 		var points := _my_score(table)
-		if not _first_warmup:
-			record.finish(simulation.mode, points)
-		hud.show_result(points, round_state.best_combo, "warmup" if _first_warmup else state.get("reason", ""))
+		record.finish(simulation.mode, points)
+		hud.show_result(points, round_state.best_combo, state.get("reason", ""))
 		return
 	if round_state.has_launched and round_state.tick <= round_state.next_launch_tick:
 		var duration := maxf(1.0, ceili(tuning.cooldown_seconds * Engine.physics_ticks_per_second))
@@ -564,7 +408,7 @@ func _physics_process(delta: float) -> void:
 	_frame_court(delta, false)
 	if old_seconds != round_state.seconds_left() or was_ice != round_state.is_ice():
 		_update_status()
-		if simulation.mode == "drum" and not _first_warmup and not was_ice and round_state.is_ice():
+		if simulation.mode == "drum" and not was_ice and round_state.is_ice():
 			hud.show_drum_finale()
 	# Group simultaneous and near-simultaneous hits into one small HUD update.
 	if (standings_dirty or simulation.variant_rules != null) and round_state.tick % 6 == 0:
@@ -595,15 +439,18 @@ func _pause_match() -> void:
 	if screen == Screen.PLAY or screen == Screen.COUNTDOWN or screen == Screen.NET_MATCH:
 		manual_pause = true
 		sling.cancel()
+		coach.set_paused(true)
 		hud.show_paused()
 
 
 func _resume_match() -> void:
 	manual_pause = false
+	coach.set_paused(suspended)
 	hud.hide_paused()
 
 
 func _show_setup() -> void:
+	coach.stop()
 	screen = Screen.INTRO
 	manual_pause = false
 	sling.cancel()
@@ -624,8 +471,7 @@ func _show_setup() -> void:
 func _on_viewport_resized() -> void:
 	# The gesture anchor belongs to the old screen coordinates.
 	sling.cancel()
-	if screen != Screen.TUTORIAL:
-		_frame_court(0.0, true)
+	_frame_court(0.0, true)
 
 
 func _frame_court(delta: float, snap: bool) -> void:
@@ -635,21 +481,37 @@ func _frame_court(delta: float, snap: bool) -> void:
 	# Allow some space outside the rail so balls near the edges stay clear of the HUD.
 	var margin := Vector2(70, 110)
 	var viewer := remote_play.focus_seat if screen == Screen.NET_MATCH or screen == Screen.NET_RESULT else focus_seat
-	var zoom_factor := _zoom_for_speed(view_size, court.velocity_of(viewer).length())
+	var handheld := view_size.y > view_size.x or OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
+	var normal_zoom := 1.0
+	if handheld:
+		# Frame a phone around the player's shot. Keep at least 360 world units
+		# across its short edge so a drum or opponent is still visible nearby.
+		var short_edge := minf(view_size.x, view_size.y)
+		var long_edge := maxf(view_size.x, view_size.y)
+		normal_zoom = maxf(1.0, minf(long_edge / 720.0, short_edge / 360.0))
+	var zoom_factor := _zoom_for_speed(view_size, court.velocity_of(viewer).length(), normal_zoom)
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 if snap else 1.0 - exp(-4.0 * delta))
 	var half_view := view_size / (2.0 * camera.zoom)
 	var near_limit := half_view - margin
 	var far_limit := court.court_size - near_limit
+	if handheld and view_size.y > view_size.x:
+		# Keep a ball against the top rail below the live standings on portrait.
+		near_limit.y = half_view.y - maxf(margin.y, half_view.y * 0.56)
 	var center := court.court_size * 0.5
-	var target := court.position_of(viewer).clamp(near_limit.min(center), far_limit.max(center))
+	var player := court.position_of(viewer)
+	var target := player.clamp(near_limit.min(center), far_limit.max(center))
 	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-8.0 * delta))
+	if handheld:
+		# A boosted launch or a distant respawn can outrun the damped follow.
+		var room := (half_view * 0.85 - Vector2.ONE * court.radius_of(viewer)).max(Vector2.ZERO)
+		camera.position = camera.position.clamp(player - room, player + room)
 
 
-func _zoom_for_speed(view_size: Vector2, speed: float) -> float:
+func _zoom_for_speed(view_size: Vector2, speed: float, normal_zoom := 1.0) -> float:
 	var extent := court.court_size + Vector2(140, 220)
 	var min_zoom := maxf(view_size.x / extent.x, view_size.y / extent.y)
 	var speed_ratio := clampf(speed / tuning.max_speed, 0.0, 1.0)
-	return maxf(min_zoom, lerpf(1.0, 0.88, speed_ratio))
+	return maxf(min_zoom, normal_zoom * lerpf(1.0, 0.88, speed_ratio))
 
 
 func _input(event: InputEvent) -> void:
@@ -670,7 +532,7 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 	var ready := remote_play.can_aim() if screen == Screen.NET_MATCH else simulation.can_launch(0)
-	var can_begin := ready and not hud.blocks_input(point)
+	var can_begin := ready and not hud.blocks_input(point) and not coach.blocks_input(point)
 	sling.handle_event(event, get_viewport_rect().size, can_begin)
 
 
@@ -679,26 +541,16 @@ func _notification(what: int) -> void:
 		suspended = true
 		if is_instance_valid(sling):
 			sling.cancel()
+		if is_instance_valid(coach):
+			coach.set_paused(true)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
 		suspended = false
+		if is_instance_valid(coach):
+			coach.set_paused(manual_pause)
 
 
 func _on_release(direction: Vector2, power: float, charge: float) -> void:
 	if screen == Screen.NET_MATCH and not manual_pause and not suspended:
-		if _room_guide == "drum" and remote_play.can_aim():
-			var mine: Dictionary = remote_play.latest.seats[remote_play.seat]
-			_charged_launch = int(mine.launches) + 1 if is_equal_approx(charge, 1.0) and is_equal_approx(power, 1.0) else -1
-			_charged_score = int(mine.score)
-		elif _room_guide == "escape" and _room_guide_step == 0 and remote_play.can_aim():
-			var zone: Dictionary = remote_play.latest.mode_state
-			var seat := remote_play.seat
-			var mine: Dictionary = remote_play.latest.seats[seat]
-			var toward_center := Vector2(zone.center) - Vector2(mine.pos)
-			_escape_shot_from = Vector2.INF
-			if toward_center.length() >= float(zone.radius) * 0.5 and direction.dot(toward_center.normalized()) > 0.5:
-				_escape_shot_from = mine.pos
-				_escape_shot_launches = int(mine.launches)
-				_escape_shot_lives = int(zone.lives[seat])
 		remote_play.shoot(direction, power, charge, tuning.cooldown_seconds)
 	else:
 		_submit_launch(direction, power, charge, 0)
@@ -714,8 +566,6 @@ func _submit_launch(direction: Vector2, power: float, charge: float, seat: int) 
 	if not simulation.submit_shot(seat, direction, power, charge):
 		return
 	if seat == 0:
-		if _first_warmup:
-			_warm_charged_launch = round_state.seats[0].launches if is_equal_approx(power, 1.0) and is_equal_approx(charge, 1.0) else -1
 		hud.play_launch()
 		_update_status()
 
@@ -723,6 +573,7 @@ func _submit_launch(direction: Vector2, power: float, charge: float, seat: int) 
 func _on_aim_changed(direction: Vector2, power: float, charge: float) -> void:
 	if screen == Screen.NET_MATCH:
 		remote_play.aim(direction, power, charge)
+		coach.aim(power)
 	else:
 		court.set_aim(direction, power, charge)
 	var full := is_equal_approx(charge, 1.0)
@@ -736,8 +587,7 @@ func _on_pair_bump(first: int, second: int, closing_speed: float) -> void:
 		hud.ball_bump(closing_speed)
 
 func _on_pickup(kind: StringName) -> void:
-	if screen != Screen.TUTORIAL:
-		hud.show_pickup(kind)
+	hud.show_pickup(kind)
 
 func _on_bumper(seat: int, point: Vector2) -> void:
 	if screen != Screen.PLAY:
@@ -756,14 +606,6 @@ func _on_drum_hit(seat: int, drum_index: int, combo: int, points: int) -> void:
 		court.show_hit(drum_index, combo, points)
 		standings_dirty = true
 		if seat == 0:
-			if _first_warmup and account.needs_mode_lesson("drum"):
-				var total: int = FirstShot.Lane.STEPS[&"drum"].size()
-				if combo >= 2:
-					account.remember_mode_step(1, "drum", total)
-				if account.mode_lesson_steps("drum") == 1 and _warm_charged_launch == round_state.seats[0].launches:
-					account.remember_mode_step(2, "drum", total)
-				if account.mode_lesson_steps("drum") == 2 and combo >= 3:
-					account.remember_mode_step(3, "drum", total)
 			hud.hit_feedback(combo, points)
 			_update_status()
 		else:

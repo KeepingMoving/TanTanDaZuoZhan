@@ -1,5 +1,5 @@
 extends Resource
-## 只影响练习节奏与提示，不改变正式对局数值。
+## 只影响实战提示的阅读时间、手势及场边瓷牌。
 
 const BADGES := {
 	&"basic": preload("res://tutorial/hit_star.webp"),
@@ -10,8 +10,9 @@ const BADGES := {
 
 @export_group("教学节奏")
 @export_range(1.5, 14.0, 0.1) var help_delay := 5.0
-@export_range(0.7, 3.0, 0.05) var retry_seconds := 1.50
-@export_range(0.6, 2.5, 0.05) var celebration_seconds := 1.20
+@export_range(1.5, 5.0, 0.1) var minimum_rule_seconds := 2.5
+@export_range(5.0, 12.0, 0.1) var rule_seconds := 6.5
+@export_range(2.0, 8.0, 0.1) var victory_seconds := 3.5
 @export_group("场内光效")
 @export var accent := Color("#42e0bf")
 @export var drum_glow := Color("#ffb256")
@@ -30,7 +31,7 @@ const BADGES := {
 @export_range(1.3, 3.5, 0.05) var gesture_period := 2.12
 @export_group("场边提示")
 @export var lettering := Color("#503523")
-@export_range(24, 40, 1) var hint_size := 32
+@export_range(16, 28, 1) var hint_size := 21
 
 func glow_for(mode: StringName) -> Color:
 	match mode:
