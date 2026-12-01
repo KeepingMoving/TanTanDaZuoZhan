@@ -33,6 +33,7 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1152, 648)
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.get_node("GameMusic").audio_output_enabled = true
 	game.account.storage = "user://test_runs/%s_%s/player" % [OS.get_process_id(), port]
 	LobbyFixture.open(self, game)
 	await _exercise()

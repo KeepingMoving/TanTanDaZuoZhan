@@ -6,6 +6,7 @@ func _run() -> void:
 	root.size = Vector2i(1152, 648)
 	await _check_first_gesture()
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.get_node("GameMusic").audio_output_enabled = true
 	game.account.storage = "user://test_runs/music_%d" % OS.get_process_id()
 	LobbyFixture.open(self, game)
 	game.set_physics_process(false)
@@ -30,6 +31,7 @@ func _run() -> void:
 
 func _check_first_gesture() -> void:
 	var score := Game.GameMusic.new()
+	score.audio_output_enabled = true
 	score._waiting_for_gesture = true
 	root.add_child(score)
 	score.play_group("lobby")

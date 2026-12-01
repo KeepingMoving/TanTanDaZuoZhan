@@ -10,6 +10,8 @@ const CROSSFADE := 0.45
 
 var group := ""
 var track_index := 0
+var audio_output_enabled := not (not OS.has_feature("web") and DisplayServer.get_name() == "headless"
+		and AudioServer.get_driver_name() == "Dummy" and Engine.get_write_movie_path().is_empty())
 var _waiting_for_gesture := OS.has_feature("web")
 var _random := RandomNumberGenerator.new()
 var _remaining := {}
@@ -89,6 +91,8 @@ func _draw_track() -> int:
 func _play_next() -> void:
 	_revision += 1
 	track_index = _draw_track()
+	if not audio_output_enabled:
+		return
 	if OS.has_feature("web"):
 		_request_web_track()
 	else:

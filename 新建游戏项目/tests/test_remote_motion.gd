@@ -76,6 +76,23 @@ func _run() -> void:
 	for i in 10:
 		remote.advance(STEP)
 		retained_spawn = retained_spawn and court.position_of(0).is_equal_approx(spawn.seats[0].pos)
+	var rival_launch := spawn.duplicate(true)
+	rival_launch.tick = 9
+	rival_launch.ready = 0
+	rival_launch.seats[1].launches += 1
+	rival_launch.seats[1].vel = Vector2(210, 0)
+	remote.accept(rival_launch)
+	remote.advance(STEP)
+	var rival_moved := court.position_of(1).distance_to(rival_launch.seats[1].pos) > 1.0
+	var rival_spawn := rival_launch.duplicate(true)
+	rival_spawn.tick = 12
+	rival_spawn.mode_state.respawns[1] += 1
+	rival_spawn.seats[1].pos += Vector2(80, 70)
+	rival_spawn.seats[1].vel = Vector2.ZERO
+	remote.accept(rival_spawn)
+	for i in 20:
+		remote.advance(STEP)
+		retained_spawn = retained_spawn and court.position_of(1).is_equal_approx(rival_spawn.seats[1].pos)
 	print("REMOTE_MOTION stalls=%d/108 max_step=%.2f peak=%.2f drop_replacements=%d" %
 			[stalls, max_step, peak - origin.x, replaced_drops])
 	host.dispose()
@@ -84,4 +101,4 @@ func _run() -> void:
 	hud.free()
 	quit(0 if stalls <= 1 and max_step < 1.5 and peak >= origin.x + 32.5
 			and stopped_at_latest and resumed_at_latest and replaced_drops == 0
-			and same_tick_corrected and rejected_old and retained_spawn else 1)
+			and same_tick_corrected and rejected_old and retained_spawn and rival_moved else 1)
