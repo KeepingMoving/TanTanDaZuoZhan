@@ -21,6 +21,8 @@ var _key: CryptoKey
 var _binding := false
 var _bind_generation := 0
 var _web_key_callback: JavaScriptObject
+var _native_key_thread: Thread
+var _native_key_request := -1
 var _last_synced := ""
 var _local_wear := {}
 var _wear_file := ""
@@ -30,6 +32,7 @@ var _basic_learned := false
 var _finished_mode_lessons := {}
 
 func _ready() -> void:
+	set_process(false)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--client-profile="):
 			var slot := arg.trim_prefix("--client-profile=")
@@ -183,7 +186,10 @@ func bind(address: String) -> void:
 	if DirAccess.make_dir_recursive_absolute(_folder()) != OK:
 		_fail("无法创建本机账户目录，请检查存储空间。")
 		return
-	if OS.has_feature("web") and not DirAccess.dir_exists_absolute(_file("identity")):
+	if not DirAccess.dir_exists_absolute(_file("identity")):
+		if not OS.has_feature("web"):
+			_request_native_key()
+			return
 		var generator := JavaScriptBridge.get_interface("tantanIdentity")
 		if generator != null:
 			if _web_key_callback == null:
@@ -191,6 +197,44 @@ func bind(address: String) -> void:
 			generator.create(_bind_generation, _web_key_callback)
 			return
 	_finish_bind()
+
+func _request_native_key() -> void:
+	_native_key_request = _bind_generation
+	if _native_key_thread != null:
+		return
+	_native_key_thread = Thread.new()
+	if _native_key_thread.start(_generate_native_key, Thread.PRIORITY_LOW) != OK:
+		_native_key_thread = null
+		_fail("设备凭据生成失败，请重新连接。")
+		return
+	set_process(true)
+
+static func _generate_native_key() -> CryptoKey:
+	# The worker owns its crypto context. It never accesses a node, socket or file.
+	return Crypto.new().generate_rsa(2048)
+
+func _process(_delta: float) -> void:
+	if _native_key_thread.is_alive():
+		return
+	var generated: CryptoKey = _native_key_thread.wait_to_finish()
+	_native_key_thread = null
+	set_process(false)
+	# A quick cancel drops the unpublished key. A new cold bind can claim it
+	# once, while a hot bind continues using its own existing identity.
+	if not _binding or _native_key_request != _bind_generation:
+		return
+	if generated == null:
+		_fail("设备凭据生成失败，请重新连接。")
+	else:
+		_finish_bind(generated)
+
+func _exit_tree() -> void:
+	_bind_generation += 1
+	_binding = false
+	if _native_key_thread != null:
+		_native_key_thread.wait_to_finish()
+		_native_key_thread = null
+	set_process(false)
 
 func _on_web_key(args: Array) -> void:
 	if args.size() != 2 or int(args[0]) != _bind_generation or not _binding:
@@ -215,7 +259,10 @@ func _device_key(generated: CryptoKey = null) -> CryptoKey:
 		# Publish a complete nonempty directory. A second first-launch process
 		# cannot overwrite the winning key when both use the same profile slot.
 		var draft := _file("new_" + _crypto.generate_random_bytes(12).hex_encode())
-		var key := generated if generated != null else _crypto.generate_rsa(2048)
+		var key := generated
+		if key == null and OS.has_feature("web"):
+			# Compatibility fallback for browsers without Web Crypto.
+			key = _crypto.generate_rsa(2048)
 		if key == null or DirAccess.make_dir_absolute(draft) != OK:
 			return null
 		var draft_key := draft.path_join("device.key")
@@ -293,7 +340,7 @@ func _retry_pending() -> void:
 func _receive(verb: String, data: Dictionary) -> void:
 	match verb:
 		"profile_challenge":
-			if _binding and typeof(data.get("nonce")) == TYPE_STRING and data.nonce.length() == 64 and data.nonce.is_valid_hex_number(false):
+			if _binding and _key != null and typeof(data.get("nonce")) == TYPE_STRING and data.nonce.length() == 64 and data.nonce.is_valid_hex_number(false):
 				var proof := _crypto.sign(HashingContext.HASH_SHA256, str(data.nonce).sha256_buffer(), _key)
 				_wire.send_request("profile_prove", {"signature": proof})
 		"profile":

@@ -5,6 +5,7 @@ const Recipe := preload("res://vfx/effect_recipe.gd")
 const GLOW_FALLOFF := preload("res://vfx/glow_falloff.tres")
 const SPARK_TEXTURE := preload("res://vfx/library/godot_vfx/spark_particle2.png")
 const PUFF_FRAMES := preload("res://vfx/library/vfx_2d_free/puffs.png")
+const COMPACT_MATERIAL := preload("res://vfx/compact_particles.tres")
 const FRAME_SIZE := 64
 const FRAME_COUNT := 8
 static var _diamond := PackedVector2Array([Vector2(0,-1), Vector2(0.67,0), Vector2(0,1), Vector2(-0.67,0)])
@@ -56,8 +57,13 @@ class Grain:
 @export_range(8, 192) var capacity := 48
 # On touch devices keep each design's shape, palette and lifetime, but leave
 # more room between grains so six overlapping trails can fit in a mobile frame.
-var compact := false
+var compact := false:
+	set(value):
+		compact = value
+		material = COMPACT_MATERIAL if value else null
+		queue_redraw()
 const MOBILE_PARTICLES_PER_BALL := 24
+var _batch: MultiMesh
 var _pool: Array[Grain] = []
 var _active := 0
 var _remainder := 0.0
@@ -158,6 +164,18 @@ func advance(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	if compact and _active > 0 and not _batch:
+		_batch = MultiMesh.new()
+		_batch.transform_format = MultiMesh.TRANSFORM_2D
+		_batch.use_colors = true
+		_batch.use_custom_data = true
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		_batch.mesh = quad
+	if compact and _batch:
+		if _batch.instance_count < _active:
+			_batch.instance_count = maxi(_active, MOBILE_PARTICLES_PER_BALL)
+		_batch.visible_instance_count = _active
 	for i in _active:
 		var g := _pool[i]
 		var t := g.age / g.life
@@ -171,11 +189,17 @@ func _draw() -> void:
 		if g.pulse > 0.0:
 			color.a *= 0.72 + 0.28 * cos(g.age * g.pulse * TAU)
 		var size_px := g.radius * lerpf(1.0, g.end_scale, t * t)
-		if compact and g.glyph == Recipe.Glyph.MIST and not g.glint and g.glow == 0.0:
-			# All trail quads share a texture and transform, so GLES can batch them.
-			draw_set_transform(Vector2.ZERO)
-			var half_extent := Vector2.ONE * size_px * 1.35
-			draw_texture_rect(GLOW_FALLOFF, Rect2(g.at - half_extent, half_extent * 2.0), false, color)
+		if compact:
+			var slot := 15 if g.glint else g.glyph
+			if not g.glint and g.glyph == Recipe.Glyph.MIST and g.glow == 0.0:
+				slot = 16
+			var halo := Recipe.glow_radius(size_px, g.glow) / size_px if g.glow > 0.0 else 0.0
+			var extent := size_px * maxf(2.0, halo)
+			var pose := Transform2D(g.angle, Vector2.ONE * extent, 0.0, g.at)
+			var phase := 0.22 + 0.57 * absf(cos(t * 7.0 + g.twist)) if g.glyph == Recipe.Glyph.CONFETTI else t
+			_batch.set_instance_transform_2d(i, pose)
+			_batch.set_instance_color(i, color)
+			_batch.set_instance_custom_data(i, Color(slot / 31.0, phase, halo / 4.0, g.glow * 0.5))
 			continue
 		var gleam := Color(Color.FLORAL_WHITE, color.a * 0.90)
 		draw_set_transform(g.at, g.angle, Vector2.ONE * size_px)
@@ -232,4 +256,7 @@ func _draw() -> void:
 				var row := 0 if g.glyph == Recipe.Glyph.SMOKE_FRAMES else 1
 				var region := Rect2(frame * FRAME_SIZE, row * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE)
 				draw_texture_rect_region(PUFF_FRAMES, Rect2(-1,-1,2,2), region, color)
-	draw_set_transform(Vector2.ZERO)
+	if compact and _active > 0:
+		draw_multimesh(_batch, null)
+	else:
+		draw_set_transform(Vector2.ZERO)

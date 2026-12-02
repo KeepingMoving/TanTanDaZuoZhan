@@ -110,6 +110,11 @@ func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int 
 		positions.append(court_size * 0.5)
 	_replace_drums(positions)
 	var count := maxi(1, 1 + bot_count)
+	# Six simultaneous trails share one drawing budget. The browser may not expose
+	# its refresh rate; use the same budget for smaller online Web matches too.
+	var compact_effects := count >= 6 or OS.has_feature("mobile") or OS.has_feature("web")
+	if render_vfx and not compact_effects and is_inside_tree() and DisplayServer.get_name() != "headless":
+		compact_effects = DisplayServer.screen_get_refresh_rate(get_window().current_screen) >= 90.0
 	_impact_wait.resize(count)
 	_impact_wait.fill(0.0)
 	_impact_clock = 0.0
@@ -131,6 +136,7 @@ func reset_court(seed_value: int = -1, bot_count: int = 0, selected_layout: int 
 		_balls[seat].view.online_seat = -1
 		_balls[seat].view.set_outfit()
 		_balls[seat].reset(seat, spawn, _config.ball_radius, drum_positions.size())
+		_balls[seat].view.vfx.compact = compact_effects
 		_active_balls.append(_balls[seat])
 	set_ice(false)
 	for drum in _drums:

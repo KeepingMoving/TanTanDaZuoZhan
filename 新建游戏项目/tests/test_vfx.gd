@@ -25,10 +25,52 @@ func _run() -> void:
 	_emitter()
 	_contacts()
 	_network_replay()
+	await _retained_feedback()
 	for detail in failures:
 		printerr(detail)
 	print("VFX_ERRORS=", failures.size())
 	quit(0 if failures.is_empty() else 1)
+
+func _retained_feedback() -> void:
+	var court := Court.new()
+	root.add_child(court)
+	court.configure(Tuning)
+	court.reset_court(367, 5)
+	for participant in court._balls:
+		_check(participant.view.vfx.compact, "six-seat court exceeded the multiplayer particle budget")
+	court.respawn_seat(0, court.ball_position, 2.0)
+	_check(court._balls[0].view.vfx.compact, "respawn discarded the current match particle budget")
+	var drum := court._drums[0]
+	var player := court._balls[0].view
+	player.vfx.burst(Impact, player.position)
+	court.present_hit(0, 2, 20)
+	await process_frame
+	_check(player.vfx._batch != null and player.vfx._batch.visible_instance_count == player.vfx.particle_count(),
+		"compact burst was not submitted as one visible instance per grain")
+	player.vfx.advance(Impact.lifetime + 0.01)
+	await process_frame
+	_check(player.vfx._batch != null and player.vfx._batch.visible_instance_count == 0,
+		"expired compact particles remained in the batch")
+	var draws := {"drum": 0, "text": 0, "ball": 0, "rings": 0}
+	drum.draw.connect(func(): draws.drum += 1)
+	drum._score_text.draw.connect(func(): draws.text += 1)
+	player.draw.connect(func(): draws.ball += 1)
+	player._rings.draw.connect(func(): draws.rings += 1)
+	for frame in 96:
+		drum.advance(1.0 / 120)
+		player.set_cooldown(1.0 - (frame + 1) / 96.0)
+		await process_frame
+		if frame == 71:
+			_check(drum._score_text.visible and drum._score_text.self_modulate.a < 0.5,
+				"fading points disappeared or failed to fade")
+	_check(not drum._score_text.visible and draws.drum <= 32 and draws.text <= 1,
+		"expired hit kept rebuilding drum or score text: %s" % draws)
+	_check(draws.ball <= 1 and draws.rings >= 95, "cooldown should redraw only its rings: %s" % draws)
+	drum.show_points(3, 30)
+	await process_frame
+	_check(drum._score_text.visible and is_equal_approx(drum._score_text.self_modulate.a, 1.0),
+		"next hit did not restart the caption")
+	court.free()
 
 func _workshop() -> void:
 	var workbench := Workshop.instantiate()

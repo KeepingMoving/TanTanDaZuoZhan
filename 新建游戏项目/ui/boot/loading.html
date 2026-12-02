@@ -152,8 +152,8 @@
 			showProgress(100);
 			splash.remove();
 		}, {once: true});
-		// Lower the touch drawing-buffer budget only after sustained missed frames.
-		// Keep the HUD at full density in menus and never resize during a drag.
+	</script>
+	<script id="match-frame-budget">
 		(() => {
 			const coarse = matchMedia('(pointer: coarse)');
 			const pointers = new Set();
@@ -164,22 +164,35 @@
 			let playing = false, frame = 0, previous = 0, periodStart = 0;
 			let samples = 0, missed = 0, tier = 0;
 			const scales = [1, 0.85, 0.72];
+			// The browser may expose 60, 90 or 120 Hz regardless of the panel's rating.
+			// Observe the light loading screen too, before the match can saturate the GPU.
+			const intervals = [];
+			let budget = 1000 / 60, calibrated = false;
 			function measure(now) {
 				const delta = now - previous;
-				if (previous) {
-					samples++;
-					if (delta > 24) missed++;
+				if (previous && delta > 0) {
+					intervals.push(delta);
+					if (intervals.length === 30) {
+						intervals.sort((a, b) => a - b);
+						budget = Math.max(1000 / 120, Math.min(budget, intervals[6]));
+						intervals.length = 0;
+						calibrated = true;
+					}
+					if (playing) {
+						samples++;
+						if (delta > budget * 1.45) missed++;
+					}
 				}
 				previous = now;
 				if (!periodStart) periodStart = now;
-				if (now - periodStart >= 1200) {
-					if (samples >= 8 && missed >= samples * 0.35 && pointers.size === 0) {
+				if (playing && now - periodStart >= 1200 && samples >= 8) {
+					if (missed >= samples * 0.35 && pointers.size === 0) {
 						window.tantanSetRenderScale?.(scales[++tier]);
 					}
 					periodStart = now;
 					samples = missed = 0;
 				}
-				if (tier < scales.length - 1) frame = requestAnimationFrame(measure);
+				if (playing ? tier < scales.length - 1 : !calibrated) frame = requestAnimationFrame(measure);
 			}
 			function sync() {
 				cancelAnimationFrame(frame);
@@ -187,7 +200,8 @@
 				if (!playing || !coarse.matches) {
 					tier = 0;
 					window.tantanSetRenderScale?.(1);
-				} else if (!document.hidden && tier < scales.length - 1) {
+				}
+				if (coarse.matches && !document.hidden && (!calibrated || playing && tier < scales.length - 1)) {
 					frame = requestAnimationFrame(measure);
 				}
 			}
@@ -196,9 +210,15 @@
 				sync();
 			});
 			document.addEventListener('visibilitychange', () => {
-				if (document.hidden) pointers.clear();
+				if (document.hidden) {
+					pointers.clear();
+					intervals.length = 0;
+					calibrated = false;
+					budget = 1000 / 60;
+				}
 				sync();
 			});
+			sync();
 		})();
 	</script>
 	<script>

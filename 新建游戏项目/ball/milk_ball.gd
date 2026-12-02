@@ -24,12 +24,17 @@ var online_seat := -1:
 	set(value):
 		online_seat = value
 		_sync_name()
+		_rings.queue_redraw()
 var display_name := "":
 	set(value):
 		display_name = value
 		_sync_name()
 var identity_color := Color.TRANSPARENT
-var protection := 0.0
+var protection := 0.0:
+	set(value):
+		if (protection > 0.0) != (value > 0.0):
+			_rings.queue_redraw()
+		protection = value
 var skin_id := Catalog.DEFAULT_SKIN
 var trail_id := Catalog.DEFAULT_TRAIL
 var _body := Catalog.item(Catalog.DEFAULT_SKIN)
@@ -46,11 +51,15 @@ var _impact := Catalog.item(Catalog.DEFAULT_IMPACT)
 var render_vfx := true
 var vfx := Particles.new()
 var _roll := 0.0
+var _rings := Node2D.new()
 
 
 func _init() -> void:
+	vfx.compact = OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 	vfx.show_behind_parent = true
 	add_child(vfx)
+	_rings.draw.connect(_draw_rings)
+	add_child(_rings)
 
 
 func set_outfit(skin: String = Catalog.DEFAULT_SKIN, trail: String = Catalog.DEFAULT_TRAIL,
@@ -82,7 +91,6 @@ func reset(spawn: Vector2, radius: float) -> void:
 	_radius = radius
 	_sync_name()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	vfx.compact = OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 	_roll = 0.0
 	_power = 0.0
 	_charge = 0.0
@@ -90,6 +98,7 @@ func reset(spawn: Vector2, radius: float) -> void:
 	_aim_direction = Vector2.ZERO
 	_kick = 0.0
 	protection = 0.0
+	_rings.queue_redraw()
 	queue_redraw()
 
 
@@ -104,6 +113,7 @@ func set_radius(value: float) -> void:
 		return
 	_radius = value
 	_sync_name()
+	_rings.queue_redraw()
 	queue_redraw()
 
 
@@ -142,6 +152,8 @@ func set_aim(direction: Vector2, power: float, charge: float) -> void:
 		return
 	_aim_direction = direction.normalized()
 	_power = clampf(power, 0.0, 1.0)
+	if _charge != clampf(charge, 0.0, 1.0):
+		_rings.queue_redraw()
 	_charge = clampf(charge, 0.0, 1.0)
 	queue_redraw()
 
@@ -157,7 +169,7 @@ func set_cooldown(remaining_ratio: float) -> void:
 	if _cooldown == next:
 		return
 	_cooldown = next
-	queue_redraw()
+	_rings.queue_redraw()
 
 
 func advance(center: Vector2, _velocity: Vector2, delta: float) -> void:
@@ -182,7 +194,7 @@ func play_impact(point: Vector2, normal: Vector2) -> void:
 		vfx.burst(_impact.vfx, point, normal, _tint())
 
 func _effect_in_view(recipe: ToyEffectRecipe, start: Vector2, end: Vector2) -> bool:
-	if not vfx.compact or not is_inside_tree() or recipe == null:
+	if not is_inside_tree() or recipe == null or (not vfx.compact and display_name.is_empty()):
 		return true
 	# Include the path and the whole lifetime of a grain, so edge hits and
 	# trails crossing into view still emit. Existing grains finish normally.
@@ -200,7 +212,7 @@ func _draw() -> void:
 	if _power > 0.0:
 		_draw_arrow()
 	var portrait: Texture2D
-	if OS.has_feature("web") and not display_name.is_empty() and CourtSkins.has_animation(skin_id):
+	if not display_name.is_empty() and CourtSkins.has_animation(skin_id):
 		portrait = CourtSkins.get_frame_texture(skin_id, 0)
 	else:
 		portrait = _body.portrait
@@ -235,20 +247,22 @@ func _draw() -> void:
 		# A narrow silhouette underprint follows the actual skin on wood, ink and ice.
 		draw_texture_rect(portrait, portrait_rect.grow(1.7), false, Color("#1d343dba"))
 	draw_texture_rect(portrait, portrait_rect, false)
-	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_rings() -> void:
 	if _cooldown > 0.0:
 		if _mine():
-			draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5, -PI * 0.5 + TAU * _cooldown, 40, SIGHT_INK, 4.5, true)
-		draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
+			_rings.draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5, -PI * 0.5 + TAU * _cooldown, 40, SIGHT_INK, 4.5, true)
+		_rings.draw_arc(Vector2.ZERO, _radius + 5.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _cooldown, 40, SIGHT_MINT, 2.5, true)
 	if _charge > 0.0:
 		if _mine():
-			draw_arc(Vector2.ZERO, _radius + 6.0, 0.0, TAU, 48, SIGHT_INK, 5.5, true)
-		draw_arc(Vector2.ZERO, _radius + 6.0, -PI * 0.5,
+			_rings.draw_arc(Vector2.ZERO, _radius + 6.0, 0.0, TAU, 48, SIGHT_INK, 5.5, true)
+		_rings.draw_arc(Vector2.ZERO, _radius + 6.0, -PI * 0.5,
 			-PI * 0.5 + TAU * _charge, 48, SIGHT_GOLD, 3.4, true)
 	if protection > 0.0:
-		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#1b596e"), 5.0, true)
-		draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#bcffff"), 2.8, true)
+		_rings.draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#1b596e"), 5.0, true)
+		_rings.draw_arc(Vector2.ZERO, _radius + 9.0, 0.0, TAU, 48, Color("#bcffff"), 2.8, true)
 
 
 func _draw_arrow() -> void:

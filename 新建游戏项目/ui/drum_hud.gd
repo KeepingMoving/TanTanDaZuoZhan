@@ -190,7 +190,7 @@ func _build_play_hud() -> void:
 	_ranking = _instrument(_play, "ranking", 15)
 	_ranking.clip_contents = true
 	_live_board.configure(false, _font, _bold)
-	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+	if DisplayServer.get_name() != "headless":
 		# The leaderboard text and medals seldom change while the camera moves.
 		_rank_viewport = SubViewport.new()
 		_rank_viewport.disable_3d = true

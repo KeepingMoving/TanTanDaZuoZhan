@@ -202,12 +202,10 @@ func accept(frame: Dictionary) -> bool:
 	_record_motion(frame)
 	for index in players.size():
 		var motion := _seat_motion[index]
-		if index != seat and not first and _respawn_ticks[index] != frame.tick:
-			var previous: Dictionary = latest.seats[index]
-			var player: Dictionary = players[index]
-			var started_moving := Vector2(previous.vel).is_zero_approx() and not Vector2(player.vel).is_zero_approx()
-			if player.launches > previous.launches or started_moving:
-				motion.follow_launch()
+		# The first moving sample is enough, including a shove of the local
+		# player or a reconnect in mid-flight. Keep any pending local sequence.
+		if not motion.active and _respawn_ticks[index] != frame.tick and not Vector2(players[index].vel).is_zero_approx():
+			motion.follow_launch()
 		motion.observe(court, index, frame, _tuning)
 	latest = frame
 	_elapsed = 0.0

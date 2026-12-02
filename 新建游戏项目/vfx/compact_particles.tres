@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://vfx/compact_particles.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://vfx/compact_glyphs.png" id="shapes"]
+[ext_resource type="Texture2D" path="res://vfx/glow_falloff.tres" id="falloff"]
+[ext_resource type="Texture2D" path="res://vfx/library/godot_vfx/spark_particle2.png" id="spark"]
+[ext_resource type="Texture2D" path="res://vfx/library/vfx_2d_free/puffs.png" id="puffs"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/shapes = ExtResource("shapes")
+shader_parameter/falloff = ExtResource("falloff")
+shader_parameter/spark = ExtResource("spark")
+shader_parameter/puffs = ExtResource("puffs")

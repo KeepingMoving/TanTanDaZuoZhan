@@ -19,6 +19,8 @@ const MatchCoach := preload("res://tutorial/first_shot.gd")
 
 enum Screen { INTRO, COUNTDOWN, PLAY, RESULT, NET_LOBBY, NET_MATCH, NET_RESULT, WARDROBE }
 
+const CAMERA_MOTION_SHARE := 0.65
+
 @export var tuning: Tuning
 @onready var court: DrumCourt = $Court
 @onready var sling: SlingInput = $Sling
@@ -40,6 +42,7 @@ var bots: Array[RefCounted] = []
 var simulation: Match
 var world := ModeWorld.new()
 var focus_seat := 0
+var _previous_camera_target := Vector2.ZERO
 var own_respawns := 0
 var own_alive := true
 var countdown_ticks := 0
@@ -369,13 +372,13 @@ func _process(delta: float) -> void:
 	# several fixed input steps ran while the browser was drawing the last one.
 	if screen == Screen.NET_MATCH:
 		remote_play.advance(delta)
+		if not manual_pause and not suspended and sling.is_dragging() and remote_play.can_launch():
+			sling.advance(delta)
 		_frame_court(delta, false)
 
 
 func _physics_process(delta: float) -> void:
 	if screen == Screen.NET_MATCH:
-		if not manual_pause and not suspended and sling.is_dragging() and remote_play.can_launch():
-			sling.advance(delta)
 		return
 	if suspended or manual_pause:
 		return
@@ -510,7 +513,8 @@ func _frame_court(delta: float, snap: bool) -> void:
 		var short_edge := minf(view_size.x, view_size.y)
 		var long_edge := maxf(view_size.x, view_size.y)
 		normal_zoom = maxf(1.0, minf(long_edge / 720.0, short_edge / 360.0))
-	var zoom_factor := _zoom_for_speed(view_size, court.velocity_of(viewer).length(), normal_zoom)
+	var speed := court.velocity_of(viewer).length()
+	var zoom_factor := _zoom_for_speed(view_size, speed, normal_zoom)
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_factor, 1.0 if snap else 1.0 - exp(-4.0 * delta))
 	var half_view := view_size / (2.0 * camera.zoom)
 	var near_limit := half_view - margin
@@ -521,13 +525,20 @@ func _frame_court(delta: float, snap: bool) -> void:
 	var center := court.court_size * 0.5
 	var player := court.position_of(viewer)
 	var target := player.clamp(near_limit.min(center), far_limit.max(center))
+	var follow_from := camera.position
+	if not snap:
+		# Carry part of the visible ball's actual movement into this frame.
+		# A correction, respawn or spectator switch cannot supply extra speed.
+		var movement := (target - _previous_camera_target).limit_length(speed * delta)
+		follow_from += movement * CAMERA_MOTION_SHARE
+	_previous_camera_target = target
 	if handheld and not snap:
 		# Let short reconciliation movements happen within the frame. At speed the
 		# camera catches up sooner so a rebound need not pan the whole court twice.
 		var slack := Vector2.ONE * court.radius_of(viewer) * 0.36
-		target = camera.position.clamp(target - slack, target + slack)
+		target = follow_from.clamp(target - slack, target + slack)
 	var follow_rate := 11.0 if handheld else 8.0
-	camera.position = camera.position.lerp(target, 1.0 if snap else 1.0 - exp(-follow_rate * delta))
+	camera.position = follow_from.lerp(target, 1.0 if snap else 1.0 - exp(-follow_rate * delta))
 	if handheld:
 		# A boosted launch or a distant respawn can outrun the damped follow.
 		var room := (half_view * 0.85 - Vector2.ONE * court.radius_of(viewer)).max(Vector2.ZERO)

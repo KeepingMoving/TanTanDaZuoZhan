@@ -9,6 +9,7 @@ const FLOORS := {
 	"escape": "res://arena/floors/escape.webp",
 }
 const FROST := "res://arena/floors/drum_ice.webp"
+const CLOUD_BANK := "res://modes/escape/cloud_bank.webp"
 # Rail enamel and distant sky echo each floor's material.
 const PALETTES := {
 	"drum": [Color("#ad503b"), Color("#38766c"), Color("#424e83"), Color("#b35f79"), Color("#9f7030")],
@@ -31,8 +32,10 @@ var mode := "drum":
 			mode = value
 			queue_redraw()
 var ice := false
+var _floor_path := ""
 var _variant: Texture2D
 var _cloud_bank: Texture2D
+var _sky_requested := false
 var _sky := Node2D.new()
 var _sky_faces: Array[PackedVector2Array] = []
 var _sky_uvs: Array[PackedVector2Array] = []
@@ -50,8 +53,9 @@ func _init() -> void:
 
 
 func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
-	if _cloud_bank == null:
-		_cloud_bank = load("res://modes/escape/cloud_bank.webp")
+	if not _sky_requested:
+		_sky_requested = true
+		_request_texture(CLOUD_BANK, get_tree(), _texture_ready)
 	_sky.show()
 	if _sky_layout != layout_index or _sky_area != size:
 		_sky_layout = layout_index
@@ -65,8 +69,9 @@ func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
 			var quad := Rect2(sky.position + Vector2(offset) * half, half)
 			for face in Geometry2D.clip_polygons(Layout.rectangle_points(quad), points):
 				var uv := PackedVector2Array()
-				for vertex in face:
-					uv.append((vertex - sky.position) / _cloud_bank.get_size())
+				if _cloud_bank != null:
+					for vertex in face:
+						uv.append((vertex - sky.position) / _cloud_bank.get_size())
 				_sky_faces.append(face)
 				_sky_uvs.append(uv)
 		_sky.queue_redraw()
@@ -77,7 +82,35 @@ func _fit_sky(points: PackedVector2Array, tint: Color) -> void:
 
 func _draw_sky() -> void:
 	for i in _sky_faces.size():
-		_sky.draw_colored_polygon(_sky_faces[i], _sky_tint, _sky_uvs[i], _cloud_bank)
+		if _sky_uvs[i].is_empty():
+			_sky.draw_colored_polygon(_sky_faces[i], _sky_tint)
+		else:
+			_sky.draw_colored_polygon(_sky_faces[i], _sky_tint, _sky_uvs[i], _cloud_bank)
+
+
+static func _request_texture(path: String, tree: SceneTree, done: Callable) -> void:
+	var texture := ResourceLoader.get_cached_ref(path) as Texture2D
+	if texture == null:
+		if not OS.has_feature("threads"):
+			texture = load(path) as Texture2D
+		elif ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+			while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				await tree.process_frame
+			# Collect every request, even when its court was freed or replaced.
+			texture = ResourceLoader.load_threaded_get(path) as Texture2D
+	if done.is_valid():
+		done.call(path, texture)
+
+
+func _texture_ready(path: String, texture: Texture2D) -> void:
+	if path == CLOUD_BANK:
+		_cloud_bank = texture
+		_sky_layout = -1
+	elif path == _floor_path:
+		_variant = texture
+	else:
+		return
+	queue_redraw()
 
 
 func set_ice(enabled: bool) -> void:
@@ -87,24 +120,31 @@ func set_ice(enabled: bool) -> void:
 
 
 func _draw() -> void:
-	if layout_index <= 0 or layout_index >= Layout.COUNT:
+	var original := layout_index <= 0 or layout_index >= Layout.COUNT
+	var path: String
+	if original:
 		_sky.hide()
-		var original: String = FROST if mode == "drum" and ice else FLOORS[mode]
-		if _variant == null or _variant.resource_path != original:
-			_variant = load(original) as Texture2D
+		path = FROST if mode == "drum" and ice else FLOORS[mode]
+	else:
+		path = Gallery.TEXTURES[mode][layout_index - 1]
+	if path != _floor_path:
+		_floor_path = path
+		_variant = null
+		_request_texture(path, get_tree(), _texture_ready)
+	if original and _variant != null:
 		draw_texture_rect(_variant, Rect2(-SURROUND, size + SURROUND * 2.0), false)
 		return
-	var path: String = Gallery.TEXTURES[mode][layout_index - 1]
-	if _variant == null or _variant.resource_path != path:
-		_variant = load(path) as Texture2D
-	var enamel: Color = PALETTES[mode][layout_index - 1]
+	var enamel: Color = PALETTES[mode][0 if original else layout_index - 1]
 	var points := Layout.outline(layout_index, size)
 	var uv := PackedVector2Array()
 	for point in points:
 		uv.append(point / size)
 
 	# The camera can see through the star's notches and below the heart's point.
-	_fit_sky(points, enamel.lerp(Color.WHITE, 0.27))
+	if original:
+		draw_rect(Rect2(-SURROUND, size + SURROUND * 2.0), enamel.darkened(0.45))
+	else:
+		_fit_sky(points, enamel.lerp(Color.WHITE, 0.27))
 	var edge := points.duplicate()
 	edge.append(points[0])
 	# The floor covers the inner half of each rail. Its inner lip ends on the wall.
@@ -117,8 +157,11 @@ func _draw() -> void:
 	draw_polyline(edge, Color("#fff0cb"), 10.0, true)
 	if _variant != null:
 		draw_colored_polygon(points, Color.WHITE, uv, _variant)
+	else:
+		draw_colored_polygon(points, enamel.lightened(0.4))
 	if mode == "drum" and ice:
 		# Preserve the chosen map's inlay beneath the translucent frost.
 		draw_colored_polygon(points, Color(0.68, 0.88, 1.0, 0.53))
-		draw_colored_polygon(points, Color(0.88, 0.97, 1.0, 0.22), uv, _cloud_bank)
+		if _cloud_bank != null:
+			draw_colored_polygon(points, Color(0.88, 0.97, 1.0, 0.22), uv, _cloud_bank)
 	draw_polyline(edge, enamel.darkened(0.26), 2.4, true)
