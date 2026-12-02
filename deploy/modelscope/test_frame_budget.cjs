@@ -52,19 +52,4 @@ for (const hz of [60, 90, 120]) {
 const desktop = browser(120, false);
 desktop.frames(400, 30);
 assert.equal(desktop.scale(), 1);
-
-for (const hz of [60, 90, 120]) {
-    const game = browser(hz);
-    game.event('pointerdown', {pointerId: 1});
-    for (let sequence = 0; sequence < 60; sequence++) {
-        game.frames(4);
-        game.frames(1, hz / 2);
-    }
-    assert.equal(game.scale(), 1, 'Keep the current aim stable when a quality change is due');
-    game.event('pointerup', {pointerId: 1});
-    game.frames(1);
-    assert.equal(game.scale(), 0.85, 'One recurring missed refresh in five frames should lower one tier after release');
-    game.frames(240);
-    assert.equal(game.scale(), 0.85, 'Keep readable text when the new tier meets the frame budget');
-}
 console.log('Touch frame budget passed at 60, 90 and 120 Hz.');

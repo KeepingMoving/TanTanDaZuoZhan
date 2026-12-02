@@ -214,9 +214,7 @@ func accept(frame: Dictionary) -> bool:
 func _record_motion(frame: Dictionary) -> void:
 	var tick: int = frame.tick
 	var hz := Engine.physics_ticks_per_second
-	# The playout cursor deliberately trails the host. Measure missing source
-	# ticks between samples so a slow render frame cannot manufacture an outage.
-	if _motion_frames.is_empty() or tick - int(_motion_frames.back().tick) > hz * MOTION_RESET_SECONDS:
+	if _motion_frames.is_empty() or tick - _motion_tick > hz * MOTION_RESET_SECONDS:
 		_motion_frames.clear()
 		for motion in _seat_motion:
 			motion.clear()
@@ -232,10 +230,6 @@ func _record_motion(frame: Dictionary) -> void:
 		# steady link, two samples for a player receiving 100 ms WebSocket bursts.
 		var gap := clampf(_elapsed + 0.5 / hz, 0.05, 0.15)
 		_motion_delay = maxf(gap, _motion_delay - _elapsed * 0.06)
-	# After a long WebSocket burst, discard stale interpolation time without
-	# moving seats that are already advancing from a velocity sample.
-	if tick - _motion_tick > hz * MOTION_RESET_SECONDS:
-		_motion_tick = tick - hz * _motion_delay
 	_motion_frames.append(frame)
 
 func accept_board(data: Dictionary) -> void:

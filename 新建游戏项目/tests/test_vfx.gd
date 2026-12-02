@@ -41,13 +41,9 @@ func _retained_feedback() -> void:
 	court.respawn_seat(0, court.ball_position, 2.0)
 	_check(court._balls[0].view.vfx.compact, "respawn discarded the current match particle budget")
 	var drum := court._drums[0]
-	var idle_material := drum.material
-	_check(idle_material != null and idle_material == court._drums[1].material,
-		"idle drums should batch with the same material")
 	var player := court._balls[0].view
 	player.vfx.burst(Impact, player.position)
 	court.present_hit(0, 2, 20)
-	_check(drum.material == null, "a struck drum must present its bouncing face and expanding ring")
 	await process_frame
 	_check(player.vfx._batch != null and player.vfx._batch.visible_instance_count == player.vfx.particle_count(),
 		"compact burst was not submitted as one visible instance per grain")
@@ -69,7 +65,6 @@ func _retained_feedback() -> void:
 				"fading points disappeared or failed to fade")
 	_check(not drum._score_text.visible and draws.drum <= 32 and draws.text <= 1,
 		"expired hit kept rebuilding drum or score text: %s" % draws)
-	_check(drum.material == idle_material, "settled drum did not return to the idle batch")
 	_check(draws.ball <= 1 and draws.rings >= 95, "cooldown should redraw only its rings: %s" % draws)
 	drum.show_points(3, 30)
 	await process_frame

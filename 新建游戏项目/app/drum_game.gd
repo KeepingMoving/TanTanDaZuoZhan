@@ -43,7 +43,6 @@ var simulation: Match
 var world := ModeWorld.new()
 var focus_seat := 0
 var _previous_camera_target := Vector2.ZERO
-var _viewport_bounds := Rect2()
 var own_respawns := 0
 var own_alive := true
 var countdown_ticks := 0
@@ -92,7 +91,7 @@ func _ready() -> void:
 	hud.resume_requested.connect(_resume_match)
 	coach.hud_blocks = hud.blocks_input
 	get_viewport().size_changed.connect(_on_viewport_resized)
-	_on_viewport_resized()
+	_frame_court(0.0, true)
 	_show_intro()
 	if OS.has_feature("web"):
 		RenderingServer.frame_post_draw.connect(_announce_web_lobby, CONNECT_ONE_SHOT)
@@ -494,20 +493,6 @@ func _show_setup() -> void:
 
 
 func _on_viewport_resized() -> void:
-	var bounds := Rect2(Vector2.ZERO, Vector2(get_window().size))
-	if OS.has_feature("web"):
-		var canvas: JavaScriptObject = JavaScriptBridge.get_interface("document").getElementById("canvas")
-		if canvas != null:
-			var rect: JavaScriptObject = canvas.getBoundingClientRect()
-			bounds = Rect2(rect.left, rect.top, rect.width, rect.height)
-	_apply_viewport_bounds(bounds)
-
-
-func _apply_viewport_bounds(bounds: Rect2) -> void:
-	# A change to the WebGL drawing buffer alone keeps the same CSS gesture and camera.
-	if bounds.has_area() and bounds.is_equal_approx(_viewport_bounds):
-		return
-	_viewport_bounds = bounds
 	# The gesture anchor belongs to the old screen coordinates.
 	sling.cancel()
 	_frame_court(0.0, true)

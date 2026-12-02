@@ -4,7 +4,6 @@ extends SceneTree
 const Game := preload("res://app/drum_game.gd")
 const LobbyFixture := preload("res://tests/lobby_fixture.gd")
 var failures := PackedStringArray()
-var host_bounds := Rect2()
 
 
 func _initialize() -> void:
@@ -71,67 +70,13 @@ func _run() -> void:
 	var footprint := Rect2(corner - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius)
 	_check(not game.hud._ranking.get_global_rect().intersects(root.canvas_transform * footprint),
 		"portrait standings obscure the ball at the upper right rail")
-	await _check_render_density(game)
 	for message in failures:
 		push_error(message)
 	if failures.is_empty():
-		print("PASS desktop and portrait framing, rotation, quality changes, full-speed pullback and edge recovery")
+		print("PASS desktop and portrait framing, rotation, full-speed pullback and edge recovery")
 	game.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
-
-
-func _check_render_density(game: Game) -> void:
-	# Model the existing web shell: Godot gets a new buffer while the canvas stays on the same CSS rect.
-	root.size_changed.disconnect(game._on_viewport_resized)
-	var resized := func() -> void: game._apply_viewport_bounds(host_bounds)
-	root.size_changed.connect(resized)
-	host_bounds = Rect2(0, 0, 360, 670)
-	game._apply_viewport_bounds(host_bounds)
-	var radius := game.court.radius_of(0)
-	var velocity := Vector2(1, 0.16).normalized() * game.tuning.max_speed
-	var pos := game.court.court_size * 0.5 - Vector2(100, 45)
-	game.court.present_ball(0, pos, Vector2.ZERO, radius, 0)
-	game._frame_court(0, true)
-	for frame in 18:
-		pos += velocity / 120.0
-		game.court.present_ball(0, pos, velocity, radius, 0)
-		game._frame_court(1.0 / 120.0, false)
-	var press := InputEventScreenTouch.new()
-	press.index = 3
-	press.pressed = true
-	press.position = Vector2(240, 430)
-	game.sling.handle_event(press, game.get_viewport_rect().size, true)
-	_check(game.sling.is_dragging(), "touch started before the buffer resize")
-	for backing: Vector2i in [Vector2i(459, 854), Vector2i(389, 724), Vector2i(540, 1005)]:
-		game.camera.force_update_scroll()
-		var before := _point_in_css(pos)
-		var center := game.camera.position
-		var zoom := game.camera.zoom
-		root.size = backing
-		await process_frame
-		await process_frame
-		game.camera.force_update_scroll()
-		var jump := before.distance_to(_point_in_css(pos))
-		print("Buffer %s: same CSS court, ball moved %.3f CSS px" % [backing, jump])
-		_check(jump < 0.5 and center.is_equal_approx(game.camera.position) and zoom.is_equal_approx(game.camera.zoom),
-				"a render-density change interrupted the moving camera")
-		_check(game.sling.is_dragging(), "a render-density change cancelled the touch")
-	host_bounds = Rect2(0, 0, 670, 360)
-	root.size = Vector2i(1005, 540)
-	await process_frame
-	_check(not game.sling.is_dragging(), "rotation kept the old touch anchor")
-	game.sling.handle_event(press, game.get_viewport_rect().size, true)
-	host_bounds = Rect2(0, 22, 670, 338)
-	root.size = Vector2i(1005, 507)
-	await process_frame
-	_check(not game.sling.is_dragging(), "a changed visible canvas kept the old touch anchor")
-	root.size_changed.disconnect(resized)
-	root.size_changed.connect(game._on_viewport_resized)
-
-
-func _point_in_css(world: Vector2) -> Vector2:
-	return (root.get_stretch_transform() * root.canvas_transform * world) * host_bounds.size / Vector2(root.size)
 
 
 func _check(ok: bool, reason: String) -> void:

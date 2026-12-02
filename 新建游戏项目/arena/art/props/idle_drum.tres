@@ -1,6 +1,0 @@
-[gd_resource type="ShaderMaterial" format=3]
-
-[ext_resource type="Shader" path="res://arena/art/props/idle_drum.gdshader" id="shader"]
-
-[resource]
-shader = ExtResource("shader")
