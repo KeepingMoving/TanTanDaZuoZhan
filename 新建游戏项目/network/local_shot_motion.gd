@@ -3,7 +3,8 @@ extends RefCounted
 const Court := preload("res://arena/drum_court.gd")
 const Contact := preload("res://arena/sweep_contact.gd")
 const Tuning := preload("res://modes/drum/drum_tuning.gd")
-const SAMPLE_HORIZON := 0.16
+const SAMPLE_HORIZON := 0.30
+const MAX_SAMPLE_LEAD := 0.16
 const ACK_TIMEOUT := 0.45
 const CORRECTION_RATE := 14.0
 
@@ -12,6 +13,7 @@ var _pending_seq := 0
 var _launches_before := 0
 var _age := 0.0
 var _sample_lead := 0.0
+var _sample_tick := -1
 var _origin := Vector2.ZERO
 var _velocity := Vector2.ZERO
 var _drag := 0.0
@@ -25,6 +27,7 @@ func clear() -> void:
 	active = false
 	_pending_seq = 0
 	_sample_lead = 0.0
+	_sample_tick = -1
 
 func release(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 		seq: int, direction: Vector2, power: float, charge: float) -> void:
@@ -32,6 +35,7 @@ func release(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 	active = true
 	_pending_seq = seq
 	_sample_lead = 0.0
+	_sample_tick = int(frame.tick)
 	_launches_before = mine.launches
 	var speed := tuning.shot_speed(power, charge) * tuning.launch_scale(mine.grow > 0.0, mine.speed > 0.0)
 	_rebase(court, seat, frame, tuning, court.position_of(seat), direction.normalized() * speed)
@@ -54,17 +58,25 @@ func observe(court: Court, seat: int, frame: Dictionary, tuning: Tuning) -> void
 			# The cooldown field dates the accepted shot even if it already bounced.
 			var hz := Engine.physics_ticks_per_second
 			var launch_tick := int(mine.next) - ceili(tuning.cooldown_seconds * hz)
-			_sample_lead = clampf(_age - maxf(0.0, (frame.tick - launch_tick) / float(hz)), 0.0, SAMPLE_HORIZON)
+			_sample_lead = clampf(_age - maxf(0.0, (frame.tick - launch_tick) / float(hz)), 0.0, MAX_SAMPLE_LEAD)
 		_pending_seq = 0
+	elif _sample_tick >= 0:
+		# Packet delivery can alternate between a pause and several samples in
+		# the same render. Advance from their simulation timestamps, so an older
+		# packet doesn't rewind the flight clock on an otherwise smooth slide.
+		var tick_seconds := (int(frame.tick) - _sample_tick) / float(Engine.physics_ticks_per_second)
+		_sample_lead = clampf(_age - tick_seconds, 0.0, SAMPLE_HORIZON)
 	var expected := _rebound_velocity if _age >= _contact.time and not _rebound_velocity.is_zero_approx() else _velocity
 	if Vector2(mine.vel).is_zero_approx() or (expected.dot(Vector2(mine.vel)) <= 0.0 and _velocity.dot(Vector2(mine.vel)) <= 0.0):
 		_sample_lead = 0.0
+	_sample_tick = int(frame.tick)
 	_rebase(court, seat, frame, tuning, mine.pos, mine.vel)
 
 func follow_launch() -> void:
 	active = true
 	_pending_seq = 0
 	_sample_lead = 0.0
+	_sample_tick = -1
 
 func _rebase(court: Court, seat: int, frame: Dictionary, tuning: Tuning,
 		origin: Vector2, velocity: Vector2) -> void:

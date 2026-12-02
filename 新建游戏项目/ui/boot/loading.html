@@ -162,7 +162,8 @@
 				window.addEventListener(type, event => pointers.delete(event.pointerId), {capture: true, passive: true});
 			}
 			let playing = false, frame = 0, previous = 0, periodStart = 0;
-			let samples = 0, missed = 0, tier = 0;
+			let samples = 0, late = 0, lostRefreshes = 0, tier = 0;
+			let lowerAfterDrag = false;
 			const scales = [1, 0.85, 0.72];
 			// The browser may expose 60, 90 or 120 Hz regardless of the panel's rating.
 			// Observe the light loading screen too, before the match can saturate the GPU.
@@ -180,23 +181,33 @@
 					}
 					if (playing) {
 						samples++;
-						if (delta > budget * 1.45) missed++;
+						if (delta > budget * 1.5) {
+							late++;
+							lostRefreshes += Math.min(3, Math.round(delta / budget) - 1);
+						}
 					}
 				}
 				previous = now;
 				if (!periodStart) periodStart = now;
 				if (playing && now - periodStart >= 1200 && samples >= 8) {
-					if (missed >= samples * 0.35 && pointers.size === 0) {
-						window.tantanSetRenderScale?.(scales[++tier]);
-					}
+					// Every fifth frame taking two refreshes leaves a visible hitch ten times
+					// a second at 60 Hz. An isolated long frame is poor evidence for scaling.
+					lowerAfterDrag = late >= 3 && lostRefreshes >= 0.15 * (samples + lostRefreshes);
 					periodStart = now;
-					samples = missed = 0;
+					samples = late = lostRefreshes = 0;
+				}
+				if (lowerAfterDrag && pointers.size === 0) {
+					window.tantanSetRenderScale?.(scales[++tier]);
+					lowerAfterDrag = false;
+					periodStart = now;
+					samples = late = lostRefreshes = 0;
 				}
 				if (playing ? tier < scales.length - 1 : !calibrated) frame = requestAnimationFrame(measure);
 			}
 			function sync() {
 				cancelAnimationFrame(frame);
-				frame = previous = periodStart = samples = missed = 0;
+				frame = previous = periodStart = samples = late = lostRefreshes = 0;
+				lowerAfterDrag = false;
 				if (!playing || !coarse.matches) {
 					tier = 0;
 					window.tantanSetRenderScale?.(1);
